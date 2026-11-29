@@ -1724,10 +1724,7 @@ fun LibraryScreen(
                         stringResource(R.string.no_libraries_hint),
                     )
 
-                !state.loading &&
-                    state.items.isEmpty() &&
-                    (state.filters.genres.isNotEmpty() ||
-                        state.filters.officialRatings.isNotEmpty()) ->
+                !state.loading && state.items.isEmpty() && state.activeFilterCount > 0 ->
                     LibraryFilteredEmptyState(onClear = { vm.setFilters(LibraryFilters()) })
 
                 !state.loading && state.items.isEmpty() ->
@@ -1836,16 +1833,7 @@ private fun LibraryHeader(
                     painter = painterResource(LucideR.drawable.lucide_ic_funnel),
                     contentDescription = stringResource(R.string.library_filters),
                 )
-                val activeFilterCount =
-                    state.filters.genres.size +
-                        state.filters.officialRatings.size +
-                        (if (state.filters.yearFrom != null || state.filters.yearTo != null) 1
-                        else 0) +
-                        (if (state.filters.watchState != null) 1 else 0) +
-                        (if (state.filters.favoritesOnly) 1 else 0) +
-                        state.filters.artists.size +
-                        state.filters.albumArtists.size +
-                        state.filters.albumTypes.size
+                val activeFilterCount = state.activeFilterCount
                 if (activeFilterCount > 0) {
                     Text(
                         activeFilterCount.toString(),

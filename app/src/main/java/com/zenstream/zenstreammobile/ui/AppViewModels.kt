@@ -831,7 +831,19 @@ data class LibraryUiState(
     val loadingMore: Boolean = false,
     val error: Boolean = false,
     val loadMoreError: Boolean = false,
-)
+) {
+    // The ViewModel stores only normalized filters applicable to the selected library.
+    val activeFilterCount: Int
+        get() =
+            filters.genres.size +
+                filters.officialRatings.size +
+                (if (filters.yearFrom != null || filters.yearTo != null) 1 else 0) +
+                (if (filters.watchState != null) 1 else 0) +
+                (if (filters.favoritesOnly) 1 else 0) +
+                filters.artists.size +
+                filters.albumArtists.size +
+                filters.albumTypes.size
+}
 
 class LibraryViewModel(
     private val repository: LibraryDataSource,

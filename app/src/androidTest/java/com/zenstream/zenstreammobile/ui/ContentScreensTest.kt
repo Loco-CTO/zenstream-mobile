@@ -86,7 +86,7 @@ class ContentScreensTest {
         composeRule.setContent {
             ZenStreamTheme {
                 LibraryScreen(
-                    LibraryScreenSource(listOf(shows, movies), shows),
+                    LibraryScreenSource(listOf(shows, movies)),
                     session,
                     PaddingValues(),
                 ) {}
@@ -107,6 +107,51 @@ class ContentScreensTest {
                     .getString(R.string.sort_by)
             )
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryCanClearFavoritesOnlyWhenItMatchesNoTitles() {
+        val movies = Library("movies", "Movies", "movies")
+        val title = "Fixture movie"
+        val source =
+            LibraryScreenSource(listOf(movies)) { _, filters ->
+                if (filters.favoritesOnly) emptyList() else listOf(MediaItem("movie", title))
+            }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            ZenStreamTheme { LibraryScreen(source, session, PaddingValues()) {} }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.library_filters))
+            .performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.filter_favorites_only))
+            .performScrollTo()
+            .performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.apply_filters))
+            .performScrollTo()
+            .performClick()
+
+        val noMatches = context.getString(R.string.filter_no_results)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(noMatches).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(noMatches).assertIsDisplayed()
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.empty_library)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.clear_filters)).performClick()
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(title).assertIsDisplayed()
+        composeRule.onNodeWithText(noMatches).assertDoesNotExist()
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -294,7 +339,9 @@ private class EmptySearchSource : SearchDataSource {
 
 private class LibraryScreenSource(
     private val available: List<Library>,
-    private val selected: Library,
+    private val itemsFor: (Library, LibraryFilters) -> List<MediaItem> = { library, _ ->
+        listOf(MediaItem("item", library.name))
+    },
 ) : LibraryDataSource {
     override suspend fun clearSession() = Unit
 
@@ -307,7 +354,10 @@ private class LibraryScreenSource(
         limit: Int,
         sort: LibrarySort,
         filters: LibraryFilters,
-    ) = PagedLibrary(library, listOf(MediaItem("item", selected.name)), 1)
+    ): PagedLibrary {
+        val items = itemsFor(library, filters)
+        return PagedLibrary(library, items, items.size)
+    }
 
     override suspend fun cachedLibrarySort(userId: String, libraryId: String) = null
 
