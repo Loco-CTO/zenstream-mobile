@@ -32,7 +32,7 @@ fun authenticatedImageRequest(
         .crossfade(true)
         .apply {
             // Coil's default disk strategy does not honor the fallback's HTTP no-store.
-            if (isDeezerArtistArtworkUrl(requestUrl, session.serverUrl)) {
+            if (shouldBypassArtistArtworkDiskCache(requestUrl, session.serverUrl)) {
                 diskCachePolicy(CachePolicy.DISABLED)
             }
         }
@@ -47,9 +47,10 @@ internal fun authenticatedImageUrl(url: String, resourceTicket: String?): String
         url.toHttpUrl().newBuilder().addQueryParameter("access", ticket).build().toString()
     } ?: url
 
-internal fun isDeezerArtistArtworkUrl(url: String, serverUrl: String): Boolean {
+internal fun shouldBypassArtistArtworkDiskCache(url: String, serverUrl: String): Boolean {
     val request = url.toHttpUrlOrNull() ?: return false
-    if (request.queryParameterValues("source").lastOrNull() != "deezer") return false
+    val source = request.queryParameterValues("source").lastOrNull()
+    if (source != "deezer" && source != "utaitedb") return false
     val server = serverUrl.toHttpUrlOrNull() ?: return false
     if (
         request.scheme != server.scheme ||

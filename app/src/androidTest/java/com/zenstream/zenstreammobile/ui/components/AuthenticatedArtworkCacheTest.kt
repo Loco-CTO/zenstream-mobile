@@ -33,7 +33,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AuthenticatedArtworkCacheTest {
     @Test
-    fun deezerPortraitSkipsDiskReadsAndWritesButOrdinaryArtworkStillCaches() = runBlocking {
+    fun deezerPortraitSkipsDiskReadsAndWritesButOrdinaryArtworkStillCaches() =
+        assertPortraitCacheBehavior("deezer")
+
+    @Test
+    fun utaiteDbPortraitSkipsDiskReadsAndWritesButOrdinaryArtworkStillCaches() =
+        assertPortraitCacheBehavior("utaitedb")
+
+    private fun assertPortraitCacheBehavior(source: String) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(context.cacheDir, "artwork-cache-${UUID.randomUUID()}")
         val disk = DiskCache.Builder().directory(directory.absolutePath.toPath()).build()
@@ -70,7 +77,7 @@ class AuthenticatedArtworkCacheTest {
                         .build()
                 }
 
-                val portrait = artworkRequest("deezer-artist", "language=en&source=deezer")
+                val portrait = artworkRequest("$source-artist", "language=en&source=$source")
                 val normal = artworkRequest("ordinary-artist", "language=en")
                 val portraitKey = portrait.data.toString()
                 val png = syntheticPng()
@@ -82,11 +89,11 @@ class AuthenticatedArtworkCacheTest {
                 assertEquals("Bearer fixture-token", recorded.getHeader("Authorization"))
                 val url = checkNotNull(recorded.requestUrl)
                 assertEquals(
-                    "/zenstream/api/catalog/items/deezer-artist/images/Primary",
+                    "/zenstream/api/catalog/items/$source-artist/images/Primary",
                     url.encodedPath,
                 )
                 assertEquals("en", url.queryParameter("language"))
-                assertEquals("deezer", url.queryParameter("source"))
+                assertEquals(source, url.queryParameter("source"))
                 assertEquals("320", url.queryParameter("w"))
                 assertEquals("fixture-artwork", url.queryParameter("access"))
 
