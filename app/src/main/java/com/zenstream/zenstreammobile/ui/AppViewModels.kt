@@ -962,14 +962,17 @@ class LibraryViewModel(
 
     fun setFilters(filters: LibraryFilters) {
         val library = _uiState.value.selected ?: return
+        val from = filters.yearFrom
+        val to = filters.yearTo
+        val reversed = from != null && to != null && from > to
         val normalizedFilters =
             LibraryFilters(
                 genres = filters.genres.distinct().sortedBy(String::lowercase),
                 officialRatings =
                     if (library.collectionType == "music") emptyList()
                     else filters.officialRatings.distinct().sortedBy(String::lowercase),
-                yearFrom = listOfNotNull(filters.yearFrom, filters.yearTo).minOrNull(),
-                yearTo = listOfNotNull(filters.yearFrom, filters.yearTo).maxOrNull(),
+                yearFrom = if (reversed) to else from,
+                yearTo = if (reversed) from else to,
                 watchState =
                     filters.watchState?.lowercase()?.takeIf {
                         library.collectionType != "music" && it in setOf("watched", "unwatched")
