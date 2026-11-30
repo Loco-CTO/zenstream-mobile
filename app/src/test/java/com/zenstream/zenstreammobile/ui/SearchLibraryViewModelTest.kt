@@ -397,6 +397,38 @@ class SearchLibraryViewModelTest {
     }
 
     @Test
+    fun libraryYearFiltersKeepAnUnsetBoundForMoviesAndMusic() = runTest {
+        val scenarios =
+            listOf(
+                LibraryFilters(yearFrom = 2020) to LibraryFilters(yearFrom = 2020),
+                LibraryFilters(yearTo = 2020) to LibraryFilters(yearTo = 2020),
+                LibraryFilters(yearFrom = 2021, yearTo = 2019) to
+                    LibraryFilters(yearFrom = 2019, yearTo = 2021),
+                LibraryFilters() to LibraryFilters(),
+            )
+
+        for (collectionType in listOf("movies", "music")) {
+            val library = Library(collectionType, collectionType, collectionType)
+            val source = FakeLibraryDataSource(libraries = listOf(library), pages = emptyMap())
+            val viewModel = LibraryViewModel(source, session)
+            advanceUntilIdle()
+
+            for ((input, expected) in scenarios) {
+                val previousRequests = source.requestedFilters.size
+                viewModel.setFilters(input)
+                advanceUntilIdle()
+
+                assertEquals(
+                    "$collectionType: $input",
+                    previousRequests + 1,
+                    source.requestedFilters.size,
+                )
+                assertEquals("$collectionType: $input", expected, source.requestedFilters.last())
+            }
+        }
+    }
+
+    @Test
     fun libraryStaysLoadingUntilInitialPageCompletes() = runTest {
         val shows = Library("shows", "Shows", "tvshows")
         val pageGate = CompletableDeferred<Unit>()
@@ -511,6 +543,7 @@ private class FakeLibraryDataSource(
     var savedSort: LibrarySort? = null
     val savedSorts = mutableMapOf<String, LibrarySort>()
     val requestedSorts = mutableListOf<LibrarySort>()
+    val requestedFilters = mutableListOf<LibraryFilters>()
 
     override suspend fun clearSession() = Unit
 
@@ -525,6 +558,7 @@ private class FakeLibraryDataSource(
         filters: LibraryFilters,
     ): PagedLibrary {
         requestedSorts += sort
+        requestedFilters += filters
         pageGate?.await()
         return pageResponse?.invoke(library, startIndex)
             ?: pages[startIndex]
