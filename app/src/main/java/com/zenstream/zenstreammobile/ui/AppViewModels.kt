@@ -857,6 +857,7 @@ class LibraryViewModel(
         _uiState.value =
             _uiState.value.copy(
                 loading = true,
+                loadingMore = false,
                 error = false,
                 loadMoreError = false,
             )
@@ -918,6 +919,7 @@ class LibraryViewModel(
             _uiState.value.copy(
                 selected = library,
                 loading = true,
+                loadingMore = false,
                 error = false,
                 loadMoreError = false,
                 items = emptyList(),
@@ -948,6 +950,7 @@ class LibraryViewModel(
             _uiState.value.copy(
                 sort = normalizedSort,
                 loading = true,
+                loadingMore = false,
                 error = false,
                 loadMoreError = false,
                 items = emptyList(),

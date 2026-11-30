@@ -302,6 +302,101 @@ class SearchLibraryViewModelTest {
     }
 
     @Test
+    fun librarySwitchDoesNotKeepCanceledPaginationLoading() =
+        checkLibraryPaginationAfterReplacement { viewModel, secondLibrary ->
+            viewModel.select(secondLibrary)
+        }
+
+    @Test
+    fun libraryRefreshDoesNotKeepCanceledPaginationLoading() =
+        checkLibraryPaginationAfterReplacement { viewModel, _ ->
+            viewModel.refresh()
+        }
+
+    @Test
+    fun librarySortDoesNotKeepCanceledPaginationLoading() =
+        checkLibraryPaginationAfterReplacement { viewModel, _ ->
+            viewModel.setSort(LibrarySort(LibrarySortBy.Title, SortOrder.Descending))
+        }
+
+    private fun checkLibraryPaginationAfterReplacement(
+        replace: (LibraryViewModel, Library) -> Unit
+    ) = runTest {
+        val first = Library("first", "First", "movies")
+        val second = Library("second", "Second", "movies")
+        val oldPage = CompletableDeferred<Unit>()
+        var firstPageRequests = 0
+        var nextPageRequests = 0
+        var oldPageFinished = false
+        val source =
+            FakeLibraryDataSource(libraries = listOf(first, second), pages = emptyMap()) {
+                library,
+                startIndex ->
+                when (startIndex) {
+                    0 -> {
+                        firstPageRequests++
+                        PagedLibrary(
+                            library,
+                            listOf(
+                                MediaItem("first-${library.id}-$firstPageRequests", "First page")
+                            ),
+                            2,
+                        )
+                    }
+                    1 -> {
+                        if (++nextPageRequests == 1) {
+                            withContext(NonCancellable) {
+                                oldPage.await()
+                                oldPageFinished = true
+                                PagedLibrary(library, listOf(MediaItem("stale", "Stale page")), 2)
+                            }
+                        } else {
+                            PagedLibrary(
+                                library,
+                                listOf(MediaItem("next-${library.id}", "Next page")),
+                                2,
+                            )
+                        }
+                    }
+                    else -> error("Unexpected page offset: $startIndex")
+                }
+            }
+        val viewModel = LibraryViewModel(source, session)
+        advanceUntilIdle()
+        viewModel.loadMore()
+        runCurrent()
+        try {
+            assertTrue(viewModel.uiState.value.loadingMore)
+            assertEquals(1, nextPageRequests)
+
+            replace(viewModel, second)
+            runCurrent()
+            assertEquals(2, firstPageRequests)
+            assertFalse(viewModel.uiState.value.loading)
+            val libraryId = requireNotNull(viewModel.uiState.value.selected).id
+            val firstPageId = "first-$libraryId-2"
+            assertEquals(listOf(firstPageId), viewModel.uiState.value.items.map { it.id })
+
+            oldPage.complete(Unit)
+            runCurrent()
+            assertTrue(oldPageFinished)
+            assertEquals(listOf(firstPageId), viewModel.uiState.value.items.map { it.id })
+            assertFalse(viewModel.uiState.value.loadingMore)
+
+            viewModel.loadMore()
+            advanceUntilIdle()
+            assertEquals(2, nextPageRequests)
+            assertEquals(
+                listOf(firstPageId, "next-$libraryId"),
+                viewModel.uiState.value.items.map { it.id },
+            )
+        } finally {
+            oldPage.complete(Unit)
+            runCurrent()
+        }
+    }
+
+    @Test
     fun libraryYearFiltersKeepAnUnsetBoundForMoviesAndMusic() = runTest {
         val scenarios =
             listOf(
@@ -443,6 +538,7 @@ private class FakeLibraryDataSource(
     private val pages: Map<Int, PagedLibrary>,
     private val storedSorts: Map<String, LibrarySort> = emptyMap(),
     private val pageGate: CompletableDeferred<Unit>? = null,
+    private val pageResponse: (suspend (Library, Int) -> PagedLibrary)? = null,
 ) : LibraryDataSource {
     var savedSort: LibrarySort? = null
     val savedSorts = mutableMapOf<String, LibrarySort>()
@@ -464,7 +560,9 @@ private class FakeLibraryDataSource(
         requestedSorts += sort
         requestedFilters += filters
         pageGate?.await()
-        return pages[startIndex] ?: PagedLibrary(library, emptyList(), 0)
+        return pageResponse?.invoke(library, startIndex)
+            ?: pages[startIndex]
+            ?: PagedLibrary(library, emptyList(), 0)
     }
 
     override suspend fun cachedLibrarySort(userId: String, libraryId: String): LibrarySort? =
