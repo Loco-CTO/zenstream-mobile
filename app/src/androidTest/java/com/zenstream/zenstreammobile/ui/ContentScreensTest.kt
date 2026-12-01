@@ -11,17 +11,22 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.R
@@ -37,6 +42,9 @@ import com.zenstream.zenstreammobile.model.MediaRow
 import com.zenstream.zenstreammobile.model.PagedLibrary
 import com.zenstream.zenstreammobile.model.PagedSearch
 import com.zenstream.zenstreammobile.model.RowTitle
+import com.zenstream.zenstreammobile.model.SyncplayGroup
+import com.zenstream.zenstreammobile.model.SyncplayMember
+import com.zenstream.zenstreammobile.model.SyncplayUiState
 import com.zenstream.zenstreammobile.offline.DownloadStatus
 import com.zenstream.zenstreammobile.offline.LocalDownloadStatuses
 import com.zenstream.zenstreammobile.ui.components.AudioCard
@@ -44,9 +52,14 @@ import com.zenstream.zenstreammobile.ui.components.MediaCard
 import com.zenstream.zenstreammobile.ui.components.MediaRowView
 import com.zenstream.zenstreammobile.ui.components.POSTER_CARD_MAX_WIDTH
 import com.zenstream.zenstreammobile.ui.components.POSTER_CARD_MIN_WIDTH
+import com.zenstream.zenstreammobile.ui.components.ToastHost
+import com.zenstream.zenstreammobile.ui.components.rememberToastHostState
+import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackFollower
+import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackNavigationEffect
 import com.zenstream.zenstreammobile.ui.screens.LibraryScreen
 import com.zenstream.zenstreammobile.ui.screens.SearchOverlayScreen
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -152,6 +165,126 @@ class ContentScreensTest {
         composeRule.onNodeWithText(title).assertIsDisplayed()
         composeRule.onNodeWithText(noMatches).assertDoesNotExist()
         composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun syncplayMediaOpensOnceWhenHostStartsWhileGuestIsScrollingLibrary() {
+        val source =
+            LibraryScreenSource(listOf(Library("movies", "Movies", "movies"))) { _, _ ->
+                (1..28).map { MediaItem("movie-$it", "Fixture movie $it", type = "Movie") }
+            }
+        val participantId = "guest-device"
+        val room =
+            SyncplayGroup(
+                id = "room",
+                name = "Watch together",
+                hostUserId = "host-user",
+                hostName = "Host",
+                allowViewerControls = false,
+                itemId = null,
+                position = 0.0,
+                playing = false,
+                resumeWhenReady = false,
+                revision = 1,
+                timelineRevision = 1,
+                mediaGeneration = 0,
+                anchorPosition = 0.0,
+                anchorServerTime = 100.0,
+                effectiveAt = 100.0,
+                playbackState = "paused",
+                pauseReason = null,
+                hostDisconnectedAt = null,
+                updatedAt = 100.0,
+                members =
+                    listOf(
+                        SyncplayMember(
+                            session.userId,
+                            participantId,
+                            session.username,
+                            true,
+                            false,
+                            false,
+                            0,
+                            "viewer",
+                        )
+                    ),
+            )
+        val state = mutableStateOf(SyncplayUiState(active = room, participantId = participantId))
+        val finishHandoff = CompletableDeferred<Boolean>()
+        val follower = SyncplayPlaybackFollower()
+        val opened = mutableListOf<String>()
+        var handoffs = 0
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val notice = context.getString(R.string.syncplay_now_playing, "Fixture movie 28")
+        composeRule.setContent {
+            ZenStreamTheme {
+                LibraryScreen(source, session, PaddingValues()) {}
+                val toast = rememberToastHostState(durationMillis = 60_000)
+                // The room's Now Playing notice is delivered separately from navigation.
+                LaunchedEffect(state.value.active?.itemId) {
+                    if (state.value.active?.itemId != null) toast.success(notice)
+                }
+                ToastHost(state = toast)
+                SyncplayPlaybackNavigationEffect(
+                    follower = follower,
+                    state = state.value,
+                    currentState = { state.value },
+                    pauseAudio = {
+                        handoffs++
+                        finishHandoff.await()
+                    },
+                    openPlayer = { opened.add(it) },
+                    onHandoffFailed = { error("Audio handoff unexpectedly failed") },
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fixture movie 1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule
+            .onNode(hasScrollAction() and hasAnyDescendant(hasText("Fixture movie 1")))
+            .performScrollToNode(hasText("Fixture movie 28"))
+        composeRule.onNodeWithText("Fixture movie 28").assertIsDisplayed()
+        val waiting =
+            room.copy(
+                itemId = "movie-28",
+                mediaGeneration = 1,
+                revision = 2,
+                resumeWhenReady = true,
+                pauseReason = "loading",
+            )
+        composeRule.runOnIdle {
+            assertEquals(0, handoffs)
+            state.value = state.value.copy(active = waiting)
+        }
+        composeRule.onNodeWithText(notice).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(1, handoffs)
+            assertTrue(opened.isEmpty())
+            state.value =
+                state.value.copy(
+                    active =
+                        waiting.copy(
+                            revision = 3,
+                            timelineRevision = 3,
+                            playing = true,
+                            playbackState = "playing",
+                            pauseReason = null,
+                        )
+                )
+        }
+        composeRule.runOnIdle {
+            assertEquals(1, handoffs)
+            finishHandoff.complete(true)
+        }
+        composeRule.runOnIdle {
+            assertEquals(listOf("movie-28"), opened)
+            state.value = state.value.copy(active = state.value.active?.copy(revision = 4))
+        }
+        composeRule.runOnIdle {
+            assertEquals(listOf("movie-28"), opened)
+            assertEquals(1, handoffs)
+        }
     }
 
     @Test
