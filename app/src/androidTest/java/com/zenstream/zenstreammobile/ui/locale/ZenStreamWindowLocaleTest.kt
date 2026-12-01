@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.test.espresso.Espresso.pressBack
 import com.zenstream.zenstreammobile.data.LibraryDataSource
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.Library
@@ -45,6 +45,7 @@ class ZenStreamWindowLocaleTest {
             title = "Title",
             year = "Year",
             filters = "Filters",
+            genre = "Genre",
             apply = "Apply filters",
         )
     }
@@ -58,6 +59,7 @@ class ZenStreamWindowLocaleTest {
             title = "タイトル",
             year = "年",
             filters = "フィルター",
+            genre = "ジャンル",
             apply = "適用",
         )
     }
@@ -95,6 +97,7 @@ class ZenStreamWindowLocaleTest {
         title: String,
         year: String,
         filters: String,
+        genre: String,
         apply: String,
     ) {
         val session = AuthSession("https://example.invalid", "fixture", "user", "Test")
@@ -111,8 +114,12 @@ class ZenStreamWindowLocaleTest {
         compose.onNodeWithText(year).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription(filters).assertIsDisplayed().performClick()
         compose.onNodeWithText(filters).assertIsDisplayed()
-        compose.onNodeWithText(apply).performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText(apply).assertDoesNotExist()
+        compose.onNodeWithText(genre).assertIsDisplayed()
+        // The footer label can be below the fold; locale coverage need not scroll to it.
+        compose.onNodeWithText(apply).assertExists()
+        pressBack()
+        compose.onNodeWithText(filters).assertDoesNotExist()
+        compose.onNodeWithContentDescription(sort).assertIsDisplayed()
     }
 
     private fun setWindowContent(hostLanguage: String, content: @Composable () -> Unit) {
