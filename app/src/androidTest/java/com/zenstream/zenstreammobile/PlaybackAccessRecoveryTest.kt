@@ -5,9 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,14 +35,11 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackAccessRecoveryTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
     @Test fun expiredMediaAccessAutomaticallyRecoversPositionAndSelections() = exercise()
 
     @Test fun forbiddenMediaAccessAutomaticallyRecovers() = exercise(status = 403)
@@ -77,6 +72,7 @@ class PlaybackAccessRecoveryTest {
                 instrumentation.context.assets.open("offline/video.mp4").use { it.readBytes() }
             val negotiations = CopyOnWriteArrayList<JSONObject>()
             val expiredVersion = AtomicInteger(0)
+            val mediaRequests = AtomicInteger()
             val rejectedMedia = AtomicInteger()
             val rejectedRenewals = AtomicInteger()
             val episode =
@@ -89,6 +85,7 @@ class PlaybackAccessRecoveryTest {
                             val json =
                                 when {
                                     path == "/qa.mp4" -> {
+                                        mediaRequests.incrementAndGet()
                                         val version =
                                             request.requestUrl!!.queryParameter("lease")!!.toInt()
                                         if (
@@ -197,7 +194,12 @@ class PlaybackAccessRecoveryTest {
                             )
                         }
                     ActivityScenario.launch<PlaybackActivity>(intent).use playback@{ scenario ->
-                        await("initial video renders") {
+                        await(
+                            "initial video renders",
+                            diagnostics = {
+                                "negotiations=${negotiations.size}, mediaRequests=${mediaRequests.get()}"
+                            },
+                        ) {
                             VideoPlaybackSessions.active
                                 ?.playbackModel
                                 ?.uiState
@@ -216,17 +218,30 @@ class PlaybackAccessRecoveryTest {
                                     state.error == PlaybackUiError.OfflineModeStreamStopped
                             }
                             assertFalse(OfflineNetworkPolicy.allowed)
-                            // The warning is a virtual Compose text node. Query the actual
-                            // composition rather than the platform's text search on the root view.
-                            val warning = compose.onNodeWithText(expectedWarning)
-                            compose.waitUntil(10_000) { warning.isDisplayed() }
-                            compose
-                                .onNodeWithText(
-                                    context.applicationContext.getString(
-                                        R.string.offline_video_stream_paused
-                                    )
+                            val hostWarning =
+                                context.applicationContext.getString(
+                                    R.string.offline_video_stream_paused
                                 )
-                                .assertDoesNotExist()
+                            val automation = instrumentation.uiAutomation
+                            val deadline = SystemClock.elapsedRealtime() + 10_000
+                            var sawHostWarning = false
+                            while (SystemClock.elapsedRealtime() < deadline) {
+                                // Compose exposes its text through virtual children. Traverse
+                                // them without installing a Compose test clock in the player.
+                                val visibleText = buildSet {
+                                    automation.rootInActiveWindow?.collectVisibleText(this)
+                                }
+                                sawHostWarning = sawHostWarning || hostWarning in visibleText
+                                if (expectedWarning in visibleText) {
+                                    assertFalse("Host-language warning was visible", sawHostWarning)
+                                    return@playback
+                                }
+                                SystemClock.sleep(50)
+                            }
+                            fail(
+                                "Selected-language Offline warning was not visible; " +
+                                    "host-language warning seen=$sawHostWarning"
+                            )
                             return@playback
                         }
                         if (paused) {
@@ -341,6 +356,11 @@ class PlaybackAccessRecoveryTest {
             }
         }
 
+    private fun AccessibilityNodeInfo.collectVisibleText(output: MutableSet<String>) {
+        if (isVisibleToUser) text?.toString()?.let(output::add)
+        for (index in 0 until childCount) getChild(index)?.collectVisibleText(output)
+    }
+
     private fun warningForLocale(context: Context, language: String): String =
         context
             .createConfigurationContext(
@@ -359,6 +379,7 @@ class PlaybackAccessRecoveryTest {
     private fun await(
         description: String,
         model: PlaybackViewModel? = null,
+        diagnostics: () -> String = { "" },
         condition: () -> Boolean,
     ) {
         val deadline = SystemClock.elapsedRealtime() + 30_000
@@ -370,7 +391,18 @@ class PlaybackAccessRecoveryTest {
             if (satisfied) return
             SystemClock.sleep(25)
         }
-        fail("Timed out: $description; state=${model?.uiState?.value}")
+        var snapshot = ""
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val active = VideoPlaybackSessions.active
+            val state = (model ?: active?.playbackModel)?.uiState?.value
+            snapshot =
+                "activeSession=${active != null}, loading=${state?.loading}, " +
+                    "ready=${state?.engine?.ready}, playing=${state?.engine?.isPlaying}, " +
+                    "position=${state?.engine?.positionSeconds}, " +
+                    "errorType=${state?.error?.javaClass?.simpleName}, " +
+                    "engineFailure=${state?.engine?.media3?.failureKind}"
+        }
+        fail("Timed out: $description; $snapshot; ${diagnostics()}")
     }
 
     private fun screenshot(name: String) {
