@@ -15,10 +15,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -242,7 +243,10 @@ class ContentScreensTest {
             composeRule.onAllNodesWithText("Fixture movie 1").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule
-            .onNode(hasScrollAction() and hasAnyDescendant(hasText("Fixture movie 1")))
+            .onNode(
+                hasScrollToIndexAction() and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            )
             .performScrollToNode(hasText("Fixture movie 28"))
         composeRule.onNodeWithText("Fixture movie 28").assertIsDisplayed()
         val waiting =
