@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,11 +37,14 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackAccessRecoveryTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
     @Test fun expiredMediaAccessAutomaticallyRecoversPositionAndSelections() = exercise()
 
     @Test fun forbiddenMediaAccessAutomaticallyRecovers() = exercise(status = 403)
@@ -210,18 +216,17 @@ class PlaybackAccessRecoveryTest {
                                     state.error == PlaybackUiError.OfflineModeStreamStopped
                             }
                             assertFalse(OfflineNetworkPolicy.allowed)
-                            val deadline = SystemClock.elapsedRealtime() + 10_000
-                            while (SystemClock.elapsedRealtime() < deadline) {
-                                val root = instrumentation.uiAutomation.rootInActiveWindow
-                                if (
-                                    root
-                                        ?.findAccessibilityNodeInfosByText(expectedWarning)
-                                        ?.isNotEmpty() == true
+                            // The warning is a virtual Compose text node. Query the actual
+                            // composition rather than the platform's text search on the root view.
+                            val warning = compose.onNodeWithText(expectedWarning)
+                            compose.waitUntil(10_000) { warning.isDisplayed() }
+                            compose
+                                .onNodeWithText(
+                                    context.applicationContext.getString(
+                                        R.string.offline_video_stream_paused
+                                    )
                                 )
-                                    return@playback
-                                SystemClock.sleep(25)
-                            }
-                            fail("Offline warning was not shown in the selected interface language")
+                                .assertDoesNotExist()
                             return@playback
                         }
                         if (paused) {
