@@ -404,6 +404,7 @@ data class AudioQueueSnapshot(
     val sourceBitrate: Int? = null,
     val sourceSampleRate: Int? = null,
     val playbackMode: String? = null,
+    val dataSaverUnavailable: Boolean = false,
     val offlineOnly: Boolean = false,
 )
 

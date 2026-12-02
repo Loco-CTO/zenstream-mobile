@@ -21,6 +21,7 @@ PiP, mini-player gestures, subtitle rendering, route changes, and session restor
 - Queue and lyrics are inner pages of Now Playing. Lyrics load when the Lyrics page is visible, using saved or library lyrics first and NetEase when the server enables it. Lyrics highlighting uses the playback position anchor.
 - Direct lossless FLAC uses the checked-in Media3 FLAC extension. Keep libFLAC preferred for music, and do not resolve FFmpeg/MPV collisions with `pickFirst` or by replacing MPV binaries.
 - Album, artist, mini-player, and Now Playing color accents use `ArtworkPalette.kt`.
+- **Music Data Saver** is device-local and off by default. It chooses the server’s audio Data Saver profile at the next remote track start on a metered or unknown Android connection. It does not change downloads, video, or a track already playing. A usable download resolves before any capability request. On older servers or tracks that cannot honor the profile, Now Playing offers Retry or an explicit one-track bypass; it never silently streams uncapped.
 
 ## Offline playback
 

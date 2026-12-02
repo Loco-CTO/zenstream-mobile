@@ -33,6 +33,7 @@ data class SettingsUiState(
     val continueVideoInMiniPlayer: Boolean = true,
     val automaticPictureInPicture: Boolean = true,
     val checkForUpdatesOnStartup: Boolean = true,
+    val meteredAudioDataSaver: Boolean = false,
     val watchHistoryEnabled: Boolean = true,
     val watchHistorySaving: Boolean = false,
     val watchHistorySaveError: Boolean = false,
@@ -121,6 +122,11 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
             }
         }
         viewModelScope.launch {
+            repository.meteredAudioDataSaver.collectLatest { enabled ->
+                _uiState.value = _uiState.value.copy(meteredAudioDataSaver = enabled)
+            }
+        }
+        viewModelScope.launch {
             repository.watchHistoryEnabled.collectLatest { enabled ->
                 confirmedWatchHistoryEnabled = enabled
                 if (!_uiState.value.watchHistorySaving) {
@@ -205,6 +211,10 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
 
     fun setCheckForUpdatesOnStartup(enabled: Boolean) {
         viewModelScope.launch { repository.saveCheckForUpdatesOnStartup(enabled) }
+    }
+
+    fun setMeteredAudioDataSaver(enabled: Boolean) {
+        viewModelScope.launch { repository.saveMeteredAudioDataSaver(enabled) }
     }
 
     fun setWatchHistoryEnabled(enabled: Boolean) {

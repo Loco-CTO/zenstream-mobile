@@ -453,6 +453,88 @@ class CatalogApiHttpTest {
     }
 
     @Test
+    fun audioProfileDiscoveryReadsPublicConfigAndNegotiationSendsExplicitOptIn() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"catalog":true,"audioStreamingProfiles":["data-saver-v1"]}""")
+        )
+        val session =
+            AuthSession(server.url("/").toString().trimEnd('/'), "test-token", "user-1", "Test")
+        assertEquals(
+            setOf(AUDIO_DATA_SAVER_PROFILE),
+            OrchestratorApi().fetchAudioStreamingProfiles(session.serverUrl),
+        )
+        val config = server.takeRequest()
+        assertEquals("/api/config", config.path)
+        assertNull(config.getHeader("Authorization"))
+
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"id":"track-1","type":"track","metadata":{"title":"Track"}}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"mode":"audio-transcode","transport":"hls","audioStreamingProfile":"data-saver-v1","audioTargetBitrate":128000,"sessionState":"ready","url":"/opaque-playlist","mimeType":"application/vnd.apple.mpegurl","source":{"streams":[]}}"""
+                )
+        )
+        val data =
+            CatalogApi(deviceId = "device-id")
+                .playback(
+                    session,
+                    "track-1",
+                    PlaybackOptions(
+                        engine = PlayerEngine.MEDIA3,
+                        audioStreamingProfile = AUDIO_DATA_SAVER_PROFILE,
+                    ),
+                )
+        assertEquals("hls", data.transport)
+        assertEquals(128000, data.audioTargetBitrate)
+        assertEquals(AUDIO_DATA_SAVER_PROFILE, data.audioStreamingProfile)
+        server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("/api/playback/items/track-1/negotiate", request.path)
+        assertEquals("Bearer test-token", request.getHeader("Authorization"))
+        assertEquals(
+            AUDIO_DATA_SAVER_PROFILE,
+            JSONObject(request.body.readUtf8()).getString("audioStreamingProfile"),
+        )
+    }
+
+    @Test
+    fun audioProfileRejectsLegacyResponseBeforePollingOrMediaFetch() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"id":"track-1","type":"track","metadata":{"title":"Track"}}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"mode":"audio-transcode","sessionState":"starting","sessionId":"legacy","url":"/uncapped/master.m3u8","mimeType":"application/vnd.apple.mpegurl","source":{"streams":[]}}"""
+                )
+        )
+        val session =
+            AuthSession(server.url("/").toString().trimEnd('/'), "test-token", "user-1", "Test")
+        val error =
+            runCatching {
+                    CatalogApi(deviceId = "device-id")
+                        .playback(
+                            session,
+                            "track-1",
+                            PlaybackOptions(
+                                engine = PlayerEngine.MEDIA3,
+                                audioStreamingProfile = AUDIO_DATA_SAVER_PROFILE,
+                            ),
+                        )
+                }
+                .exceptionOrNull()
+        assertTrue(error is AudioDataSaverUnavailable)
+        assertEquals("/api/catalog/items/track-1", server.takeRequest().path)
+        assertEquals("/api/playback/items/track-1/negotiate", server.takeRequest().path)
+        assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
     fun playbackAccessRenewalSendsTheStableLeaseAndAcceptsExpiryOnlyResponse() = runBlocking {
         server.enqueue(
             MockResponse()

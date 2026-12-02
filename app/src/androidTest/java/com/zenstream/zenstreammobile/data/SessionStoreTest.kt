@@ -52,6 +52,22 @@ class SessionStoreTest {
     }
 
     @Test
+    fun meteredMusicDataSaverDefaultsOffAndStaysOnThisDeviceAcrossSignOut() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "${INSTRUMENTATION_SESSION_DATA_STORE_NAME}_data_saver_${UUID.randomUUID()}"
+        val store = SessionStore(context, dataStoreName = name)
+        assertFalse(store.meteredAudioDataSaver.first())
+        try {
+            store.saveMeteredAudioDataSaver(true)
+            store.clearSession()
+            store.clearAll()
+            assertTrue(SessionStore(context, dataStoreName = name).meteredAudioDataSaver.first())
+        } finally {
+            store.saveMeteredAudioDataSaver(false)
+        }
+    }
+
+    @Test
     fun persistsEncryptedSessionAndClearsIdentity() = runBlocking {
         val store =
             SessionStore(

@@ -351,6 +351,8 @@ fun MyPageScreen(
                                     settingsViewModel::setContinueVideoInMiniPlayer,
                                 onAutomaticPictureInPictureChange =
                                     settingsViewModel::setAutomaticPictureInPicture,
+                                onMeteredAudioDataSaverChange =
+                                    settingsViewModel::setMeteredAudioDataSaver,
                                 onCheckForUpdatesOnStartupChange =
                                     settingsViewModel::setCheckForUpdatesOnStartup,
                                 onWatchHistoryChange = settingsViewModel::setWatchHistoryEnabled,

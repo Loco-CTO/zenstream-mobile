@@ -376,6 +376,10 @@ class CatalogApi(
                             .toString(),
                     requestTimeoutMillis = AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS,
                 )
+            val audioAcknowledgment =
+                negotiatedOptions.audioStreamingProfile?.let {
+                    requireAudioStreamingAcknowledgment(json, it)
+                }
             val sourcePayload =
                 json.optJSONObject("source") ?: error("Server did not return a media source")
             // The negotiated stream URL belongs to the canonical response, rather
@@ -420,6 +424,9 @@ class CatalogApi(
                 playbackLeaseToken = json.optString("playbackLeaseToken").ifBlank { null },
                 errorCode = json.optString("errorCode").ifBlank { null },
                 errorDetail = json.optString("errorDetail").ifBlank { null },
+                audioStreamingProfile = audioAcknowledgment?.profile,
+                transport = audioAcknowledgment?.transport,
+                audioTargetBitrate = audioAcknowledgment?.targetBitrate,
             )
         }
 
@@ -3055,3 +3062,4 @@ internal fun playbackNegotiationBody(
         .put("maxStreamingBitrate", options.maxStreamingBitrate)
         .put("startPositionSeconds", options.startPositionSeconds)
         .put("audioStreamId", options.audioStreamId)
+        .put("audioStreamingProfile", options.audioStreamingProfile)
