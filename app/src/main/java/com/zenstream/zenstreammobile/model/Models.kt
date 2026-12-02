@@ -404,7 +404,6 @@ data class AudioQueueSnapshot(
     val sourceBitrate: Int? = null,
     val sourceSampleRate: Int? = null,
     val playbackMode: String? = null,
-    val dataSaverUnavailable: Boolean = false,
     val offlineOnly: Boolean = false,
 )
 
@@ -432,6 +431,7 @@ data class AudioPlayerState(
     val sourceSampleRate: Int? = null,
     val playbackMode: String? = null,
     val playedEntryIds: Set<String> = emptySet(),
+    val dataSaverUnavailable: Boolean = false,
 ) {
     val currentEntry: AudioQueueEntry?
         get() = queue.getOrNull(currentIndex)
