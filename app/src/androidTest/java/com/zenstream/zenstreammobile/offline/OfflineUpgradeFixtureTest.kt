@@ -114,21 +114,25 @@ class OfflineUpgradeFixtureTest {
                 runtime.connection.setMode(ConnectionMode.OFFLINE)
                 withTimeout(5_000) {
                     runtime.connection.state.first {
-                        it.initialized && it.mode == ConnectionMode.OFFLINE && it.profile == profile.id
+                        it.initialized &&
+                            it.mode == ConnectionMode.OFFLINE &&
+                            it.profile == profile.id
                     }
                 }
                 assertFalse(OfflineNetworkPolicy.allowed)
-                runtime.playbackSources.resolve(
-                    item,
-                    session = null,
-                    preference = PlaybackSourcePreference.DOWNLOAD_ONLY,
-                    profileId = profile.id,
-                ).use { source ->
-                    check(source is ResolvedPlaybackSource.Local)
-                    assertEquals("Upgrade video", source.data.item.name)
-                    assertEquals(asset, source.asset.id)
-                    assertTrue(fixture.contentEquals(File(URI(source.uri)).readBytes()))
-                }
+                runtime.playbackSources
+                    .resolve(
+                        item,
+                        session = null,
+                        preference = PlaybackSourcePreference.DOWNLOAD_ONLY,
+                        profileId = profile.id,
+                    )
+                    .use { source ->
+                        check(source is ResolvedPlaybackSource.Local)
+                        assertEquals("Upgrade video", source.data.item.name)
+                        assertEquals(asset, source.asset.id)
+                        assertTrue(fixture.contentEquals(File(URI(source.uri)).readBytes()))
+                    }
             }
             else -> error("Unknown exact-source upgrade phase: $phase")
         }
