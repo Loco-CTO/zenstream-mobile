@@ -425,6 +425,7 @@ class CatalogApiHttpTest {
                         .put("sessionState", "ready")
                         .put("playbackAccessMode", "lease-v1")
                         .put("playbackLeaseToken", "pl1_opaque")
+                        .put("mimeType", "video/mp4")
                         .put("url", "/api/playback/items/episode-1/stream?access=lease")
                         .put("source", JSONObject().put("streams", JSONArray()))
                         .toString()
@@ -438,16 +439,21 @@ class CatalogApiHttpTest {
                 .playback(
                     session,
                     "episode-1",
-                    PlaybackOptions(engine = PlayerEngine.MEDIA3),
+                    PlaybackOptions(
+                        engine = PlayerEngine.MEDIA3,
+                        maxStreamingBitrate = 4_000_000,
+                    ),
                 )
 
         assertEquals("direct", playback.mode)
+        assertEquals("video/mp4", playbackMimeType(playback, requireNotNull(playback.url)))
         assertEquals("lease-v1", playback.playbackAccessMode)
         assertEquals("pl1_opaque", playback.playbackLeaseToken)
         server.takeRequest()
         val negotiation = server.takeRequest()
         val payload = JSONObject(negotiation.body.readUtf8())
         assertEquals("media3", payload.getString("engine"))
+        assertEquals(4_000_000, payload.getInt("maxStreamingBitrate"))
         assertEquals("lease-v1", payload.getString("playbackAccessMode"))
         assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
     }
