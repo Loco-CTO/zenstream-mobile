@@ -16,6 +16,26 @@ enum class Media3FailureKind {
     OTHER,
 }
 
+/** App-authored terminal reason, separate from the raw support diagnostic. */
+enum class Media3TerminalReason {
+    HDR_UNSUPPORTED,
+    ACCESS_REJECTED,
+    VIDEO_TRACK,
+    AUDIO_TRACK,
+}
+
+internal fun media3TerminalReason(
+    kind: Media3FailureKind,
+    httpStatus: Int?,
+    video: Boolean,
+): Media3TerminalReason =
+    when {
+        kind == Media3FailureKind.HDR_UNSUPPORTED -> Media3TerminalReason.HDR_UNSUPPORTED
+        httpStatus == 401 || httpStatus == 403 -> Media3TerminalReason.ACCESS_REJECTED
+        video -> Media3TerminalReason.VIDEO_TRACK
+        else -> Media3TerminalReason.AUDIO_TRACK
+    }
+
 data class Media3PlaybackDetails(
     val preference: VideoDecoderPreference = VideoDecoderPreference.AUTO,
     val videoDecoder: String? = null,
@@ -30,6 +50,7 @@ data class Media3PlaybackDetails(
     val failureSequence: Long = 0,
     val hdr: Boolean = false,
     val playWhenReady: Boolean = true,
+    val terminalReason: Media3TerminalReason? = null,
 )
 
 data class Media3SourceContext(

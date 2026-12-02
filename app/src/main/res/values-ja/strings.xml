@@ -258,6 +258,10 @@
     <string name="play">再生</string>
     <string name="info">情報</string>
     <string name="media_playback_failed">このメディアを再生できませんでした。</string>
+    <string name="player_media3_hdr_unsupported">選択したデコーダーでは、この HDR 動画を表示できませんでした。</string>
+    <string name="player_media3_access_rejected">サーバーが再生へのアクセスを拒否しました。</string>
+    <string name="player_media3_video_track_failed">映像トラックを再生できませんでした。</string>
+    <string name="player_media3_audio_track_failed">音声トラックを再生できませんでした。</string>
     <string name="back">戻る</string>
     <string name="close">閉じる</string>
     <string name="year">%1$d</string>
@@ -380,6 +384,8 @@
     <string name="player_debug_buffered">&#x30D0;&#x30C3;&#x30D5;&#x30A1;</string>
     <string name="player_debug_native">&#x30D7;&#x30EC;&#x30FC;&#x30E4;&#x30FC;</string>
     <string name="player_debug_error">&#x30A8;&#x30E9;&#x30FC;</string>
+    <string name="player_debug_failure_kind">エラーの種類</string>
+    <string name="player_debug_http_status">HTTP ステータス</string>
     <string name="player_show_debug">&#x518D;&#x751F;&#x8A3A;&#x65AD;&#x3092;&#x8868;&#x793A;</string>
     <string name="player_hide_debug">&#x518D;&#x751F;&#x8A3A;&#x65AD;&#x3092;&#x975E;&#x8868;&#x793A;</string>
     <string name="player_show_elapsed_time">経過時間を表示</string>

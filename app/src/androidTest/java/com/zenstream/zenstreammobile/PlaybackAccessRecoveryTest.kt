@@ -21,6 +21,7 @@ import com.zenstream.zenstreammobile.offline.OfflineRuntime
 import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.player.Media3FailureKind
+import com.zenstream.zenstreammobile.ui.player.Media3TerminalReason
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -51,6 +52,10 @@ class PlaybackAccessRecoveryTest {
 
     @Test fun persistentAccessRejectionStopsAfterOneAutomaticAttempt() = exercise(persistent = true)
 
+    @Test
+    fun persistentForbiddenAccessShowsWarningInSelectedAppLanguage() =
+        exercise(status = 403, persistent = true, localizeAccessWarning = true)
+
     @Test fun goingOfflineShowsWarningInTheSelectedAppLanguage() = exercise(offlineWarning = true)
 
     private fun exercise(
@@ -59,6 +64,7 @@ class PlaybackAccessRecoveryTest {
         background: Boolean = false,
         persistent: Boolean = false,
         offlineWarning: Boolean = false,
+        localizeAccessWarning: Boolean = false,
     ) =
         runBlocking<Unit> {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -67,7 +73,9 @@ class PlaybackAccessRecoveryTest {
                 SessionStore(context, dataStoreName = INSTRUMENTATION_SESSION_DATA_STORE_NAME)
             val runtime = OfflineRuntime.get(context)
             val previousMode = runtime.connection.state.first { it.initialized }.mode
-            val previousLocaleMode = if (offlineWarning) store.interfaceLocaleMode.first() else null
+            val previousLocaleMode =
+                if (offlineWarning || localizeAccessWarning) store.interfaceLocaleMode.first()
+                else null
             val video =
                 instrumentation.context.assets.open("offline/video.mp4").use { it.readBytes() }
             val negotiations = CopyOnWriteArrayList<JSONObject>()
@@ -162,22 +170,27 @@ class PlaybackAccessRecoveryTest {
                     store.saveSession(AuthSession(serverUrl, "qa-token", "qa-user", "QA"))
                     store.savePlayerEngine(PlayerEngine.MEDIA3)
                     store.saveAutomaticPictureInPicture(false)
-                    val expectedWarning =
-                        if (offlineWarning) {
-                            val appContext = context.applicationContext
-                            val hostWarning =
-                                appContext.getString(R.string.offline_video_stream_paused)
-                            val localeMode =
-                                if (hostWarning == warningForLocale(appContext, "en")) {
-                                    InterfaceLocaleMode.Japanese
-                                } else {
-                                    InterfaceLocaleMode.English
-                                }
-                            store.saveInterfaceLocaleMode(localeMode)
-                            warningForLocale(appContext, localeMode.storageValue).also {
-                                assertNotEquals(hostWarning, it)
+                    val warningResource =
+                        when {
+                            offlineWarning -> R.string.offline_video_stream_paused
+                            localizeAccessWarning -> R.string.player_media3_access_rejected
+                            else -> null
+                        }
+                    val warningTexts = warningResource?.let { resource ->
+                        val appContext = context.applicationContext
+                        val hostWarning = appContext.getString(resource)
+                        val localeMode =
+                            if (hostWarning == warningForLocale(appContext, "en", resource)) {
+                                InterfaceLocaleMode.Japanese
+                            } else {
+                                InterfaceLocaleMode.English
                             }
-                        } else null
+                        store.saveInterfaceLocaleMode(localeMode)
+                        val selectedWarning =
+                            warningForLocale(appContext, localeMode.storageValue, resource)
+                        assertNotEquals(hostWarning, selectedWarning)
+                        hostWarning to selectedWarning
+                    }
                     runtime.connection.setMode(ConnectionMode.AUTOMATIC)
                     await("network enabled") { OfflineNetworkPolicy.allowed }
                     val intent =
@@ -208,7 +221,7 @@ class PlaybackAccessRecoveryTest {
                                 ?.let { it.ready && it.positionSeconds > .3 } == true
                         }
                         val model = requireNotNull(VideoPlaybackSessions.active?.playbackModel)
-                        if (expectedWarning != null) {
+                        if (offlineWarning) {
                             runtime.connection.setMode(ConnectionMode.OFFLINE)
                             await("stream stopped by offline policy", model) {
                                 val state = model.uiState.value
@@ -218,30 +231,9 @@ class PlaybackAccessRecoveryTest {
                                     state.error == PlaybackUiError.OfflineModeStreamStopped
                             }
                             assertFalse(OfflineNetworkPolicy.allowed)
-                            val hostWarning =
-                                context.applicationContext.getString(
-                                    R.string.offline_video_stream_paused
-                                )
-                            val automation = instrumentation.uiAutomation
-                            val deadline = SystemClock.elapsedRealtime() + 10_000
-                            var sawHostWarning = false
-                            while (SystemClock.elapsedRealtime() < deadline) {
-                                // Compose exposes its text through virtual children. Traverse
-                                // them without installing a Compose test clock in the player.
-                                val visibleText = buildSet {
-                                    automation.rootInActiveWindow?.collectVisibleText(this)
-                                }
-                                sawHostWarning = sawHostWarning || hostWarning in visibleText
-                                if (expectedWarning in visibleText) {
-                                    assertFalse("Host-language warning was visible", sawHostWarning)
-                                    return@playback
-                                }
-                                SystemClock.sleep(50)
+                            requireNotNull(warningTexts).let { (host, expected) ->
+                                assertVisibleLocalizedWarning(host, expected)
                             }
-                            fail(
-                                "Selected-language Offline warning was not visible; " +
-                                    "host-language warning seen=$sawHostWarning"
-                            )
                             return@playback
                         }
                         if (paused) {
@@ -271,10 +263,15 @@ class PlaybackAccessRecoveryTest {
                                 model.uiState.value.engine.media3?.failureKind,
                             )
                             assertEquals(
-                                PlaybackUiError.Literal("The server rejected playback access."),
+                                PlaybackUiError.Media3(Media3TerminalReason.ACCESS_REJECTED),
                                 model.uiState.value.error,
                             )
-                            screenshot("persistent-access-rejection.png")
+                            if (localizeAccessWarning) {
+                                requireNotNull(warningTexts).let { (host, expected) ->
+                                    assertVisibleLocalizedWarning(host, expected)
+                                }
+                            }
+                            screenshot("persistent-access-rejection-$status.png")
                         } else {
                             await("automatic recovery renders", model) {
                                 negotiations.size == originalNegotiations + 1 &&
@@ -361,14 +358,35 @@ class PlaybackAccessRecoveryTest {
         for (index in 0 until childCount) getChild(index)?.collectVisibleText(output)
     }
 
-    private fun warningForLocale(context: Context, language: String): String =
+    private fun assertVisibleLocalizedWarning(hostWarning: String, expectedWarning: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var sawHostWarning = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            // Compose exposes text through virtual children without a Compose test clock.
+            val visibleText = buildSet {
+                automation.rootInActiveWindow?.collectVisibleText(this)
+            }
+            sawHostWarning = sawHostWarning || hostWarning in visibleText
+            if (expectedWarning in visibleText) {
+                assertFalse("Host-language warning was visible", sawHostWarning)
+                return
+            }
+            SystemClock.sleep(50)
+        }
+        fail(
+            "Selected-language warning was not visible; host-language warning seen=$sawHostWarning"
+        )
+    }
+
+    private fun warningForLocale(context: Context, language: String, resource: Int): String =
         context
             .createConfigurationContext(
                 Configuration(context.resources.configuration).apply {
                     setLocale(Locale.forLanguageTag(language))
                 }
             )
-            .getString(R.string.offline_video_stream_paused)
+            .getString(resource)
 
     private fun rejected(status: Int) =
         MockResponse()

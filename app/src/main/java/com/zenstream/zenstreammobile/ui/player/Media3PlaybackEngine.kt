@@ -501,21 +501,28 @@ class Media3PlaybackEngine(
             )
                 Media3FailureKind.HDR_UNSUPPORTED
             else kind
+        val reason = media3TerminalReason(finalKind, httpStatus, video)
         mutableState.value =
             mutableState.value.copy(
                 ready = false,
                 isPlaying = false,
                 isBuffering = false,
                 error =
-                    if (finalKind == Media3FailureKind.HDR_UNSUPPORTED)
-                        "This HDR video cannot be rendered by the selected decoder."
-                    else if (httpStatus in setOf(401, 403)) "The server rejected playback access."
-                    else
-                        "Media3 could not play the ${if (video) "video" else "audio"} track ($finalKind).",
+                    when (reason) {
+                        Media3TerminalReason.HDR_UNSUPPORTED ->
+                            "This HDR video cannot be rendered by the selected decoder."
+                        Media3TerminalReason.ACCESS_REJECTED ->
+                            "The server rejected playback access."
+                        Media3TerminalReason.VIDEO_TRACK ->
+                            "Media3 could not play the video track ($finalKind)."
+                        Media3TerminalReason.AUDIO_TRACK ->
+                            "Media3 could not play the audio track ($finalKind)."
+                    },
                 errorTrackType = track,
                 media3 =
                     mutableState.value.media3?.copy(
                         failureKind = finalKind,
+                        terminalReason = reason,
                         httpStatusCode = httpStatus,
                         failureSequence = failureSequence,
                         hdr = hdr,

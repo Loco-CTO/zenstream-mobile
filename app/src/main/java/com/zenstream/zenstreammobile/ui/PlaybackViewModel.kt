@@ -432,7 +432,8 @@ class PlaybackViewModel(
                             when {
                                 policyStopped -> _uiState.value.error
                                 _uiState.value.loading -> null
-                                else -> state.error?.let { PlaybackUiError.Literal(it) }
+                                else ->
+                                    playbackEngineUiError(state.error, state.media3?.terminalReason)
                             },
                     )
                 playbackAccessRecovery.observeProgress(
