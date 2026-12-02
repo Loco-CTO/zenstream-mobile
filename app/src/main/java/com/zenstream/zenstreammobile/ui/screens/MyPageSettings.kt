@@ -838,7 +838,12 @@ private fun SettingSwitchRow(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Switch(enabled = enabled, checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            enabled = enabled,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 

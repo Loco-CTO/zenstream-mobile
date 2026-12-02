@@ -5,8 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -150,6 +151,9 @@ class MyPageSettingsTest {
                     onAutomaticPictureInPictureChange = {
                         state = state.copy(automaticPictureInPicture = it)
                     },
+                    onMeteredAudioDataSaverChange = {
+                        state = state.copy(meteredAudioDataSaver = it)
+                    },
                     onCheckForUpdatesOnStartupChange = {},
                     onWatchHistoryChange = {},
                     onClearWatchHistory = {},
@@ -162,10 +166,18 @@ class MyPageSettingsTest {
         composeRule
             .onNodeWithText(context.getString(R.string.automatic_picture_in_picture))
             .assertIsDisplayed()
-        val switches = composeRule.onAllNodes(isToggleable())
-        assertEquals(4, switches.fetchSemanticsNodes().size)
-        switches[2].performClick()
-        composeRule.runOnIdle { assertFalse(state.automaticPictureInPicture) }
+        val pip =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.automatic_picture_in_picture)
+            )
+        val dataSaver =
+            composeRule.onNodeWithContentDescription(context.getString(R.string.audio_data_saver))
+        pip.assertIsOn().performClick().assertIsOff()
+        dataSaver.assertIsOff().performClick().assertIsOn()
+        composeRule.runOnIdle {
+            assertFalse(state.automaticPictureInPicture)
+            assertTrue(state.meteredAudioDataSaver)
+        }
     }
 
     @Test
