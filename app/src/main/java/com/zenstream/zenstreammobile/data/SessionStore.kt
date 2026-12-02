@@ -101,6 +101,7 @@ class SessionStore(
         val checkForUpdatesOnStartup = booleanPreferencesKey("check_for_updates_on_startup")
         val watchHistoryEnabled = booleanPreferencesKey("watch_history_enabled")
         val meteredAudioDataSaver = booleanPreferencesKey("metered_audio_data_saver")
+        val networkAwareVideoStart = booleanPreferencesKey("network_aware_video_start")
         val subtitleStyle = stringPreferencesKey("subtitle_style")
         val librarySorts = stringPreferencesKey("library_sorts")
         val homeSectionLayouts = stringPreferencesKey("home_section_layouts")
@@ -178,6 +179,9 @@ class SessionStore(
 
     val checkForUpdatesOnStartup: Flow<Boolean> =
         dataStore.data.map { it[Keys.checkForUpdatesOnStartup] ?: true }.distinctUntilChanged()
+
+    val networkAwareVideoStart: Flow<Boolean> =
+        dataStore.data.map { it[Keys.networkAwareVideoStart] ?: false }.distinctUntilChanged()
 
     val meteredAudioDataSaver: Flow<Boolean> =
         dataStore.data.map { it[Keys.meteredAudioDataSaver] ?: false }.distinctUntilChanged()
@@ -454,6 +458,10 @@ class SessionStore(
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) {
         dataStore.edit { it[Keys.checkForUpdatesOnStartup] = enabled }
+    }
+
+    suspend fun saveNetworkAwareVideoStart(enabled: Boolean) {
+        dataStore.edit { it[Keys.networkAwareVideoStart] = enabled }
     }
 
     suspend fun saveMeteredAudioDataSaver(enabled: Boolean) {

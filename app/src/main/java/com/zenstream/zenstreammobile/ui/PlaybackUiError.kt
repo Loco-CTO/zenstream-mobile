@@ -5,4 +5,6 @@ sealed interface PlaybackUiError {
     data class Literal(val message: String) : PlaybackUiError
 
     data object OfflineModeStreamStopped : PlaybackUiError
+
+    data object InitialVideoProfileUnavailable : PlaybackUiError
 }

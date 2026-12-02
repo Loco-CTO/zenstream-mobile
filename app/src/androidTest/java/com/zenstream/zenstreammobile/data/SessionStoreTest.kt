@@ -68,6 +68,23 @@ class SessionStoreTest {
     }
 
     @Test
+    fun networkAwareVideoStartIsDeviceLocalAndOffByDefault() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "${INSTRUMENTATION_SESSION_DATA_STORE_NAME}_video_auto_${UUID.randomUUID()}"
+        val store = SessionStore(context, dataStoreName = name)
+        assertFalse(store.networkAwareVideoStart.first())
+        try {
+            store.saveNetworkAwareVideoStart(true)
+            store.clearSession()
+            store.clearAll()
+            assertTrue(SessionStore(context, dataStoreName = name).networkAwareVideoStart.first())
+            assertFalse(store.meteredAudioDataSaver.first())
+        } finally {
+            store.saveNetworkAwareVideoStart(false)
+        }
+    }
+
+    @Test
     fun persistsEncryptedSessionAndClearsIdentity() = runBlocking {
         val store =
             SessionStore(

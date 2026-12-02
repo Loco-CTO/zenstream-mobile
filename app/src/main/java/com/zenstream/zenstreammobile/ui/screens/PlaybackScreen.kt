@@ -104,6 +104,8 @@ import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SyncplayManager
+import com.zenstream.zenstreammobile.data.VIDEO_AUTO_480P
+import com.zenstream.zenstreammobile.data.VIDEO_AUTO_720P
 import com.zenstream.zenstreammobile.data.imageBlurHash
 import com.zenstream.zenstreammobile.data.imageUrl
 import com.zenstream.zenstreammobile.data.landscapeImageType
@@ -593,6 +595,11 @@ fun PlaybackScreen(
                         color = Color.White,
                     )
                 }
+                if (state.canStream && state.initialVideoProfileUnavailable) {
+                    Button(onClick = vm::useStandardAutoOnce) {
+                        Text(stringResourceCompat(R.string.network_aware_video_start_standard_once))
+                    }
+                }
                 if (state.canStream)
                     Button(onClick = vm::streamInstead) {
                         Text(
@@ -908,6 +915,7 @@ fun PlaybackScreen(
                 selectedSubtitle = state.selectedSubtitle,
                 selectedAudio = state.selectedAudio,
                 selectedQuality = state.selectedQuality,
+                initialVideoProfile = state.playback?.videoStreamingProfile,
                 audio = state.playback?.audioTracks.orEmpty(),
                 subtitles = state.playback?.subtitles.orEmpty(),
                 qualities = state.playback?.qualities.orEmpty(),
@@ -1828,6 +1836,7 @@ internal fun PlayerBottomSheet(
     onSpeed: (Float) -> Unit,
     decoderPreference: VideoDecoderPreference? = null,
     onVideoDecoder: (VideoDecoderPreference) -> Unit = {},
+    initialVideoProfile: String? = null,
 ) {
     if (sheet == null) return
 
@@ -1937,7 +1946,18 @@ internal fun PlayerBottomSheet(
                         PlayerSheet.Quality -> {
                             qualities.forEach { value ->
                                 PlayerOptionRow(
-                                    label = playbackQualityLabel(value),
+                                    label =
+                                        when {
+                                            value == 0 && initialVideoProfile == VIDEO_AUTO_480P ->
+                                                stringResourceCompat(
+                                                    R.string.network_aware_video_auto_480p
+                                                )
+                                            value == 0 && initialVideoProfile == VIDEO_AUTO_720P ->
+                                                stringResourceCompat(
+                                                    R.string.network_aware_video_auto_720p
+                                                )
+                                            else -> playbackQualityLabel(value)
+                                        },
                                     selected = selectedQuality == value,
                                     onClick = { onQuality(value) },
                                 )

@@ -193,6 +193,8 @@ data class PlaybackData(
     val audioStreamingProfile: String? = null,
     val transport: String? = null,
     val audioTargetBitrate: Int? = null,
+    val videoStreamingProfile: String? = null,
+    val negotiatedVideoAudioStreamId: Int? = null,
 )
 
 data class PlaybackSessionStatus(
@@ -214,6 +216,7 @@ data class PlaybackOptions(
     val audioStreamId: Int? = null,
     val forceTranscoding: Boolean = false,
     val directPlayOnly: Boolean = false,
+    val videoStreamingProfile: String? = null,
     val requestedMode: String? = null,
     val audioStreamingProfile: String? = null,
 )
