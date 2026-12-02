@@ -106,9 +106,10 @@ verify_disposable_signer() {
     printf 'APK signing preflight: %s signature did not verify.\n%s\n' "$label" "$output" >&2
     return 1
   fi
+  # SDK build-tools 37 uses labels such as "V2 Signer:".
   digest="$(
     printf '%s\n' "$output" |
-      sed -nE 's/^[[:space:]]*Signer (#[0-9]+|\(.*\)(:)?)[[:space:]]+certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]+)[[:space:]]*$/\3/p' |
+      sed -nE 's/^[[:space:]]*(Signer #[0-9]+[[:space:]]+|Signer \([^)]*\):?[[:space:]]+|V[0-9]+(\.[0-9]+)? Signer( #[0-9]+)?:[[:space:]]+)certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]+)[[:space:]]*$/\4/p' |
       tr '[:upper:]' '[:lower:]'
   )"
   if [[ ! "$digest" =~ ^[[:xdigit:]]{64}$ ]]; then
