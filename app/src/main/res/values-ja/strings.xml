@@ -258,6 +258,10 @@
     <string name="play">再生</string>
     <string name="info">情報</string>
     <string name="media_playback_failed">このメディアを再生できませんでした。</string>
+    <string name="player_media3_hdr_unsupported">選択したデコーダーでは、この HDR 動画を表示できませんでした。</string>
+    <string name="player_media3_access_rejected">サーバーが再生へのアクセスを拒否しました。</string>
+    <string name="player_media3_video_track_failed">映像トラックを再生できませんでした。</string>
+    <string name="player_media3_audio_track_failed">音声トラックを再生できませんでした。</string>
     <string name="back">戻る</string>
     <string name="close">閉じる</string>
     <string name="year">%1$d</string>
@@ -380,6 +384,8 @@
     <string name="player_debug_buffered">&#x30D0;&#x30C3;&#x30D5;&#x30A1;</string>
     <string name="player_debug_native">&#x30D7;&#x30EC;&#x30FC;&#x30E4;&#x30FC;</string>
     <string name="player_debug_error">&#x30A8;&#x30E9;&#x30FC;</string>
+    <string name="player_debug_failure_kind">エラーの種類</string>
+    <string name="player_debug_http_status">HTTP ステータス</string>
     <string name="player_show_debug">&#x518D;&#x751F;&#x8A3A;&#x65AD;&#x3092;&#x8868;&#x793A;</string>
     <string name="player_hide_debug">&#x518D;&#x751F;&#x8A3A;&#x65AD;&#x3092;&#x975E;&#x8868;&#x793A;</string>
     <string name="player_show_elapsed_time">経過時間を表示</string>
@@ -657,6 +663,10 @@
     <string name="audio_back_to_now_playing">再生画面に戻る</string>
     <string name="audio_close_now_playing">再生画面を閉じる</string>
     <string name="audio_empty_queue">音楽キューは空です</string>
+    <string name="audio_data_saver">音楽のデータセーバー</string>
+    <string name="audio_data_saver_description">従量制の接続で音楽を再生するときにデータ使用量を抑えます。ダウンロードと動画には影響しません。</string>
+    <string name="audio_data_saver_unavailable">この曲では音楽のデータセーバーを利用できません。再試行するか、今回だけオフにして再生してください。</string>
+    <string name="audio_data_saver_play_anyway">今回だけオフにして再生</string>
     <string name="audio_playback_failed">音声を再生できませんでした</string>
     <string name="audio_unknown_artist">不明なアーティスト</string>
     <string name="audio_turn_on_shuffle">シャッフルをオン</string>
@@ -747,4 +757,10 @@
     <string name="notification_recovery_title">ダウンロード通知がオフです</string>
     <string name="notification_recovery_message">ダウンロードは続行できますが、アプリの外では進行状況が表示されません。通知を許可すると、通知欄で進行状況を確認し、転送を操作できます。</string>
     <string name="notification_recovery_settings_message">ダウンロードは続行できます。アプリの外で進行状況を確認するには、Android の通知設定で ZenStream と「ダウンロード」の通知を有効にしてください。</string>
+    <string name="network_aware_video_start">ネットワークに合わせた動画再生開始</string>
+    <string name="network_aware_video_start_description">自動では、Android のネットワーク推定に応じて低い解像度で再生を始めることがあります。次の動画から適用され、再生中は画質を切り替えません。</string>
+    <string name="network_aware_video_start_unavailable">ネットワークに合わせた画質で再生を開始できませんでした。再試行するか、この動画だけ通常の自動設定を使用してください。</string>
+    <string name="network_aware_video_start_standard_once">今回だけ通常の自動設定を使用</string>
+    <string name="network_aware_video_auto_480p">自動（最大 480p）</string>
+    <string name="network_aware_video_auto_720p">自動（最大 720p）</string>
 </resources>

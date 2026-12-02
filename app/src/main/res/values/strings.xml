@@ -311,6 +311,10 @@
     <string name="play">Play</string>
     <string name="info">Info</string>
     <string name="media_playback_failed">This media could not be played.</string>
+    <string name="player_media3_hdr_unsupported">The selected decoder could not display this HDR video.</string>
+    <string name="player_media3_access_rejected">The server rejected playback access.</string>
+    <string name="player_media3_video_track_failed">The video track could not be played.</string>
+    <string name="player_media3_audio_track_failed">The audio track could not be played.</string>
     <string name="back">Back</string>
     <string name="close">Close</string>
     <string name="year">%1$d</string>
@@ -443,6 +447,8 @@
     <string name="player_debug_buffered">Buffered</string>
     <string name="player_debug_native">Player</string>
     <string name="player_debug_error">Error</string>
+    <string name="player_debug_failure_kind">Failure category</string>
+    <string name="player_debug_http_status">HTTP status</string>
     <string name="player_show_debug">Show playback diagnostics</string>
     <string name="player_hide_debug">Hide playback diagnostics</string>
     <string name="player_show_elapsed_time">Show elapsed time</string>
@@ -666,6 +672,10 @@
     <string name="audio_back_to_now_playing">Back to now playing</string>
     <string name="audio_close_now_playing">Close now playing</string>
     <string name="audio_empty_queue">Your audio queue is empty</string>
+    <string name="audio_data_saver">Music Data Saver</string>
+    <string name="audio_data_saver_description">Use less data when starting music on a metered connection. Downloads and video are unchanged.</string>
+    <string name="audio_data_saver_unavailable">Music Data Saver is unavailable for this track. Try again or play once without it.</string>
+    <string name="audio_data_saver_play_anyway">Play once without Data Saver</string>
     <string name="audio_playback_failed">Audio could not be played</string>
     <string name="audio_unknown_artist">Unknown artist</string>
     <string name="audio_turn_on_shuffle">Turn on shuffle</string>
@@ -763,4 +773,10 @@
     <string name="notification_recovery_title">Download notifications are off</string>
     <string name="notification_recovery_message">Your download can continue, but its progress will not appear outside ZenStream. Allow notifications to follow progress and control transfers from the notification drawer.</string>
     <string name="notification_recovery_settings_message">Your download can continue. To see its progress outside ZenStream, open Android notification settings and enable notifications for ZenStream and Downloads.</string>
+    <string name="network_aware_video_start">Network-aware video start</string>
+    <string name="network_aware_video_start_description">In Auto, starts some streams at a lower resolution based on Android’s network estimate. Applies to the next video and does not switch quality during playback.</string>
+    <string name="network_aware_video_start_unavailable">Could not start video at the network-selected quality. Retry or use standard Auto for this video.</string>
+    <string name="network_aware_video_start_standard_once">Use standard Auto once</string>
+    <string name="network_aware_video_auto_480p">Auto (up to 480p)</string>
+    <string name="network_aware_video_auto_720p">Auto (up to 720p)</string>
 </resources>

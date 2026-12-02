@@ -103,21 +103,56 @@ class PlaybackSourceResolverTest {
     fun retainedDownloadsWinOnlineAndWithNoOnlineCredentials() = runBlocking {
         Fixture().use { fixture ->
             fixture.seed()
-            fixture.resolver.resolve("item", fixture.session).use { source ->
-                assertTrue(source is ResolvedPlaybackSource.Local)
-                assertTrue(source.uri.startsWith("file:"))
-                assertEquals("Saved", source.data.item.name)
-            }
+            fixture.resolver
+                .resolve(
+                    "item",
+                    fixture.session,
+                    prepareRemoteOptions = { _, _ ->
+                        error("Usable local asset attempted capability lookup")
+                    },
+                )
+                .use { source ->
+                    assertTrue(source is ResolvedPlaybackSource.Local)
+                    assertTrue(source.uri.startsWith("file:"))
+                    assertEquals("Saved", source.data.item.name)
+                }
             fixture.policy =
                 fixture.policy.copy(
                     mode = ConnectionMode.OFFLINE,
                     authentication = OnlineAuthentication.NEEDS_SIGN_IN,
                     reachability = ServerReachability.UNREACHABLE,
                 )
-            fixture.resolver.resolve("item", null).use {
-                assertTrue(it is ResolvedPlaybackSource.Local)
-            }
+            fixture.resolver
+                .resolve(
+                    "item",
+                    null,
+                    prepareRemoteOptions = { _, _ ->
+                        error("Offline playback attempted capability lookup")
+                    },
+                )
+                .use {
+                    assertTrue(it is ResolvedPlaybackSource.Local)
+                }
             assertEquals(0, fixture.requests)
+        }
+    }
+
+    @Test
+    fun onlyRemoteResolutionPreparesNetworkSpecificOptions() = runBlocking {
+        Fixture().use { fixture ->
+            var preparedFor: AuthSession? = null
+            fixture.resolver
+                .resolve(
+                    "item",
+                    fixture.session,
+                    prepareRemoteOptions = { account, options ->
+                        preparedFor = account
+                        options.copy(audioStreamingProfile = "data-saver-v1")
+                    },
+                )
+                .use { assertTrue(it is ResolvedPlaybackSource.Remote) }
+            assertEquals(fixture.session, preparedFor)
+            assertEquals(1, fixture.requests)
         }
     }
 

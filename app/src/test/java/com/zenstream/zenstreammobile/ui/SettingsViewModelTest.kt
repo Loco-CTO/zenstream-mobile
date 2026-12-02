@@ -41,6 +41,31 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun networkAwareVideoStartUpdatesIndependentlyOfMusicDataSaver() = runTest {
+        val source = FakeSettingsDataSource()
+        val viewModel = SettingsViewModel(source)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.networkAwareVideoStart)
+        viewModel.setNetworkAwareVideoStart(true)
+        advanceUntilIdle()
+        assertTrue(source.networkAwareVideoStart.value)
+        assertTrue(viewModel.uiState.value.networkAwareVideoStart)
+        assertFalse(viewModel.uiState.value.meteredAudioDataSaver)
+    }
+
+    @Test
+    fun meteredMusicDataSaverIsOptInAndSavesDeviceSetting() = runTest {
+        val source = FakeSettingsDataSource()
+        val viewModel = SettingsViewModel(source)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.meteredAudioDataSaver)
+        viewModel.setMeteredAudioDataSaver(true)
+        advanceUntilIdle()
+        assertTrue(source.meteredAudioDataSaver.value)
+        assertTrue(viewModel.uiState.value.meteredAudioDataSaver)
+    }
+
+    @Test
     fun failedPreferenceSavesRollbackToTheLastConfirmedValues() = runTest {
         val source = FakeSettingsDataSource()
         val viewModel = SettingsViewModel(source)
@@ -226,6 +251,8 @@ private class FakeSettingsDataSource : SettingsDataSource {
     override val continueVideoInMiniPlayer = MutableStateFlow(true)
     override val automaticPictureInPicture = MutableStateFlow(true)
     override val checkForUpdatesOnStartup = MutableStateFlow(true)
+    override val meteredAudioDataSaver = MutableStateFlow(false)
+    override val networkAwareVideoStart = MutableStateFlow(false)
     override val watchHistoryEnabled = MutableStateFlow(true)
     var metadataPreference = MetadataPreference(listOf("en", "ja"), null, "en")
     var localeSave: suspend (InterfaceLocaleMode) -> InterfaceLocalePreference = { mode ->
@@ -279,6 +306,14 @@ private class FakeSettingsDataSource : SettingsDataSource {
 
     override suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) {
         checkForUpdatesOnStartup.value = enabled
+    }
+
+    override suspend fun saveMeteredAudioDataSaver(enabled: Boolean) {
+        meteredAudioDataSaver.value = enabled
+    }
+
+    override suspend fun saveNetworkAwareVideoStart(enabled: Boolean) {
+        networkAwareVideoStart.value = enabled
     }
 
     override suspend fun loadWatchHistoryPreference() = watchHistoryEnabled.value

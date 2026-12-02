@@ -21,6 +21,8 @@ import androidx.compose.ui.test.swipe
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.data.VIDEO_AUTO_720P
 import com.zenstream.zenstreammobile.model.MediaStream
 import com.zenstream.zenstreammobile.ui.player.VideoDecoderPreference
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
@@ -32,6 +34,39 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PlaybackSheetTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun acknowledgedStartingProfileLabelsAutoWithoutHidingManualQuality() {
+        var picked: Int? = null
+        composeRule.setContent {
+            ZenStreamTheme {
+                PlayerBottomSheet(
+                    sheet = PlayerSheet.Quality,
+                    selectedSubtitle = null,
+                    selectedAudio = null,
+                    selectedQuality = 0,
+                    audio = emptyList(),
+                    subtitles = emptyList(),
+                    qualities = listOf(0, 4_000_000),
+                    speed = 1f,
+                    onDismiss = {},
+                    onSubtitle = {},
+                    onAudio = {},
+                    onQuality = { picked = it },
+                    onSpeed = {},
+                    initialVideoProfile = VIDEO_AUTO_720P,
+                )
+            }
+        }
+        val activity = composeRule.activity
+        composeRule
+            .onNodeWithText(activity.getString(R.string.network_aware_video_auto_720p))
+            .assertIsSelected()
+        composeRule
+            .onNodeWithText(activity.getString(R.string.player_quality_bitrate, 4))
+            .performClick()
+        composeRule.runOnIdle { assertEquals(4_000_000, picked) }
+    }
 
     @Test
     fun subtitleListSettlesAfterFastDownwardSwipe() {

@@ -50,6 +50,18 @@ class OrchestratorApi(
         }
 
     suspend fun fetchConfig(orchestratorUrl: String) =
+        parseProxyConfig(fetchConfigBody(orchestratorUrl))
+
+    suspend fun fetchAudioStreamingProfiles(orchestratorUrl: String): Set<String> =
+        parseAudioStreamingProfiles(JSONObject(fetchConfigBody(orchestratorUrl)))
+
+    suspend fun fetchVideoStreamingProfiles(orchestratorUrl: String): Set<String> =
+        parseVideoStreamingProfiles(JSONObject(fetchConfigBody(orchestratorUrl, 650)))
+
+    private suspend fun fetchConfigBody(
+        orchestratorUrl: String,
+        timeoutMillis: Long? = null,
+    ): String =
         withContext(Dispatchers.IO) {
             val orchestrator = normalizeServerUrl(orchestratorUrl)
             val request =
@@ -58,14 +70,17 @@ class OrchestratorApi(
                     .header("Accept", "application/json")
                     .get()
                     .build()
-            val response = httpClient.newCall(request).execute()
+            val call = httpClient.newCall(request)
+            if (timeoutMillis != null)
+                call.timeout().timeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val response = call.execute()
             response.use {
                 if (!it.isSuccessful)
                     throw OrchestratorException(
                         it.code,
                         "Orchestrator request failed with ${it.code}",
                     )
-                parseProxyConfig(it.body.string().orEmpty())
+                it.body.string().orEmpty()
             }
         }
 

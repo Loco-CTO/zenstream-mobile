@@ -45,6 +45,7 @@ Reuse the relevant shared composable or extend it for a reusable variation. Ordi
 
 ## Visual language
 
+- Built-in labels in Compose popups and sheets follow the in-app interface language, just like the underlying screen. Keep localized resources inherited from the app composition without changing the window or activity owners. Android system prompts and catalog metadata use their own language settings.
 - Use the existing Material 3 theme roles and shared composable styling. Preserve the app's dark surfaces and established violet accent treatment instead of introducing per-screen colors.
 - Music surfaces must use `ArtworkPalette.kt`, which derives colors from the selected Primary artwork's decoded blur hash and provides a fallback. Do not replace it with random colors, media-ID/string-hash colors, or a second palette algorithm.
 - Use the generated Lucide resources. Match existing icon size, stroke, tint, fill, and selected-state treatment for the same control.

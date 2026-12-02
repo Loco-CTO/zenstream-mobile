@@ -362,20 +362,43 @@ class CatalogApi(
                         options.startPositionSeconds.takeIf { it > 0.0 } ?: resumePositionSeconds
                 )
             val capabilities = playbackCapabilities(negotiatedOptions.engine)
+            val requestedVideoProfile = negotiatedOptions.videoStreamingProfile
             val json =
-                requestJson(
-                    session,
-                    "/api/playback/items/${encodePathSegment(itemId)}/negotiate",
-                    method = "POST",
-                    body =
-                        playbackNegotiationBody(
-                                capabilities = capabilities,
-                                device = deviceMetadata(),
-                                options = negotiatedOptions,
-                            )
-                            .toString(),
-                    requestTimeoutMillis = AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS,
+                try {
+                    requestJson(
+                        session,
+                        "/api/playback/items/${encodePathSegment(itemId)}/negotiate",
+                        method = "POST",
+                        body =
+                            playbackNegotiationBody(
+                                    capabilities = capabilities,
+                                    device = deviceMetadata(),
+                                    options = negotiatedOptions,
+                                )
+                                .toString(),
+                        requestTimeoutMillis = AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS,
+                    )
+                } catch (error: CatalogException) {
+                    if (
+                        requestedVideoProfile != null &&
+                            error.statusCode in setOf(400, 409, 429, 503)
+                    ) {
+                        throw InitialVideoProfileUnavailable(error)
+                    }
+                    throw error
+                }
+            val videoAcknowledgment = requestedVideoProfile?.let {
+                requireVideoStreamingAcknowledgment(
+                    json,
+                    it,
+                    negotiatedOptions.sourceId,
+                    negotiatedOptions.audioStreamId,
                 )
+            }
+            val audioAcknowledgment =
+                negotiatedOptions.audioStreamingProfile?.let {
+                    requireAudioStreamingAcknowledgment(json, it)
+                }
             val sourcePayload =
                 json.optJSONObject("source") ?: error("Server did not return a media source")
             // The negotiated stream URL belongs to the canonical response, rather
@@ -420,6 +443,13 @@ class CatalogApi(
                 playbackLeaseToken = json.optString("playbackLeaseToken").ifBlank { null },
                 errorCode = json.optString("errorCode").ifBlank { null },
                 errorDetail = json.optString("errorDetail").ifBlank { null },
+                audioStreamingProfile = audioAcknowledgment?.profile,
+                transport =
+                    if (videoAcknowledgment != null) "hls" else audioAcknowledgment?.transport,
+                videoStreamingProfile = videoAcknowledgment,
+                negotiatedVideoAudioStreamId =
+                    (json.opt("audioStreamId") as? Int).takeIf { videoAcknowledgment != null },
+                audioTargetBitrate = audioAcknowledgment?.targetBitrate,
             )
         }
 
@@ -661,7 +691,7 @@ class CatalogApi(
                 PLAYBACK_TAG,
                 "session status sessionId=$sessionId state=${latest.sessionState} playlistReady=${latest.playlistReady} segments=${latest.segmentCount} processAlive=${latest.processAlive}",
             )
-            if (latest.sessionState == "ready" && latest.playlistReady) return latest
+            if (latest.hasPlayablePlaylist()) return latest
             if (latest.sessionState in setOf("failed", "stopping", "expired")) {
                 Log.e(
                     PLAYBACK_TAG,
@@ -2836,29 +2866,6 @@ private fun resolveTrickplayUrl(serverUrl: String, value: String): String? =
     runCatching { value.trim().toHttpUrl().toString() }.getOrNull()
         ?: runCatching { serverUrl.toHttpUrl().resolve(value.trim())?.toString() }.getOrNull()
 
-internal fun playbackMimeType(source: MediaSource, bitrate: Int = 0): String? {
-    val negotiatedUrl = source.url
-    val urlPath = negotiatedUrl?.substringBefore('?')?.substringBefore('#')?.lowercase()
-    if (urlPath?.endsWith(".m3u8") == true || bitrate > 0) {
-        // The canonical session URL explicitly identifies HLS.
-        return "application/x-mpegURL"
-    }
-
-    return when (source.container?.lowercase()) {
-        "mp4",
-        "m4v",
-        "mov" -> "video/mp4"
-        "mkv" -> "video/x-matroska"
-        "webm" -> "video/webm"
-        "ts",
-        "m2ts" -> "video/mp2t"
-        "avi" -> "video/avi"
-        "mp3" -> "audio/mpeg"
-        "aac" -> "audio/aac"
-        else -> null
-    }
-}
-
 fun playbackUrl(
     session: AuthSession,
     itemId: String,
@@ -3055,3 +3062,5 @@ internal fun playbackNegotiationBody(
         .put("maxStreamingBitrate", options.maxStreamingBitrate)
         .put("startPositionSeconds", options.startPositionSeconds)
         .put("audioStreamId", options.audioStreamId)
+        .put("audioStreamingProfile", options.audioStreamingProfile)
+        .put("videoStreamingProfile", options.videoStreamingProfile)

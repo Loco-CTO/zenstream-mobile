@@ -22,6 +22,8 @@ Starting or resuming a download requires the Android battery optimization exempt
 
 Downloads keeps an All filter and adds one filter for each library that has downloaded media. The filter uses the catalog library ID, so media of the same type from different libraries remains separate. Library names are cached per offline profile and remain available without a connection; libraries with no downloaded media do not appear.
 
+Offline search and Downloads read the ordered page and its account state in bounded batches. The existing readiness filters and episode-to-series metadata rules still apply.
+
 ## Automatic maintenance and media updates
 
 When a music download has no embedded or sidecar lyrics, ZenStream asks the server for NetEase lyrics if the provider is enabled. A match is saved with the download for offline use. Background attachment refresh preserves saved NetEase lyrics until embedded or sidecar lyrics become available.

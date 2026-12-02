@@ -327,32 +327,12 @@ class OfflineCatalogRepository(
     suspend fun item(profile: String, id: String): MediaItem? {
         requireProfile(profile)
         val row = dao.item(profile, id) ?: return null
-        val payload = JSONObject(row.payload)
         val state = dao.state(profile, id)
-        val merged = JSONObject(state?.canonical ?: "{}")
-        JSONObject(state?.overlay ?: "{}").let { overlay ->
-            overlay.keys().forEach { merged.put(it, overlay.get(it)) }
-        }
-        state?.localOnlyResume?.let { local ->
-            JSONObject(local).let { value ->
-                value.keys().forEach { merged.put(it, value.get(it)) }
-            }
-        }
-        if (row.type == "episode") {
-            val seriesId = dao.episodeSeriesId(profile, id)
-            val seriesState = seriesId?.let { dao.state(profile, it) }
-            if (seriesState != null) {
-                val canonical = JSONObject(seriesState.canonical)
-                val overlay = JSONObject(seriesState.overlay)
-                if (canonical.has("following") || overlay.has("following"))
-                    merged.put(
-                        "following",
-                        overlay.optBoolean("following", canonical.optBoolean("following")),
-                    )
-            }
-        }
-        payload.put("userState", merged)
-        return catalogMediaItem(payload)
+        val seriesState =
+            if (row.type == "episode") {
+                dao.episodeSeriesId(profile, id)?.let { dao.state(profile, it) }
+            } else null
+        return resolveOfflineCatalogItem(row, state, seriesState)
     }
 
     suspend fun search(
@@ -360,12 +340,36 @@ class OfflineCatalogRepository(
         category: String,
         query: String,
         offset: Int = 0,
-    ): List<MediaItem> {
-        requireProfile(profile)
-        require(category in setOf("", "movies", "tv", "music") && offset >= 0)
-        return dao.browse(profile, category, searchPattern(query), 100, offset).mapNotNull {
-            item(profile, it.id)
+    ): List<MediaItem> =
+        readCatalogPage(profile) {
+            require(category in setOf("", "movies", "tv", "music") && offset >= 0)
+            dao.browse(profile, category, searchPattern(query), OFFLINE_CATALOG_PAGE_SIZE, offset)
         }
+
+    private suspend fun readCatalogPage(
+        profile: String,
+        fallbackSeriesName: Boolean = false,
+        loadRows: suspend () -> List<OfflineCatalogItem>,
+    ): List<MediaItem> {
+        // Keep the profile, ordered page and its state on the same snapshot. Decode JSON
+        // after the transaction so presentation work does not hold a database transaction.
+        val page = database.withTransaction {
+            requireProfile(profile)
+            val rows = loadRows()
+            val episodeIds = rows.filter { it.type == "episode" }.map { it.id }
+            val series =
+                if (episodeIds.isEmpty()) emptyList()
+                else dao.episodeSeriesForPage(profile, episodeIds)
+            // A page holds at most 100 items and each episode has at most one series.
+            val targets = (rows.map { it.id } + series.mapNotNull { it.seriesId }).distinct()
+            val states = if (targets.isEmpty()) emptyList() else dao.statesForPage(profile, targets)
+            OfflineCatalogPage(
+                rows,
+                states.associateBy { it.target },
+                series.associateBy { it.episodeId },
+            )
+        }
+        return page.mediaItems(fallbackSeriesName)
     }
 
     suspend fun availability(profile: String, id: String): OfflineAvailability {
@@ -399,10 +403,9 @@ class OfflineCatalogRepository(
         query: String,
         parent: MediaItem? = null,
         offset: Int = 0,
-    ): List<MediaItem> {
-        requireProfile(profile)
-        require((libraryId == null || libraryId.isNotBlank()) && offset >= 0)
-        val rows =
+    ): List<MediaItem> =
+        readCatalogPage(profile, fallbackSeriesName = true) {
+            require((libraryId == null || libraryId.isNotBlank()) && offset >= 0)
             when {
                 parent != null ->
                     dao.downloadChildren(
@@ -415,7 +418,7 @@ class OfflineCatalogRepository(
                             else -> parent.type?.lowercase().orEmpty()
                         },
                         searchPattern(query),
-                        100,
+                        OFFLINE_CATALOG_PAGE_SIZE,
                         offset,
                     )
                 query.isNotBlank() ->
@@ -423,20 +426,18 @@ class OfflineCatalogRepository(
                         profile,
                         libraryId,
                         searchPattern(query),
-                        100,
+                        OFFLINE_CATALOG_PAGE_SIZE,
                         offset,
                     )
-                else -> dao.downloadRootsByLibrary(profile, libraryId, 100, offset)
-            }
-        return rows.mapNotNull { row ->
-            item(profile, row.id)?.let { parsed ->
-                if (row.type == "episode" && parsed.seriesName.isNullOrBlank()) {
-                    val series = dao.episodeSeriesId(profile, row.id)?.let { dao.item(profile, it) }
-                    parsed.copy(seriesName = series?.name)
-                } else parsed
+                else ->
+                    dao.downloadRootsByLibrary(
+                        profile,
+                        libraryId,
+                        OFFLINE_CATALOG_PAGE_SIZE,
+                        offset,
+                    )
             }
         }
-    }
 
     /**
      * Resolves only adjacent episodes and exposes a neighbor only when its verified asset is local.

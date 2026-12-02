@@ -104,6 +104,8 @@ import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SyncplayManager
+import com.zenstream.zenstreammobile.data.VIDEO_AUTO_480P
+import com.zenstream.zenstreammobile.data.VIDEO_AUTO_720P
 import com.zenstream.zenstreammobile.data.imageBlurHash
 import com.zenstream.zenstreammobile.data.imageUrl
 import com.zenstream.zenstreammobile.data.landscapeImageType
@@ -115,6 +117,7 @@ import com.zenstream.zenstreammobile.model.PlaybackSegmentType
 import com.zenstream.zenstreammobile.model.PlaybackTimeDisplayMode
 import com.zenstream.zenstreammobile.model.TrickplayPreview
 import com.zenstream.zenstreammobile.model.mediaItemId
+import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.SyncplayTimelineScheduler
@@ -131,7 +134,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 
 internal fun shouldShowPlayerLoading(
-    error: String?,
+    error: PlaybackUiError?,
     loading: Boolean,
     engineReady: Boolean,
     engineBuffering: Boolean,
@@ -570,14 +573,15 @@ fun PlaybackScreen(
                 modifier = Modifier.align(Alignment.Center).testTag("player-loading"),
             )
         }
-        if (!isInPictureInPictureMode && !miniPlayer && state.error != null && !state.loading) {
+        val playbackError = state.error
+        if (!isInPictureInPictureMode && !miniPlayer && playbackError != null && !state.loading) {
             Column(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    state.error ?: stringResourceCompat(R.string.media_playback_failed),
+                    playbackError.displayText(),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                 )
@@ -590,6 +594,11 @@ fun PlaybackScreen(
                         stringResourceCompat(R.string.offline_video_compatible_help),
                         color = Color.White,
                     )
+                }
+                if (state.canStream && state.initialVideoProfileUnavailable) {
+                    Button(onClick = vm::useStandardAutoOnce) {
+                        Text(stringResourceCompat(R.string.network_aware_video_start_standard_once))
+                    }
                 }
                 if (state.canStream)
                     Button(onClick = vm::streamInstead) {
@@ -906,6 +915,7 @@ fun PlaybackScreen(
                 selectedSubtitle = state.selectedSubtitle,
                 selectedAudio = state.selectedAudio,
                 selectedQuality = state.selectedQuality,
+                initialVideoProfile = state.playback?.videoStreamingProfile,
                 audio = state.playback?.audioTracks.orEmpty(),
                 subtitles = state.playback?.subtitles.orEmpty(),
                 qualities = state.playback?.qualities.orEmpty(),
@@ -1779,6 +1789,14 @@ private fun PlaybackDiagnosticsPanel(
                     ),
                 )
                 native.recoveryStage?.let { DebugRow(R.string.player_debug_recovery, it) }
+                if (state.engine.error != null) {
+                    native.failureKind?.let {
+                        DebugRow(R.string.player_debug_failure_kind, it.name)
+                    }
+                    native.httpStatusCode?.let {
+                        DebugRow(R.string.player_debug_http_status, it.toString())
+                    }
+                }
             }
             state.engine.error?.let { DebugRow(R.string.player_debug_error, it) }
         }
@@ -1826,6 +1844,7 @@ internal fun PlayerBottomSheet(
     onSpeed: (Float) -> Unit,
     decoderPreference: VideoDecoderPreference? = null,
     onVideoDecoder: (VideoDecoderPreference) -> Unit = {},
+    initialVideoProfile: String? = null,
 ) {
     if (sheet == null) return
 
@@ -1935,7 +1954,18 @@ internal fun PlayerBottomSheet(
                         PlayerSheet.Quality -> {
                             qualities.forEach { value ->
                                 PlayerOptionRow(
-                                    label = playbackQualityLabel(value),
+                                    label =
+                                        when {
+                                            value == 0 && initialVideoProfile == VIDEO_AUTO_480P ->
+                                                stringResourceCompat(
+                                                    R.string.network_aware_video_auto_480p
+                                                )
+                                            value == 0 && initialVideoProfile == VIDEO_AUTO_720P ->
+                                                stringResourceCompat(
+                                                    R.string.network_aware_video_auto_720p
+                                                )
+                                            else -> playbackQualityLabel(value)
+                                        },
                                     selected = selectedQuality == value,
                                     onClick = { onQuality(value) },
                                 )
