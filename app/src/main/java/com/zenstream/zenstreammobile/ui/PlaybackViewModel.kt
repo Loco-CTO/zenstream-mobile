@@ -315,28 +315,35 @@ class PlaybackViewModel(
                                 .playbackCandidates(localProfileId, currentItemId, 1)
                                 .isNotEmpty()
                     } == true
-            val watchHistoryEnabled =
-                runCatching {
-                        if (localRequested) repository.watchHistoryEnabled.first()
-                        else repository.loadWatchHistoryPreference()
-                    }
-                    .getOrElse { repository.watchHistoryEnabled.first() }
             val subtitleStyle = repository.loadSubtitleStyle()
-            val cachedPlaybackPreference =
-                runCatching { repository.cachedPlaybackPreference(localProfileId) }.getOrNull()
             val shouldRefreshPlaybackPreference =
                 !localRequested ||
                     (!offlineOnly &&
                         session != null &&
                         OfflineNetworkPolicy.allowed &&
                         connectionState?.reachability == ServerReachability.REACHABLE)
-            playbackPreference =
-                if (shouldRefreshPlaybackPreference) {
-                    runCatching { repository.loadPlaybackPreference() }.getOrNull()
-                        ?: cachedPlaybackPreference
-                } else {
-                    cachedPlaybackPreference
-                }
+            val (watchHistoryEnabled, startupPlaybackPreference) =
+                loadVideoStartupPreferences(
+                    loadWatchHistoryEnabled = {
+                        runCatching {
+                                if (localRequested) repository.watchHistoryEnabled.first()
+                                else repository.loadWatchHistoryPreference()
+                            }
+                            .getOrElse { repository.watchHistoryEnabled.first() }
+                    },
+                    loadPlaybackPreference = {
+                        val cached =
+                            runCatching { repository.cachedPlaybackPreference(localProfileId) }
+                                .getOrNull()
+                        if (shouldRefreshPlaybackPreference) {
+                            runCatching { repository.loadPlaybackPreference() }.getOrNull()
+                                ?: cached
+                        } else {
+                            cached
+                        }
+                    },
+                )
+            playbackPreference = startupPlaybackPreference
             _uiState.value =
                 _uiState.value.copy(
                     engineType = engineType,
