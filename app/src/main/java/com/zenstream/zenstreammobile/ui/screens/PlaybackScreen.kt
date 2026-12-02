@@ -115,6 +115,7 @@ import com.zenstream.zenstreammobile.model.PlaybackSegmentType
 import com.zenstream.zenstreammobile.model.PlaybackTimeDisplayMode
 import com.zenstream.zenstreammobile.model.TrickplayPreview
 import com.zenstream.zenstreammobile.model.mediaItemId
+import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.SyncplayTimelineScheduler
@@ -131,7 +132,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 
 internal fun shouldShowPlayerLoading(
-    error: String?,
+    error: PlaybackUiError?,
     loading: Boolean,
     engineReady: Boolean,
     engineBuffering: Boolean,
@@ -570,14 +571,15 @@ fun PlaybackScreen(
                 modifier = Modifier.align(Alignment.Center).testTag("player-loading"),
             )
         }
-        if (!isInPictureInPictureMode && !miniPlayer && state.error != null && !state.loading) {
+        val playbackError = state.error
+        if (!isInPictureInPictureMode && !miniPlayer && playbackError != null && !state.loading) {
             Column(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    state.error ?: stringResourceCompat(R.string.media_playback_failed),
+                    playbackError.displayText(),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                 )

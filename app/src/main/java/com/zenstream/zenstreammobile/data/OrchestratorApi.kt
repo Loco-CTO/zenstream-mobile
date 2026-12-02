@@ -50,6 +50,12 @@ class OrchestratorApi(
         }
 
     suspend fun fetchConfig(orchestratorUrl: String) =
+        parseProxyConfig(fetchConfigBody(orchestratorUrl))
+
+    suspend fun fetchAudioStreamingProfiles(orchestratorUrl: String): Set<String> =
+        parseAudioStreamingProfiles(JSONObject(fetchConfigBody(orchestratorUrl)))
+
+    private suspend fun fetchConfigBody(orchestratorUrl: String): String =
         withContext(Dispatchers.IO) {
             val orchestrator = normalizeServerUrl(orchestratorUrl)
             val request =
@@ -65,7 +71,7 @@ class OrchestratorApi(
                         it.code,
                         "Orchestrator request failed with ${it.code}",
                     )
-                parseProxyConfig(it.body.string().orEmpty())
+                it.body.string().orEmpty()
             }
         }
 

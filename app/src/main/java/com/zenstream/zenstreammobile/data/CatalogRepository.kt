@@ -366,6 +366,7 @@ interface SettingsDataSource {
 
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
+    val meteredAudioDataSaver: Flow<Boolean>
     val watchHistoryEnabled: Flow<Boolean>
 
     suspend fun loadMetadataPreference(): MetadataPreference
@@ -391,6 +392,8 @@ interface SettingsDataSource {
     suspend fun saveAutomaticPictureInPicture(enabled: Boolean)
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
+
+    suspend fun saveMeteredAudioDataSaver(enabled: Boolean)
 
     suspend fun loadWatchHistoryPreference(): Boolean
 
@@ -492,6 +495,7 @@ class CatalogRepository(
     override val continueVideoInMiniPlayer: Flow<Boolean> = sessionStore.continueVideoInMiniPlayer
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
+    override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
     override val watchHistoryEnabled: Flow<Boolean> = sessionStore.watchHistoryEnabled
 
     fun retrySessionRestore() {
@@ -1590,6 +1594,10 @@ class CatalogRepository(
             com.zenstream.zenstreammobile.offline.PlaybackSourcePreference.PREFER_DOWNLOAD,
         profileId: String? = null,
         assetId: String? = null,
+        prepareRemoteOptions: suspend (AuthSession, PlaybackOptions) -> PlaybackOptions =
+            { _, value ->
+                value
+            },
     ): com.zenstream.zenstreammobile.offline.ResolvedPlaybackSource {
         if (offline != null && com.zenstream.zenstreammobile.offline.OfflineRuntime.ENABLED)
             return offline.playbackSources.resolve(
@@ -1599,6 +1607,7 @@ class CatalogRepository(
                 preference,
                 profileId,
                 assetId,
+                prepareRemoteOptions,
             )
         if (
             preference ==
@@ -1613,12 +1622,15 @@ class CatalogRepository(
                     com.zenstream.zenstreammobile.offline.LocalPlaybackFailure
                         .AUTHENTICATION_REQUIRED
                 )
-        val data = playback(account, itemId, options)
+        val data = playback(account, itemId, prepareRemoteOptions(account, options))
         return com.zenstream.zenstreammobile.offline.ResolvedPlaybackSource.Remote(
             data,
             playbackUrl(account, itemId, data.source.copy(url = data.url ?: data.source.url)),
         )
     }
+
+    internal suspend fun supportsMeteredAudioDataSaver(session: AuthSession): Boolean =
+        AUDIO_DATA_SAVER_PROFILE in orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
 
     suspend fun playbackSource(session: AuthSession, itemId: String) =
         authenticatedCatalogRequest(session) { current -> api.playbackSource(current, itemId) }
@@ -1775,6 +1787,9 @@ class CatalogRepository(
 
     override suspend fun saveContinueVideoInMiniPlayer(enabled: Boolean) =
         sessionStore.saveContinueVideoInMiniPlayer(enabled)
+
+    override suspend fun saveMeteredAudioDataSaver(enabled: Boolean) =
+        sessionStore.saveMeteredAudioDataSaver(enabled)
 
     override suspend fun saveAutomaticPictureInPicture(enabled: Boolean) =
         sessionStore.saveAutomaticPictureInPicture(enabled)

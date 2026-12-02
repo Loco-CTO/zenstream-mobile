@@ -15,6 +15,10 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.zenstream.zenstreammobile.data.playbackMimeType
+import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.model.MediaSource
+import com.zenstream.zenstreammobile.model.PlaybackData
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -34,6 +38,22 @@ class Media3CodecPlaybackTest {
     private var requireFixtureColors = true
 
     @Test fun h264() = play("h264.mp4")
+
+    @Test
+    fun directMp4WithNegotiatedMimeRendersFromAnOpaqueUri() =
+        play(
+            "h264.mp4",
+            fixtureName = "opaque-direct-video",
+            negotiatedPlayback =
+                PlaybackData(
+                    item = MediaItem("media", "Media"),
+                    source = MediaSource("source", container = "mp4"),
+                    audioTracks = emptyList(),
+                    subtitles = emptyList(),
+                    mode = "direct",
+                    mimeType = "video/mp4",
+                ),
+        )
 
     @Test fun h264High10() = play("h264-high10.mkv")
 
@@ -92,10 +112,12 @@ class Media3CodecPlaybackTest {
         forceInitFailure: Boolean = false,
         inputFile: File? = null,
         software: Boolean = true,
+        fixtureName: String = name,
+        negotiatedPlayback: PlaybackData? = null,
     ) {
-        captureName = name
+        captureName = fixtureName
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val file = inputFile ?: instrumentation.targetContext.cacheDir.resolve(name)
+        val file = inputFile ?: instrumentation.targetContext.cacheDir.resolve(fixtureName)
         if (inputFile == null) {
             instrumentation.context.assets.open("media3/$name").use { input ->
                 file.outputStream().use(input::copyTo)
@@ -134,7 +156,8 @@ class Media3CodecPlaybackTest {
                 )
                 if (!forceInitFailure && software)
                     engine.selectVideoDecoder(VideoDecoderPreference.APP_SOFTWARE)
-                engine.prepare(file.toURI().toString(), 0.0)
+                val uri = file.toURI().toString()
+                engine.prepare(uri, 0.0, negotiatedPlayback?.let { playbackMimeType(it, uri) })
             }
             compose.waitUntil(20_000) {
                 engine.state.value.media3?.firstFrameRendered == true ||

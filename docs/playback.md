@@ -10,6 +10,8 @@ Remote Media3 HTTP 401/403 failures trigger one automatic access re-negotiation,
 
 `ui/PlaybackAccessRecovery.kt` owns the retry budget and renewal scheduling. Retry a failed renewal after 30 seconds, renew immediately when returning from the background, and discard renewal results after playback changes. Stable `lease-v1` renewal keeps the existing media URL; legacy ticket renewal replaces its access value while preserving playback intent.
 
+Remote video preparation uses the negotiated MIME rather than treating a requested bitrate cap as a transport. Compatible sources below a cap can still use direct play. When the response does not include a usable MIME, the resolved URL, legacy HLS modes and source container provide fallbacks. Downloaded video uses its verified asset MIME.
+
 PiP, mini-player gestures, subtitle rendering, route changes, and session restoration have separate lifecycle owners. Read their implementation and focused tests before changing how they hand off or release playback.
 
 ## Audio playback
@@ -21,6 +23,7 @@ PiP, mini-player gestures, subtitle rendering, route changes, and session restor
 - Queue and lyrics are inner pages of Now Playing. Lyrics load when the Lyrics page is visible, using saved or library lyrics first and NetEase when the server enables it. Lyrics highlighting uses the playback position anchor.
 - Direct lossless FLAC uses the checked-in Media3 FLAC extension. Keep libFLAC preferred for music, and do not resolve FFmpeg/MPV collisions with `pickFirst` or by replacing MPV binaries.
 - Album, artist, mini-player, and Now Playing color accents use `ArtworkPalette.kt`.
+- **Music Data Saver** is device-local and off by default. It chooses the server’s audio Data Saver profile at the next remote track start on a metered or unknown Android connection. It does not change downloads, video, or a track already playing. A usable download resolves before any capability request. On older servers or tracks that cannot honor the profile, Now Playing offers Retry or an explicit one-track bypass; it never silently streams uncapped.
 
 ## Offline playback
 

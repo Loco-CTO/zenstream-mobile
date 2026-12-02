@@ -657,6 +657,10 @@
     <string name="audio_back_to_now_playing">再生画面に戻る</string>
     <string name="audio_close_now_playing">再生画面を閉じる</string>
     <string name="audio_empty_queue">音楽キューは空です</string>
+    <string name="audio_data_saver">音楽のデータセーバー</string>
+    <string name="audio_data_saver_description">従量制の接続で音楽を再生するときにデータ使用量を抑えます。ダウンロードと動画には影響しません。</string>
+    <string name="audio_data_saver_unavailable">この曲では音楽のデータセーバーを利用できません。再試行するか、今回だけオフにして再生してください。</string>
+    <string name="audio_data_saver_play_anyway">今回だけオフにして再生</string>
     <string name="audio_playback_failed">音声を再生できませんでした</string>
     <string name="audio_unknown_artist">不明なアーティスト</string>
     <string name="audio_turn_on_shuffle">シャッフルをオン</string>

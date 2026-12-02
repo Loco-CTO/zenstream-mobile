@@ -14,6 +14,7 @@ import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.offline.ConnectionMode
 import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.OfflineRuntime
+import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.player.Media3FailureKind
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -154,7 +155,7 @@ class OnlineMedia3NetworkDiagnosticTest {
                         }
                         assertTrue(rejectedReads.get() > 0)
                         assertEquals(
-                            "The server rejected playback access.",
+                            PlaybackUiError.Literal("The server rejected playback access."),
                             model.uiState.value.error,
                         )
                         assertEquals(
