@@ -73,12 +73,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--upgrade-from-apk", help="older APK to install before the upgrade scenarios")
     parser.add_argument("--upgrade-to-apk", help="current APK to install over the older version")
+    parser.add_argument("--upgrade-from-test-apk", help="instrumentation APK built alongside the older app")
+    parser.add_argument("--upgrade-to-test-apk", help="instrumentation APK built alongside the current app")
     args = parser.parse_args()
     if bool(args.upgrade_from_apk) != bool(args.upgrade_to_apk):
         parser.error("--upgrade-from-apk and --upgrade-to-apk must be used together")
     old_apk = Path(args.upgrade_from_apk).resolve() if args.upgrade_from_apk else None
     new_apk = Path(args.upgrade_to_apk).resolve() if args.upgrade_to_apk else None
-    for apk in (old_apk, new_apk):
+    if bool(args.upgrade_from_test_apk) != bool(args.upgrade_to_test_apk):
+        parser.error("--upgrade-from-test-apk and --upgrade-to-test-apk must be used together")
+    if args.upgrade_from_test_apk and not old_apk:
+        parser.error("test APK arguments require both app APK arguments")
+    old_test_apk = Path(args.upgrade_from_test_apk).resolve() if args.upgrade_from_test_apk else None
+    new_test_apk = Path(args.upgrade_to_test_apk).resolve() if args.upgrade_to_test_apk else None
+    for apk in (old_apk, new_apk, old_test_apk, new_test_apk):
         if apk is not None and not apk.is_file():
             parser.error(f"APK does not exist: {apk}")
 
@@ -188,10 +196,14 @@ def main():
                 server.refreshes = 0
 
                 adb("install", "-r", "-d", str(old_apk))
+                if old_test_apk is not None:
+                    adb("install", "-r", "-d", str(old_test_apk))
                 old_version_code = installed_version_code()
                 instrument(mode)
                 seeded = True
                 adb("install", "-r", str(new_apk))
+                if new_test_apk is not None:
+                    adb("install", "-r", str(new_test_apk))
                 new_version_code = installed_version_code()
                 if new_version_code <= old_version_code:
                     raise AssertionError(

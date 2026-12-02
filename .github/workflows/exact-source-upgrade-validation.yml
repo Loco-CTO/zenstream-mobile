@@ -1,0 +1,55 @@
+name: Exact Android 1.12 source upgrade
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-source-upgrade:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'validation/1.12-android-upgrade'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GRADLE_OPTS: -Dorg.gradle.caching=true
+    steps:
+      - name: Check out test-only harness
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Fetch and pin the exact released source
+        run: |
+          git fetch --no-tags origin refs/tags/v1.11.2:refs/tags/v1.11.2
+          test "$(git rev-parse 'refs/tags/v1.11.2^{commit}')" = 901021199df893f43a44a468cfec032c284a2e85
+          test "$(git rev-parse 'HEAD^')" = fc2f944a42ac270bfc396cc7af2ae240981e2ec7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-37.1 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM and select API 37 Android command-line tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -d "$SDK/cmdline-tools/22.0"
+          rm -rf "$SDK/cmdline-tools/latest"
+          ln -s "$SDK/cmdline-tools/22.0" "$SDK/cmdline-tools/latest"
+      - name: Upgrade exact v1.11.2 source on a disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ZENSTREAM_DISPOSABLE_EMULATOR=1 ANDROID_SERIAL=emulator-5554 bash scripts/test-exact-source-upgrade.sh refs/tags/v1.11.2 1.12.0 fc2f944a42ac270bfc396cc7af2ae240981e2ec7
