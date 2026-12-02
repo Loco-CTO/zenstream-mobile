@@ -89,14 +89,58 @@ apk_check() {
 }
 apk_check "$scratch/baseline/$apk" "$baseline_version"
 apk_check "$scratch/candidate/$apk" "$candidate_version"
-verify_digest() {
-  "$apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+# The application APKs must already use this job's own signingConfig. Android
+# Gradle Plugin can use a different signer for androidTest APKs, so normalize
+# only those test APKs before installing them alongside their exact app builds.
+if ! expected_digest="$(
+  keytool -exportcert -keystore "$ANDROID_CI_DEBUG_STORE_FILE" \
+    -storepass:env ANDROID_CI_DEBUG_STORE_PASSWORD -alias "$ANDROID_CI_DEBUG_KEY_ALIAS" |
+    openssl dgst -sha256 -r | cut -d ' ' -f 1
+)" || [[ ! "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]]; then
+  echo 'APK signing preflight: could not read the disposable certificate.' >&2
+  exit 1
+fi
+verify_disposable_signer() {
+  local artifact="$1" label="$2" output digest
+  if ! output="$(LC_ALL=C "$apksigner" verify --print-certs "$artifact" 2>&1)"; then
+    printf 'APK signing preflight: %s signature did not verify.\n%s\n' "$label" "$output" >&2
+    return 1
+  fi
+  digest="$(
+    printf '%s\n' "$output" |
+      sed -nE 's/^[[:space:]]*Signer (#[0-9]+|\(.*\)(:)?)[[:space:]]+certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]+)[[:space:]]*$/\3/p' |
+      tr '[:upper:]' '[:lower:]'
+  )"
+  if [[ ! "$digest" =~ ^[[:xdigit:]]{64}$ ]]; then
+    printf 'APK signing preflight: %s did not report exactly one APK signer digest.\n%s\n' "$label" "$output" >&2
+    return 1
+  fi
+  if [[ "$digest" != "$expected_digest" ]]; then
+    printf 'APK signing preflight: %s signer does not match the disposable certificate (expected %s, got %s).\n' \
+      "$label" "$expected_digest" "$digest" >&2
+    return 1
+  fi
+  printf 'APK signing preflight: %s verified with the disposable certificate.\n' "$label"
 }
-digest="$(verify_digest "$scratch/baseline/$apk")"
-[[ "$digest" =~ ^[a-fA-F0-9]{64}$ ]]
-for artifact in "$scratch/candidate/$apk" "$scratch/candidate/$test_apk" "$scratch/baseline/$test_apk"; do
-  test "$(verify_digest "$artifact")" = "$digest"
-done
+sign_test_apk() {
+  local artifact="$1" label="$2" signed="${1%.apk}-upgrade-signed.apk"
+  printf 'APK signing preflight: sign %s with the disposable certificate.\n' "$label"
+  if ! "$apksigner" sign --in "$artifact" --out "$signed" \
+      --ks "$ANDROID_CI_DEBUG_STORE_FILE" --ks-type PKCS12 \
+      --ks-pass env:ANDROID_CI_DEBUG_STORE_PASSWORD --ks-key-alias "$ANDROID_CI_DEBUG_KEY_ALIAS" \
+      --key-pass env:ANDROID_CI_DEBUG_KEY_PASSWORD \
+      --debuggable-apk-permitted true --alignment-preserved true --v4-signing-enabled false; then
+    printf 'APK signing preflight: could not sign %s with the disposable certificate.\n' "$label" >&2
+    return 1
+  fi
+  verify_disposable_signer "$signed" "$label" || return 1
+  mv -- "$signed" "$artifact"
+  rm -f -- "$artifact.idsig"
+}
+verify_disposable_signer "$scratch/baseline/$apk" "baseline app APK"
+verify_disposable_signer "$scratch/candidate/$apk" "candidate app APK"
+sign_test_apk "$scratch/baseline/$test_apk" "baseline instrumentation APK"
+sign_test_apk "$scratch/candidate/$test_apk" "candidate instrumentation APK"
 
 "${adb_args[@]}" install "$scratch/candidate/$apk"
 app_installed=true

@@ -13,18 +13,30 @@ jobs:
     timeout-minutes: 40
     env:
       GRADLE_OPTS: -Dorg.gradle.caching=true
+      CANDIDATE_SOURCE_SHA: fc2f944a42ac270bfc396cc7af2ae240981e2ec7
     steps:
       - name: Check out test-only harness
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
-      - name: Fetch and pin the exact released source
+      - name: Pin released and candidate sources and validate the harness-only delta
+        shell: bash
         run: |
           git fetch --no-tags origin refs/tags/v1.11.2:refs/tags/v1.11.2
           test "$(git rev-parse 'refs/tags/v1.11.2^{commit}')" = 901021199df893f43a44a468cfec032c284a2e85
-          test "$(git rev-parse 'HEAD^')" = fc2f944a42ac270bfc396cc7af2ae240981e2ec7
+          git merge-base --is-ancestor "$CANDIDATE_SOURCE_SHA" HEAD
+          git diff --name-only -z "$CANDIDATE_SOURCE_SHA" HEAD | while IFS= read -r -d '' file; do
+            case "$file" in
+              .github/workflows/exact-source-upgrade-validation.yml|scripts/test-exact-source-upgrade.sh|scripts/test-session-cold-start.py|app/src/androidTest/java/com/zenstream/zenstreammobile/offline/OfflineUpgradeFixtureTest.kt)
+                ;;
+              *)
+                echo "Unexpected path outside the test-only harness: $file" >&2
+                exit 1
+                ;;
+            esac
+          done
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -52,4 +64,4 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ZENSTREAM_DISPOSABLE_EMULATOR=1 ANDROID_SERIAL=emulator-5554 bash scripts/test-exact-source-upgrade.sh refs/tags/v1.11.2 1.12.0 fc2f944a42ac270bfc396cc7af2ae240981e2ec7
+          script: ZENSTREAM_DISPOSABLE_EMULATOR=1 ANDROID_SERIAL=emulator-5554 bash scripts/test-exact-source-upgrade.sh refs/tags/v1.11.2 1.12.0 "$CANDIDATE_SOURCE_SHA"
