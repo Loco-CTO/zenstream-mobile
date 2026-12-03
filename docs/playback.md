@@ -12,6 +12,8 @@ Remote Media3 HTTP 401/403 failures trigger one automatic access re-negotiation,
 
 PiP, mini-player gestures, subtitle rendering, route changes, and session restoration have separate lifecycle owners. Read their implementation and focused tests before changing how they hand off or release playback.
 
+An opted-in SyncPlay participant opens the player for each new room media generation, even while the host is waiting with playback paused. Timeline and presence updates for the same media do not interrupt the Android audio handoff or relaunch the player.
+
 ## Audio playback
 
 `audio/AudioPlaybackService.kt` owns the full app queue and Android media session. ExoPlayer holds only the active negotiated stream. Keep queue snapshots metadata-only and never persist playback URLs.

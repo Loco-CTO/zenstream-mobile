@@ -181,8 +181,8 @@ fun launchPlayback(
     tracks: PlaybackTrackSelection? = null,
     offlineProfileId: String? = null,
     reopenFromDownloads: Boolean = false,
-) {
-    if (!playbackActivityLaunchGate.beginLaunch()) return
+): Boolean {
+    if (!playbackActivityLaunchGate.beginLaunch()) return false
     val intent =
         playbackIntent(
             context,
@@ -203,6 +203,7 @@ fun launchPlayback(
         playbackActivityLaunchGate.cancelLaunch()
         throw error
     }
+    return true
 }
 
 private tailrec fun Context.findActivity(): Activity? =
