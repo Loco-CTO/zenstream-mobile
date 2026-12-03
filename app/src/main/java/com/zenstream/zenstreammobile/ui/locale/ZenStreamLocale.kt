@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import java.util.Locale
 
 @Composable
@@ -32,6 +33,9 @@ fun ZenStreamLocale(locale: String, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalConfiguration provides configuration,
             LocalContext provides localizedContext,
+            // Popup and dialog roots replace LocalContext and LocalConfiguration.
+            // Keep the interface resources inherited from this composition.
+            LocalResources provides localizedContext.resources,
             content = content,
         )
     }
