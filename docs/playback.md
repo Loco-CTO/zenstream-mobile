@@ -33,6 +33,8 @@ Offline source resolution is part of playback correctness. When a verified local
 
 A Media3 engine owns one stable `PlayerView`. Repeated Compose updates must reuse it so the player stays attached to the displayed surface; surface lifecycle callbacks own watchdog readiness.
 
+Media3 terminal HDR, access and track messages use the selected interface language. The debug panel retains technical failure categories and HTTP status where available.
+
 The shared Media3 engine uses the same source-scoped decoder recovery for remote streams and downloaded files. Its media data source enforces Offline mode for HTTP reads, while local audio selection uses output-track ordinals. Configure the source context again when switching engines, and never advance a local failure into server conversion.
 
 ## Verification

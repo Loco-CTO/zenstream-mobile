@@ -311,6 +311,10 @@
     <string name="play">Play</string>
     <string name="info">Info</string>
     <string name="media_playback_failed">This media could not be played.</string>
+    <string name="player_media3_hdr_unsupported">The selected decoder could not display this HDR video.</string>
+    <string name="player_media3_access_rejected">The server rejected playback access.</string>
+    <string name="player_media3_video_track_failed">The video track could not be played.</string>
+    <string name="player_media3_audio_track_failed">The audio track could not be played.</string>
     <string name="back">Back</string>
     <string name="close">Close</string>
     <string name="year">%1$d</string>
@@ -443,6 +447,8 @@
     <string name="player_debug_buffered">Buffered</string>
     <string name="player_debug_native">Player</string>
     <string name="player_debug_error">Error</string>
+    <string name="player_debug_failure_kind">Failure category</string>
+    <string name="player_debug_http_status">HTTP status</string>
     <string name="player_show_debug">Show playback diagnostics</string>
     <string name="player_hide_debug">Hide playback diagnostics</string>
     <string name="player_show_elapsed_time">Show elapsed time</string>

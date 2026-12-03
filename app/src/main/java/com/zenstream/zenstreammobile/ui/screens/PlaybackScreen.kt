@@ -1781,6 +1781,14 @@ private fun PlaybackDiagnosticsPanel(
                     ),
                 )
                 native.recoveryStage?.let { DebugRow(R.string.player_debug_recovery, it) }
+                if (state.engine.error != null) {
+                    native.failureKind?.let {
+                        DebugRow(R.string.player_debug_failure_kind, it.name)
+                    }
+                    native.httpStatusCode?.let {
+                        DebugRow(R.string.player_debug_http_status, it.toString())
+                    }
+                }
             }
             state.engine.error?.let { DebugRow(R.string.player_debug_error, it) }
         }
