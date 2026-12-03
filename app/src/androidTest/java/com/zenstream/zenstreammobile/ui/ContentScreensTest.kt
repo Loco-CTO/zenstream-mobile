@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -107,6 +109,34 @@ class ContentScreensTest {
                     .getString(R.string.sort_by)
             )
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun librarySortMenuExposesTheSelectedSortOption() {
+        val music = Library("music", "Music", "music")
+        val source =
+            LibraryScreenSource(listOf(music)) { _, _ ->
+                listOf(MediaItem("album", "Fixture album"))
+            }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            ZenStreamTheme { LibraryScreen(source, session, PaddingValues()) {} }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fixture album").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val openSort = composeRule.onNodeWithContentDescription(context.getString(R.string.sort_by))
+        val title = composeRule.onNodeWithText(context.getString(R.string.sort_title))
+        val year = composeRule.onNodeWithText(context.getString(R.string.sort_year))
+
+        openSort.performClick()
+        title.assertIsSelected()
+        year.assertIsNotSelected().performClick()
+
+        openSort.performClick()
+        title.assertIsNotSelected()
+        year.assertIsSelected()
     }
 
     @Test
