@@ -1,8 +1,13 @@
 package com.zenstream.zenstreammobile.ui.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -12,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,35 +142,41 @@ class MyPageSettingsTest {
         var state by mutableStateOf(SettingsUiState(playerEngine = PlayerEngine.MEDIA3))
         composeRule.setContent {
             ZenStreamTheme {
-                MyPageSettingsContent(
-                    section = MyPageSettingsSection.Player,
-                    state = state,
-                    onInterfaceLocaleChange = {},
-                    onMetadataLanguageChange = {},
-                    onPlaybackPreferenceChange = { _, _ -> },
-                    onPlayerEngineChange = {},
-                    onMpvVideoOutputChange = {},
-                    onMpvVideoProfileChange = {},
-                    onMpvVideoScalerChange = {},
-                    onShowDebugIconChange = {},
-                    onAutoplayNextEpisodeChange = {},
-                    onAutomaticPictureInPictureChange = {
-                        state = state.copy(automaticPictureInPicture = it)
-                    },
-                    onMeteredAudioDataSaverChange = {
-                        state = state.copy(meteredAudioDataSaver = it)
-                    },
-                    onCheckForUpdatesOnStartupChange = {},
-                    onWatchHistoryChange = {},
-                    onClearWatchHistory = {},
-                    onSubtitleChange = {},
-                )
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    MyPageSettingsContent(
+                        section = MyPageSettingsSection.Player,
+                        state = state,
+                        onInterfaceLocaleChange = {},
+                        onMetadataLanguageChange = {},
+                        onPlaybackPreferenceChange = { _, _ -> },
+                        onPlayerEngineChange = {},
+                        onMpvVideoOutputChange = {},
+                        onMpvVideoProfileChange = {},
+                        onMpvVideoScalerChange = {},
+                        onShowDebugIconChange = {},
+                        onAutoplayNextEpisodeChange = {},
+                        onAutomaticPictureInPictureChange = {
+                            state = state.copy(automaticPictureInPicture = it)
+                        },
+                        onMeteredAudioDataSaverChange = {
+                            state = state.copy(meteredAudioDataSaver = it)
+                        },
+                        onNetworkAwareVideoStartChange = {
+                            state = state.copy(networkAwareVideoStart = it)
+                        },
+                        onCheckForUpdatesOnStartupChange = {},
+                        onWatchHistoryChange = {},
+                        onClearWatchHistory = {},
+                        onSubtitleChange = {},
+                    )
+                }
             }
         }
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule
             .onNodeWithText(context.getString(R.string.automatic_picture_in_picture))
+            .performScrollTo()
             .assertIsDisplayed()
         val pip =
             composeRule.onNodeWithContentDescription(
@@ -172,11 +184,17 @@ class MyPageSettingsTest {
             )
         val dataSaver =
             composeRule.onNodeWithContentDescription(context.getString(R.string.audio_data_saver))
-        pip.assertIsOn().performClick().assertIsOff()
-        dataSaver.assertIsOff().performClick().assertIsOn()
+        val networkAware =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.network_aware_video_start)
+            )
+        pip.performScrollTo().assertIsDisplayed().assertIsOn().performClick().assertIsOff()
+        dataSaver.performScrollTo().assertIsDisplayed().assertIsOff().performClick().assertIsOn()
+        networkAware.performScrollTo().assertIsDisplayed().assertIsOff().performClick().assertIsOn()
         composeRule.runOnIdle {
             assertFalse(state.automaticPictureInPicture)
             assertTrue(state.meteredAudioDataSaver)
+            assertTrue(state.networkAwareVideoStart)
         }
     }
 

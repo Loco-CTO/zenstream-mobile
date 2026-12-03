@@ -9,6 +9,8 @@ sealed interface PlaybackUiError {
     data class Media3(val reason: Media3TerminalReason) : PlaybackUiError
 
     data object OfflineModeStreamStopped : PlaybackUiError
+
+    data object InitialVideoProfileUnavailable : PlaybackUiError
 }
 
 internal fun playbackEngineUiError(

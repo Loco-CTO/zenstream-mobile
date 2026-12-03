@@ -11,9 +11,12 @@ import androidx.lifecycle.viewModelScope
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.InitialVideoProfileUnavailable
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SyncplayManager
 import com.zenstream.zenstreammobile.data.activeSubtitleCues
+import com.zenstream.zenstreammobile.data.currentVideoNetworkHint
+import com.zenstream.zenstreammobile.data.initialVideoProfile
 import com.zenstream.zenstreammobile.data.isCurrentSubtitleRequest
 import com.zenstream.zenstreammobile.data.isStablePlaybackLeaseRenewal
 import com.zenstream.zenstreammobile.data.parseWebVttCues
@@ -87,6 +90,7 @@ data class PlaybackUiState(
     val selectedAudio: Int? = null,
     val selectedSubtitle: Int? = null,
     val selectedQuality: Int = 0,
+    val initialVideoProfileUnavailable: Boolean = false,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val subtitleOffset: Double = 0.0,
@@ -287,6 +291,10 @@ class PlaybackViewModel(
     private var backgroundRecoveryJob: Job? = null
     private var backgroundRecoveryGeneration = 0L
     private var mpvPlaybackSettings = MpvPlaybackSettings()
+    // Per player, not written to account settings. A manual cap carries through ordinary episodes.
+    private var manualQualityBitrate: Int? = null
+    private var failedVideoAutoOptions: PlaybackOptions? = null
+    private var videoProfileCapabilities: Pair<Long, Set<String>>? = null
 
     init {
         subtitleSelectionInitialized = hasInitialSubtitleSelection
@@ -354,22 +362,16 @@ class PlaybackViewModel(
                     selectedSubtitle = initialSubtitleStreamIndex,
                 )
             createEngine(engineType)
-            val preferredAudioStreamId =
-                if (
-                    localRequested ||
-                        initialAudioStreamId != null ||
-                        playbackPreference?.audioLanguage == null
-                ) {
-                    null
-                } else {
-                    runCatching { repository.playbackSource(remoteSession, currentItemId) }
-                        .getOrNull()
-                        ?.mediaStreams
-                        ?.filter { it.type.equals("audio", true) }
-                        ?.let { preferredTrackIndex(it, playbackPreference?.audioLanguage) }
-                }
+            val preferredAudio =
+                if (!localRequested && initialAudioStreamId == null) {
+                    resolvePreferredVideoAudio(remoteSession, currentItemId)
+                } else null
             loadPlayback(
-                PlaybackOptions(audioStreamId = initialAudioStreamId ?: preferredAudioStreamId)
+                PlaybackOptions(
+                    audioStreamId = initialAudioStreamId ?: preferredAudio?.second,
+                    sourceId = preferredAudio?.first,
+                ),
+                allowInitialVideoAuto = true,
             )
         }
         viewModelScope.launch {
@@ -437,7 +439,8 @@ class PlaybackViewModel(
                         engine = state,
                         error =
                             when {
-                                policyStopped -> _uiState.value.error
+                                policyStopped || _uiState.value.initialVideoProfileUnavailable ->
+                                    _uiState.value.error
                                 _uiState.value.loading -> null
                                 else ->
                                     playbackEngineUiError(state.error, state.media3?.terminalReason)
@@ -478,7 +481,9 @@ class PlaybackViewModel(
                     state.error != null &&
                         !_uiState.value.local &&
                         media3?.failureKind != null &&
-                        media3.failureSequence > lastMedia3Failure
+                        media3.failureSequence > lastMedia3Failure &&
+                        !_uiState.value.loading &&
+                        !_uiState.value.initialVideoProfileUnavailable
                 ) {
                     lastMedia3Failure = media3.failureSequence
                     val nextMode =
@@ -494,7 +499,9 @@ class PlaybackViewModel(
                     if (recoverPlaybackAccess(media3.httpStatusCode, media3.playWhenReady)) {
                         return@collectLatest
                     }
-                    if (nextMode != null) {
+                    if (
+                        nextMode != null && _uiState.value.playback?.videoStreamingProfile == null
+                    ) {
                         Log.i(PLAYBACK_TAG, "Media3 server recovery mode=$nextMode")
                         loadPlayback(
                             PlaybackOptions(
@@ -512,6 +519,9 @@ class PlaybackViewModel(
                     _uiState.value.engineType != PlayerEngine.MEDIA3 &&
                         state.error != null &&
                         !_uiState.value.local &&
+                        !_uiState.value.loading &&
+                        !_uiState.value.initialVideoProfileUnavailable &&
+                        _uiState.value.playback?.videoStreamingProfile == null &&
                         shouldRecoverPlaybackError(_uiState.value.playback?.mode, recovered)
                 ) {
                     recovered = true
@@ -666,18 +676,99 @@ class PlaybackViewModel(
             itemId,
         )
 
+    private suspend fun resolvePreferredVideoAudio(
+        account: AuthSession,
+        itemId: String,
+    ): Pair<String?, Int>? {
+        val language = playbackPreference?.audioLanguage ?: return null
+        val source =
+            try {
+                repository.playbackSource(account, itemId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return null
+            }
+        val stream =
+            preferredTrackIndex(
+                source.mediaStreams.filter { it.type.equals("audio", true) },
+                language,
+            ) ?: return null
+        return source.id to stream
+    }
+
+    private suspend fun initialVideoOptions(
+        account: AuthSession,
+        itemId: String,
+        options: PlaybackOptions,
+    ): PlaybackOptions {
+        if (
+            options.requestedMode != null ||
+                options.maxStreamingBitrate != null ||
+                options.directPlayOnly ||
+                options.forceTranscoding ||
+                !syncplayShouldAutoplayFor(itemId)
+        )
+            return options
+        val enabled = repository.networkAwareVideoStart.first()
+        if (!enabled) return options
+        val profile =
+            initialVideoProfile(
+                enabled,
+                options.maxStreamingBitrate,
+                !syncplayShouldAutoplayFor(itemId),
+                currentVideoNetworkHint(appContext),
+            ) ?: return options
+        if (profile !in advertisedVideoProfiles(account) || !syncplayShouldAutoplayFor(itemId))
+            return options
+        val preferredAudio =
+            if (options.audioStreamId == null && options.sourceId == null)
+                resolvePreferredVideoAudio(account, itemId)
+            else null
+        if (!syncplayShouldAutoplayFor(itemId)) return options
+        return options.copy(
+            sourceId = options.sourceId ?: preferredAudio?.first,
+            audioStreamId = options.audioStreamId ?: preferredAudio?.second,
+            videoStreamingProfile = profile,
+        )
+    }
+
+    private suspend fun advertisedVideoProfiles(account: AuthSession): Set<String> {
+        // This player is tied to a single AuthSession; never share through global/account state.
+        val now = SystemClock.elapsedRealtime()
+        videoProfileCapabilities?.let { (fetched, profiles) ->
+            if (now - fetched < 60_000) return profiles
+        }
+        return try {
+            repository.videoStreamingProfiles(account).also { videoProfileCapabilities = now to it }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Older/slow servers keep existing Auto; this setting is not a strict data cap.
+            emptySet()
+        }
+    }
+
     private fun loadPlayback(
         options: PlaybackOptions = PlaybackOptions(),
         playWhenReadyOverride: Boolean? = null,
+        allowInitialVideoAuto: Boolean = false,
     ) {
         policyStopped = false
         val loadGeneration = ++playbackGeneration
+        val requestItemId = currentItemId
+        failedVideoAutoOptions = null
         progressFlushJob?.cancel()
         viewerHeartbeatJob?.cancel()
         playbackLoadJob?.cancel()
         playbackAccessJob?.cancel()
         trickplayJob?.cancel()
-        _uiState.value = _uiState.value.copy(loading = true, error = null)
+        _uiState.value =
+            _uiState.value.copy(
+                loading = true,
+                error = null,
+                initialVideoProfileUnavailable = false,
+            )
         playbackLoadJob = viewModelScope.launch {
             _uiState.value.playback?.let { outgoing ->
                 if (outgoing.viewerSessionId != null) cancelPlaybackSession(outgoing)
@@ -691,19 +782,22 @@ class PlaybackViewModel(
                         options.startPositionSeconds
                     }
                     .coerceAtLeast(0.0)
+            val cap = options.maxStreamingBitrate ?: manualQualityBitrate
             val requestOptions =
                 options.copy(
                     engine = _uiState.value.engineType,
+                    maxStreamingBitrate = cap,
+                    videoStreamingProfile = options.videoStreamingProfile.takeIf { cap == null },
                     startPositionSeconds =
                         if (hasCurrentPlayback) requestedStartSeconds
                         else options.startPositionSeconds,
                 )
-            _uiState.value = _uiState.value.copy(loading = true, error = null)
+            var attemptedOptions = requestOptions
             val resolved =
                 runCatching {
                         repository.resolvePlayback(
                             session,
-                            currentItemId,
+                            requestItemId,
                             requestOptions,
                             preference =
                                 playbackSourcePreference(
@@ -713,20 +807,42 @@ class PlaybackViewModel(
                                     hasSession = session != null,
                                 ),
                             profileId = offlineProfileId,
+                            prepareRemoteOptions = { account, options ->
+                                if (allowInitialVideoAuto) {
+                                    attemptedOptions =
+                                        initialVideoOptions(account, requestItemId, options)
+                                }
+                                if (
+                                    loadGeneration != playbackGeneration ||
+                                        !OfflineNetworkPolicy.allowed
+                                ) {
+                                    throw CancellationException("Playback source changed")
+                                }
+                                attemptedOptions
+                            },
                         )
                     }
                     .getOrElse {
+                        if (it is CancellationException) throw it
                         Log.e(
                             PLAYBACK_TAG,
                             "playback negotiation failed item=$currentItemId error=${it.message}",
                         )
                         if (loadGeneration == playbackGeneration) {
+                            val unavailable = attemptedOptions.videoStreamingProfile != null
+                            if (unavailable) failedVideoAutoOptions = attemptedOptions
                             _uiState.value =
                                 _uiState.value.copy(
                                     loading = false,
                                     syncplaySettling = false,
+                                    canStream = session != null && OfflineNetworkPolicy.allowed,
+                                    initialVideoProfileUnavailable = unavailable,
                                     error =
-                                        PlaybackUiError.Literal(it.message ?: "Playback failed"),
+                                        if (it is InitialVideoProfileUnavailable) {
+                                            PlaybackUiError.InitialVideoProfileUnavailable
+                                        } else {
+                                            PlaybackUiError.Literal(it.message ?: "Playback failed")
+                                        },
                                 )
                             transitionInProgress = false
                         }
@@ -756,7 +872,7 @@ class PlaybackViewModel(
                             )
                         )
                         ?.index
-                else requestOptions.audioStreamId)
+                else data.negotiatedVideoAudioStreamId ?: attemptedOptions.audioStreamId)
                     ?: preferredTrackIndex(
                         data.audioTracks,
                         playbackPreference?.audioLanguage,
@@ -1019,6 +1135,7 @@ class PlaybackViewModel(
         loadPlayback(
             PlaybackOptions(
                 requestedMode = playback.mode,
+                videoStreamingProfile = playback.videoStreamingProfile,
                 sourceId = playback.source.id,
                 audioStreamId = current.selectedAudio,
                 maxStreamingBitrate = current.selectedQuality.takeIf { it > 0 },
@@ -1432,6 +1549,7 @@ class PlaybackViewModel(
         val recoveryGeneration = ++backgroundRecoveryGeneration
         syncplayTimelineKey = null
         val current = _uiState.value
+        if (current.initialVideoProfileUnavailable) return false
         val needsPlaybackLoad =
             current.playback == null ||
                 current.loading ||
@@ -1445,6 +1563,8 @@ class PlaybackViewModel(
                     startPositionSeconds = currentPlayerPositionSeconds(),
                     sourceId = current.playback?.source?.id,
                     requestedMode = current.playback?.mode.takeUnless { current.local },
+                    videoStreamingProfile =
+                        current.playback?.videoStreamingProfile.takeUnless { current.local },
                     audioStreamId = current.selectedAudio,
                     maxStreamingBitrate = current.selectedQuality.takeIf { it > 0 },
                 ),
@@ -1664,7 +1784,7 @@ class PlaybackViewModel(
                     playback = null,
                     selectedAudio = null,
                     selectedSubtitle = null,
-                    selectedQuality = 0,
+                    selectedQuality = manualQualityBitrate ?: 0,
                     subtitleCues = emptyList(),
                     subtitleOffset = 0.0,
                     mediaOriginSeconds = 0.0,
@@ -1674,7 +1794,7 @@ class PlaybackViewModel(
                     episodeNeighborsLoaded = false,
                     nextEpisodeUnavailable = false,
                 )
-            loadPlayback(playWhenReadyOverride = true)
+            loadPlayback(playWhenReadyOverride = true, allowInitialVideoAuto = true)
         }
     }
 
@@ -1740,12 +1860,16 @@ class PlaybackViewModel(
 
     fun chooseQuality(value: Int) {
         if (_uiState.value.local) return
+        manualQualityBitrate = value.takeIf { it > 0 }
+        val failed = failedVideoAutoOptions
         loadPlayback(
             PlaybackOptions(
-                maxStreamingBitrate = value.takeIf { it > 0 },
-                sourceId = _uiState.value.playback?.source?.id,
-                audioStreamId = _uiState.value.selectedAudio,
-            )
+                maxStreamingBitrate = manualQualityBitrate,
+                sourceId = _uiState.value.playback?.source?.id ?: failed?.sourceId,
+                audioStreamId = _uiState.value.selectedAudio ?: failed?.audioStreamId,
+                startPositionSeconds = failed?.startPositionSeconds ?: 0.0,
+            ),
+            allowInitialVideoAuto = value == 0,
         )
     }
 
@@ -1753,7 +1877,30 @@ class PlaybackViewModel(
         if (!_uiState.value.canStream) return
         playbackAccessRecovery.reset()
         streamRequestedForItemId = currentItemId
-        loadPlayback(PlaybackOptions(startPositionSeconds = currentPlayerPositionSeconds()))
+        val failed = failedVideoAutoOptions
+        val current = _uiState.value
+        val capped =
+            current.playback?.takeIf {
+                !current.local && it.videoStreamingProfile != null
+            }
+        loadPlayback(
+            failed
+                ?: PlaybackOptions(
+                    startPositionSeconds = currentPlayerPositionSeconds(),
+                    sourceId = capped?.source?.id,
+                    audioStreamId = current.selectedAudio.takeIf { capped != null },
+                    videoStreamingProfile = capped?.videoStreamingProfile,
+                ),
+            allowInitialVideoAuto = failed == null && capped == null,
+        )
+    }
+
+    fun useStandardAutoOnce() {
+        val failed = failedVideoAutoOptions ?: return
+        if (!_uiState.value.canStream) return
+        playbackAccessRecovery.reset()
+        streamRequestedForItemId = currentItemId
+        loadPlayback(failed.copy(videoStreamingProfile = null, requestedMode = null))
     }
 
     fun playDownloadedInstead() {
@@ -1797,6 +1944,7 @@ class PlaybackViewModel(
             PlaybackOptions(
                 sourceId = _uiState.value.playback?.source?.id,
                 audioStreamId = stream.index,
+                videoStreamingProfile = _uiState.value.playback?.videoStreamingProfile,
             )
         )
     }

@@ -21,4 +21,6 @@ internal fun PlaybackUiError.displayText(): String =
             )
         PlaybackUiError.OfflineModeStreamStopped ->
             stringResource(R.string.offline_video_stream_paused)
+        PlaybackUiError.InitialVideoProfileUnavailable ->
+            stringResource(R.string.network_aware_video_start_unavailable)
     }

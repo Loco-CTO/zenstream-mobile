@@ -757,4 +757,10 @@
     <string name="notification_recovery_title">ダウンロード通知がオフです</string>
     <string name="notification_recovery_message">ダウンロードは続行できますが、アプリの外では進行状況が表示されません。通知を許可すると、通知欄で進行状況を確認し、転送を操作できます。</string>
     <string name="notification_recovery_settings_message">ダウンロードは続行できます。アプリの外で進行状況を確認するには、Android の通知設定で ZenStream と「ダウンロード」の通知を有効にしてください。</string>
+    <string name="network_aware_video_start">ネットワークに合わせた動画再生開始</string>
+    <string name="network_aware_video_start_description">自動では、Android のネットワーク推定に応じて低い解像度で再生を始めることがあります。次の動画から適用され、再生中は画質を切り替えません。</string>
+    <string name="network_aware_video_start_unavailable">ネットワークに合わせた画質で再生を開始できませんでした。再試行するか、この動画だけ通常の自動設定を使用してください。</string>
+    <string name="network_aware_video_start_standard_once">今回だけ通常の自動設定を使用</string>
+    <string name="network_aware_video_auto_480p">自動（最大 480p）</string>
+    <string name="network_aware_video_auto_720p">自動（最大 720p）</string>
 </resources>

@@ -34,6 +34,7 @@ data class SettingsUiState(
     val automaticPictureInPicture: Boolean = true,
     val checkForUpdatesOnStartup: Boolean = true,
     val meteredAudioDataSaver: Boolean = false,
+    val networkAwareVideoStart: Boolean = false,
     val watchHistoryEnabled: Boolean = true,
     val watchHistorySaving: Boolean = false,
     val watchHistorySaveError: Boolean = false,
@@ -119,6 +120,11 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
         viewModelScope.launch {
             repository.checkForUpdatesOnStartup.collectLatest { enabled ->
                 _uiState.value = _uiState.value.copy(checkForUpdatesOnStartup = enabled)
+            }
+        }
+        viewModelScope.launch {
+            repository.networkAwareVideoStart.collectLatest { enabled ->
+                _uiState.value = _uiState.value.copy(networkAwareVideoStart = enabled)
             }
         }
         viewModelScope.launch {
@@ -211,6 +217,10 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
 
     fun setCheckForUpdatesOnStartup(enabled: Boolean) {
         viewModelScope.launch { repository.saveCheckForUpdatesOnStartup(enabled) }
+    }
+
+    fun setNetworkAwareVideoStart(enabled: Boolean) {
+        viewModelScope.launch { repository.saveNetworkAwareVideoStart(enabled) }
     }
 
     fun setMeteredAudioDataSaver(enabled: Boolean) {

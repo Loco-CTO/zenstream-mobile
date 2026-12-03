@@ -227,6 +227,7 @@ internal fun MyPageSettingsContent(
     onContinueVideoInMiniPlayerChange: (Boolean) -> Unit = {},
     onAutomaticPictureInPictureChange: (Boolean) -> Unit,
     onMeteredAudioDataSaverChange: (Boolean) -> Unit = {},
+    onNetworkAwareVideoStartChange: (Boolean) -> Unit = {},
     onCheckForUpdatesOnStartupChange: (Boolean) -> Unit,
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
@@ -316,6 +317,13 @@ internal fun MyPageSettingsContent(
                     Spacer(Modifier.height(8.dp))
                     MpvVideoScalerSelector(state.mpvVideoScaler, onMpvVideoScalerChange)
                 }
+                Spacer(Modifier.height(16.dp))
+                SettingSwitchRow(
+                    title = stringResource(R.string.network_aware_video_start),
+                    supporting = stringResource(R.string.network_aware_video_start_description),
+                    checked = state.networkAwareVideoStart,
+                    onCheckedChange = onNetworkAwareVideoStartChange,
+                )
                 Spacer(Modifier.height(16.dp))
                 SettingSwitchRow(
                     title = stringResource(R.string.audio_data_saver),

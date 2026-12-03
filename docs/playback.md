@@ -12,6 +12,8 @@ Remote Media3 HTTP 401/403 failures trigger one automatic access re-negotiation,
 
 Remote video preparation uses the negotiated MIME rather than treating a requested bitrate cap as a transport. Compatible sources below a cap can still use direct play. When the response does not include a usable MIME, the resolved URL, legacy HLS modes and source container provide fallbacks. Downloaded video uses its verified asset MIME.
 
+**Network-aware video start** is device-local and off by default. With Auto selected, Android samples the active validated network once at an eligible remote video start: below an estimated 4 Mbps it requests up to 480p; otherwise it requests up to 720p on metered networks or below an estimated 8 Mbps. Unknown estimates, fast unmetered networks, older servers, downloads, Offline mode and SyncPlay use their existing paths. Manual bitrate selections take priority. The server must acknowledge the same profile, source, and selected audio before the player uses it. If a requested profile is rejected or cannot start, the player offers Retry or **Use standard Auto once**. This is one startup decision, not adaptive bitrate switching or a guaranteed network data cap.
+
 PiP, mini-player gestures, subtitle rendering, route changes, and session restoration have separate lifecycle owners. Read their implementation and focused tests before changing how they hand off or release playback.
 
 An opted-in SyncPlay participant opens the player for each new room media generation, even while the host is waiting with playback paused. Timeline and presence updates for the same media do not interrupt the Android audio handoff or relaunch the player.

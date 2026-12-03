@@ -367,6 +367,7 @@ interface SettingsDataSource {
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
     val meteredAudioDataSaver: Flow<Boolean>
+    val networkAwareVideoStart: Flow<Boolean>
     val watchHistoryEnabled: Flow<Boolean>
 
     suspend fun loadMetadataPreference(): MetadataPreference
@@ -394,6 +395,8 @@ interface SettingsDataSource {
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
 
     suspend fun saveMeteredAudioDataSaver(enabled: Boolean)
+
+    suspend fun saveNetworkAwareVideoStart(enabled: Boolean)
 
     suspend fun loadWatchHistoryPreference(): Boolean
 
@@ -496,6 +499,7 @@ class CatalogRepository(
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
     override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
+    override val networkAwareVideoStart: Flow<Boolean> = sessionStore.networkAwareVideoStart
     override val watchHistoryEnabled: Flow<Boolean> = sessionStore.watchHistoryEnabled
 
     fun retrySessionRestore() {
@@ -1629,6 +1633,9 @@ class CatalogRepository(
         )
     }
 
+    internal suspend fun videoStreamingProfiles(session: AuthSession): Set<String> =
+        orchestratorApi.fetchVideoStreamingProfiles(session.serverUrl)
+
     internal suspend fun supportsMeteredAudioDataSaver(session: AuthSession): Boolean =
         AUDIO_DATA_SAVER_PROFILE in orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
 
@@ -1790,6 +1797,9 @@ class CatalogRepository(
 
     override suspend fun saveMeteredAudioDataSaver(enabled: Boolean) =
         sessionStore.saveMeteredAudioDataSaver(enabled)
+
+    override suspend fun saveNetworkAwareVideoStart(enabled: Boolean) =
+        sessionStore.saveNetworkAwareVideoStart(enabled)
 
     override suspend fun saveAutomaticPictureInPicture(enabled: Boolean) =
         sessionStore.saveAutomaticPictureInPicture(enabled)
