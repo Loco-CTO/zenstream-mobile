@@ -1,6 +1,7 @@
 package com.zenstream.zenstreammobile.ui.screens
 
 import androidx.compose.ui.unit.dp
+import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.player.EngineState
 import org.junit.Assert.assertEquals
@@ -41,7 +42,14 @@ class PlaybackScreenTest {
         assertEquals(false, shouldShowPlayerLoading(null, false, true, false, true, false))
         assertEquals(
             false,
-            shouldShowPlayerLoading("Playback failed", true, false, true, true, true),
+            shouldShowPlayerLoading(
+                PlaybackUiError.Literal("Playback failed"),
+                true,
+                false,
+                true,
+                true,
+                true,
+            ),
         )
     }
 
@@ -54,7 +62,16 @@ class PlaybackScreenTest {
             )
         )
         assertFalse(
-            syncplayPresenceLoading(PlaybackUiState(loading = true, error = "Playback failed"))
+            syncplayPresenceLoading(
+                PlaybackUiState(loading = true, error = PlaybackUiError.Literal("Playback failed"))
+            )
         )
+    }
+
+    @Test
+    fun offlinePolicyErrorSuppressesLoadingAndSyncplayReadiness() {
+        val error = PlaybackUiError.OfflineModeStreamStopped
+        assertFalse(shouldShowPlayerLoading(error, true, false, true, true, true))
+        assertFalse(syncplayPresenceLoading(PlaybackUiState(loading = true, error = error)))
     }
 }

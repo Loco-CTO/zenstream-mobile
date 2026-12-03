@@ -1,22 +1,28 @@
 package com.zenstream.zenstreammobile
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.data.INSTRUMENTATION_SESSION_DATA_STORE_NAME
+import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.offline.ConnectionMode
 import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.OfflineRuntime
+import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.player.Media3FailureKind
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,11 +51,14 @@ class PlaybackAccessRecoveryTest {
 
     @Test fun persistentAccessRejectionStopsAfterOneAutomaticAttempt() = exercise(persistent = true)
 
+    @Test fun goingOfflineShowsWarningInTheSelectedAppLanguage() = exercise(offlineWarning = true)
+
     private fun exercise(
         status: Int = 401,
         paused: Boolean = false,
         background: Boolean = false,
         persistent: Boolean = false,
+        offlineWarning: Boolean = false,
     ) =
         runBlocking<Unit> {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -58,10 +67,12 @@ class PlaybackAccessRecoveryTest {
                 SessionStore(context, dataStoreName = INSTRUMENTATION_SESSION_DATA_STORE_NAME)
             val runtime = OfflineRuntime.get(context)
             val previousMode = runtime.connection.state.first { it.initialized }.mode
+            val previousLocaleMode = if (offlineWarning) store.interfaceLocaleMode.first() else null
             val video =
                 instrumentation.context.assets.open("offline/video.mp4").use { it.readBytes() }
             val negotiations = CopyOnWriteArrayList<JSONObject>()
             val expiredVersion = AtomicInteger(0)
+            val mediaRequests = AtomicInteger()
             val rejectedMedia = AtomicInteger()
             val rejectedRenewals = AtomicInteger()
             val episode =
@@ -74,6 +85,7 @@ class PlaybackAccessRecoveryTest {
                             val json =
                                 when {
                                     path == "/qa.mp4" -> {
+                                        mediaRequests.incrementAndGet()
                                         val version =
                                             request.requestUrl!!.queryParameter("lease")!!.toInt()
                                         if (
@@ -144,14 +156,30 @@ class PlaybackAccessRecoveryTest {
                     }
                 server.start()
                 val serverUrl = server.url("/").toString().trimEnd('/')
-                store.clearAll()
-                store.saveServerConfig(serverUrl)
-                store.saveSession(AuthSession(serverUrl, "qa-token", "qa-user", "QA"))
-                store.savePlayerEngine(PlayerEngine.MEDIA3)
-                store.saveAutomaticPictureInPicture(false)
-                runtime.connection.setMode(ConnectionMode.AUTOMATIC)
-                await("network enabled") { OfflineNetworkPolicy.allowed }
                 try {
+                    store.clearAll()
+                    store.saveServerConfig(serverUrl)
+                    store.saveSession(AuthSession(serverUrl, "qa-token", "qa-user", "QA"))
+                    store.savePlayerEngine(PlayerEngine.MEDIA3)
+                    store.saveAutomaticPictureInPicture(false)
+                    val expectedWarning =
+                        if (offlineWarning) {
+                            val appContext = context.applicationContext
+                            val hostWarning =
+                                appContext.getString(R.string.offline_video_stream_paused)
+                            val localeMode =
+                                if (hostWarning == warningForLocale(appContext, "en")) {
+                                    InterfaceLocaleMode.Japanese
+                                } else {
+                                    InterfaceLocaleMode.English
+                                }
+                            store.saveInterfaceLocaleMode(localeMode)
+                            warningForLocale(appContext, localeMode.storageValue).also {
+                                assertNotEquals(hostWarning, it)
+                            }
+                        } else null
+                    runtime.connection.setMode(ConnectionMode.AUTOMATIC)
+                    await("network enabled") { OfflineNetworkPolicy.allowed }
                     val intent =
                         Intent(context, PlaybackActivity::class.java).apply {
                             putExtra(PlaybackActivityContract.EXTRA_ITEM_ID, "access-episode")
@@ -165,8 +193,13 @@ class PlaybackAccessRecoveryTest {
                                 INSTRUMENTATION_SESSION_DATA_STORE_NAME,
                             )
                         }
-                    ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
-                        await("initial video renders") {
+                    ActivityScenario.launch<PlaybackActivity>(intent).use playback@{ scenario ->
+                        await(
+                            "initial video renders",
+                            diagnostics = {
+                                "negotiations=${negotiations.size}, mediaRequests=${mediaRequests.get()}"
+                            },
+                        ) {
                             VideoPlaybackSessions.active
                                 ?.playbackModel
                                 ?.uiState
@@ -175,6 +208,42 @@ class PlaybackAccessRecoveryTest {
                                 ?.let { it.ready && it.positionSeconds > .3 } == true
                         }
                         val model = requireNotNull(VideoPlaybackSessions.active?.playbackModel)
+                        if (expectedWarning != null) {
+                            runtime.connection.setMode(ConnectionMode.OFFLINE)
+                            await("stream stopped by offline policy", model) {
+                                val state = model.uiState.value
+                                !state.loading &&
+                                    !state.engine.isPlaying &&
+                                    !state.canStream &&
+                                    state.error == PlaybackUiError.OfflineModeStreamStopped
+                            }
+                            assertFalse(OfflineNetworkPolicy.allowed)
+                            val hostWarning =
+                                context.applicationContext.getString(
+                                    R.string.offline_video_stream_paused
+                                )
+                            val automation = instrumentation.uiAutomation
+                            val deadline = SystemClock.elapsedRealtime() + 10_000
+                            var sawHostWarning = false
+                            while (SystemClock.elapsedRealtime() < deadline) {
+                                // Compose exposes its text through virtual children. Traverse
+                                // them without installing a Compose test clock in the player.
+                                val visibleText = buildSet {
+                                    automation.rootInActiveWindow?.collectVisibleText(this)
+                                }
+                                sawHostWarning = sawHostWarning || hostWarning in visibleText
+                                if (expectedWarning in visibleText) {
+                                    assertFalse("Host-language warning was visible", sawHostWarning)
+                                    return@playback
+                                }
+                                SystemClock.sleep(50)
+                            }
+                            fail(
+                                "Selected-language Offline warning was not visible; " +
+                                    "host-language warning seen=$sawHostWarning"
+                            )
+                            return@playback
+                        }
                         if (paused) {
                             instrumentation.runOnMainSync { model.togglePlay() }
                             await("paused", model) { !model.uiState.value.engine.isPlaying }
@@ -202,7 +271,7 @@ class PlaybackAccessRecoveryTest {
                                 model.uiState.value.engine.media3?.failureKind,
                             )
                             assertEquals(
-                                "The server rejected playback access.",
+                                PlaybackUiError.Literal("The server rejected playback access."),
                                 model.uiState.value.error,
                             )
                             screenshot("persistent-access-rejection.png")
@@ -273,11 +342,33 @@ class PlaybackAccessRecoveryTest {
                         }
                     }
                 } finally {
-                    store.clearAll()
-                    runtime.connection.setMode(previousMode)
+                    try {
+                        store.clearAll()
+                    } finally {
+                        try {
+                            // Account cleanup preserves interface-language preferences.
+                            previousLocaleMode?.let { store.saveInterfaceLocaleMode(it) }
+                        } finally {
+                            runtime.connection.setMode(previousMode)
+                        }
+                    }
                 }
             }
         }
+
+    private fun AccessibilityNodeInfo.collectVisibleText(output: MutableSet<String>) {
+        if (isVisibleToUser) text?.toString()?.let(output::add)
+        for (index in 0 until childCount) getChild(index)?.collectVisibleText(output)
+    }
+
+    private fun warningForLocale(context: Context, language: String): String =
+        context
+            .createConfigurationContext(
+                Configuration(context.resources.configuration).apply {
+                    setLocale(Locale.forLanguageTag(language))
+                }
+            )
+            .getString(R.string.offline_video_stream_paused)
 
     private fun rejected(status: Int) =
         MockResponse()
@@ -288,6 +379,7 @@ class PlaybackAccessRecoveryTest {
     private fun await(
         description: String,
         model: PlaybackViewModel? = null,
+        diagnostics: () -> String = { "" },
         condition: () -> Boolean,
     ) {
         val deadline = SystemClock.elapsedRealtime() + 30_000
@@ -299,7 +391,18 @@ class PlaybackAccessRecoveryTest {
             if (satisfied) return
             SystemClock.sleep(25)
         }
-        fail("Timed out: $description; state=${model?.uiState?.value}")
+        var snapshot = ""
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val active = VideoPlaybackSessions.active
+            val state = (model ?: active?.playbackModel)?.uiState?.value
+            snapshot =
+                "activeSession=${active != null}, loading=${state?.loading}, " +
+                    "ready=${state?.engine?.ready}, playing=${state?.engine?.isPlaying}, " +
+                    "position=${state?.engine?.positionSeconds}, " +
+                    "errorType=${state?.error?.javaClass?.simpleName}, " +
+                    "engineFailure=${state?.engine?.media3?.failureKind}"
+        }
+        fail("Timed out: $description; $snapshot; ${diagnostics()}")
     }
 
     private fun screenshot(name: String) {
