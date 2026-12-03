@@ -10,6 +10,8 @@ Remote Media3 HTTP 401/403 failures trigger one automatic access re-negotiation,
 
 `ui/PlaybackAccessRecovery.kt` owns the retry budget and renewal scheduling. Retry a failed renewal after 30 seconds, renew immediately when returning from the background, and discard renewal results after playback changes. Stable `lease-v1` renewal keeps the existing media URL; legacy ticket renewal replaces its access value while preserving playback intent.
 
+Remote video preparation uses the negotiated MIME rather than treating a requested bitrate cap as a transport. Compatible sources below a cap can still use direct play. When the response does not include a usable MIME, the resolved URL, legacy HLS modes and source container provide fallbacks. Downloaded video uses its verified asset MIME.
+
 PiP, mini-player gestures, subtitle rendering, route changes, and session restoration have separate lifecycle owners. Read their implementation and focused tests before changing how they hand off or release playback.
 
 An opted-in SyncPlay participant opens the player for each new room media generation, even while the host is waiting with playback paused. Timeline and presence updates for the same media do not interrupt the Android audio handoff or relaunch the player.

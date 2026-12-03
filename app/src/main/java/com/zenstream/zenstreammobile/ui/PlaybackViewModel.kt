@@ -640,11 +640,12 @@ class PlaybackViewModel(
             viewModelScope.launch { repository.savePlayerEngine(PlayerEngine.MEDIA3) }
         val playback = _uiState.value.playback
         if (playback != null) {
-            configurePlaybackSource(playback, resolvedSource as? ResolvedPlaybackSource.Local)
+            val source = requireNotNull(resolvedSource)
+            configurePlaybackSource(playback, source as? ResolvedPlaybackSource.Local)
             playbackEngine?.prepare(
-                requireNotNull(resolvedSource).uri,
+                source.uri,
                 currentPosition,
-                playbackMimeType(playback.source, _uiState.value.selectedQuality),
+                playbackMimeType(playback, source.uri),
                 syncplayShouldAutoplayFor(currentItemId),
             )
         }
@@ -813,8 +814,7 @@ class PlaybackViewModel(
             playbackEngine?.prepare(
                 streamUrl,
                 localStartSeconds,
-                if (local != null) playbackData.mimeType
-                else playbackMimeType(playbackData.source, bitrate),
+                playbackMimeType(playbackData, streamUrl),
                 playWhenReadyOverride ?: syncplayShouldAutoplayFor(currentItemId),
             )
             if (local != null)
@@ -1109,7 +1109,7 @@ class PlaybackViewModel(
                 playbackEngine?.prepare(
                     nextUrl,
                     position,
-                    playbackMimeType(nextSource, _uiState.value.selectedQuality),
+                    playbackMimeType(nextPlayback, nextUrl),
                     shouldPlay,
                 )
                 refreshed.expiresInSeconds
