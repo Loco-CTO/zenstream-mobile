@@ -194,6 +194,10 @@ class PlaybackSourceResolver(
         preference: PlaybackSourcePreference = PlaybackSourcePreference.PREFER_DOWNLOAD,
         profileId: String? = null,
         assetId: String? = null,
+        prepareRemoteOptions: suspend (AuthSession, PlaybackOptions) -> PlaybackOptions =
+            { _, value ->
+                value
+            },
     ): ResolvedPlaybackSource {
         require(itemId.isNotBlank() && options.startPositionSeconds.isFinite())
         val connection = policy()
@@ -280,7 +284,7 @@ class PlaybackSourceResolver(
         val account =
             session ?: throw LocalPlaybackUnavailable(LocalPlaybackFailure.AUTHENTICATION_REQUIRED)
         OfflineNetworkPolicy.requireNetwork()
-        val data = remote(account, itemId, options)
+        val data = remote(account, itemId, prepareRemoteOptions(account, options))
         val uri = playbackUrl(account, itemId, data.source.copy(url = data.url ?: data.source.url))
         return ResolvedPlaybackSource.Remote(data, uri)
     }

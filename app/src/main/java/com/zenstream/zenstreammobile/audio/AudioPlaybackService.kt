@@ -2,6 +2,8 @@ package com.zenstream.zenstreammobile.audio
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -34,6 +36,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.data.AUDIO_DATA_SAVER_PROFILE
+import com.zenstream.zenstreammobile.data.AudioDataSaverUnavailable
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
@@ -58,6 +62,7 @@ import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.model.SortOrder
 import com.zenstream.zenstreammobile.offline.AudioQueueIdentity
 import com.zenstream.zenstreammobile.offline.ConnectionMode
+import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.OfflineRuntime
 import com.zenstream.zenstreammobile.offline.ResolvedPlaybackSource
 import com.zenstream.zenstreammobile.offline.offlinePlaybackCheckpointProfileId
@@ -131,6 +136,8 @@ class AudioPlaybackService : MediaLibraryService() {
     private var suppressEnded = false
     private var playerScope: String? = null
     private var activeAudioSource: NormalizedAudioSource? = null
+    private var activeAudioStreamingPolicy: AudioStreamingPolicy? = null
+    private var dataSaverCapability: Pair<String, Long>? = null
     private var activePlayerGeneration: Long? = null
     private var firstPlayingGeneration: Long? = null
     private var lastKnownPositionEntryId: String? = null
@@ -155,6 +162,7 @@ class AudioPlaybackService : MediaLibraryService() {
         autoPlay: Boolean,
         positionMs: Long,
         automatic: Boolean = false,
+        audioStreamingPolicy: AudioStreamingPolicy? = null,
     ): PlaybackRequest? {
         val request =
             transactionController
@@ -164,12 +172,16 @@ class AudioPlaybackService : MediaLibraryService() {
                     autoPlay = autoPlay,
                     positionMs = positionMs,
                 )
-                ?.copy(automatic = automatic, stream = streamEntryId == entryId)
+                ?.copy(
+                    automatic = automatic,
+                    stream = streamEntryId == entryId,
+                    audioStreamingPolicy = audioStreamingPolicy,
+                )
         if (request != null) {
             if (streamEntryId != entryId) streamEntryId = null
             if (!automatic) {
                 unavailableAutomaticEntries.clear()
-                currentState = currentState.copy(notice = null)
+                currentState = currentState.copy(notice = null, dataSaverUnavailable = false)
             }
             lastAutoplay = autoPlay
             audioAccessRefreshJob?.cancel()
@@ -447,6 +459,12 @@ class AudioPlaybackService : MediaLibraryService() {
                 AudioServiceBridge.ACTION_SET_VOLUME -> setVolume()
                 AudioServiceBridge.ACTION_TOGGLE_MUTE -> toggleMute()
                 AudioServiceBridge.ACTION_RETRY -> retryCurrent(commandSequence)
+                AudioServiceBridge.ACTION_PLAY_WITHOUT_DATA_SAVER ->
+                    retryCurrent(
+                        commandSequence,
+                        withoutDataSaverForEntry =
+                            intent.getStringExtra(AudioServiceBridge.EXTRA_ENTRY_ID) ?: return,
+                    )
                 AudioServiceBridge.ACTION_STREAM_CURRENT ->
                     retryCurrent(commandSequence, stream = true)
                 AudioServiceBridge.ACTION_PLAY_DOWNLOADED_CURRENT ->
@@ -580,6 +598,7 @@ class AudioPlaybackService : MediaLibraryService() {
     }
 
     private fun releaseResolvedSource() {
+        activeAudioStreamingPolicy = null
         resolvedAudioSource?.close()
         resolvedAudioSource = null
         localAudioSelectionGeneration = null
@@ -1021,10 +1040,18 @@ class AudioPlaybackService : MediaLibraryService() {
         commandSequence: Long,
         stream: Boolean = false,
         playDownloaded: Boolean = false,
+        withoutDataSaverForEntry: String? = null,
     ) {
         var request: PlaybackRequest? = null
         queueCommandMutex.withLock {
             val entry = currentState.currentEntry ?: return@withLock
+            if (
+                withoutDataSaverForEntry != null &&
+                    (withoutDataSaverForEntry != entry.entryId ||
+                        !currentState.dataSaverUnavailable ||
+                        currentState.error == null)
+            )
+                return@withLock
             val previousStreamEntryId = streamEntryId
             streamEntryId =
                 streamEntryIdAfterRetry(
@@ -1040,6 +1067,8 @@ class AudioPlaybackService : MediaLibraryService() {
                     entryId = entry.entryId,
                     autoPlay = true,
                     positionMs = resumePositionMs,
+                    audioStreamingPolicy =
+                        AudioStreamingPolicy.STANDARD.takeIf { withoutDataSaverForEntry != null },
                 )
             if (request == null) {
                 streamEntryId = previousStreamEntryId
@@ -1119,6 +1148,7 @@ class AudioPlaybackService : MediaLibraryService() {
         if (!transactionController.isCurrent(request, currentState.currentEntry?.entryId)) return
 
         var pendingSource: ResolvedPlaybackSource? = null
+        var selectedStreamingPolicy: AudioStreamingPolicy? = null
         try {
             Log.i(
                 AUDIO_TAG,
@@ -1145,6 +1175,32 @@ class AudioPlaybackService : MediaLibraryService() {
                             com.zenstream.zenstreammobile.offline.PlaybackSourcePreference
                                 .PREFER_DOWNLOAD,
                     profileId = identity.profile?.id,
+                    prepareRemoteOptions = { remoteAccount, options ->
+                        val previous = request.audioStreamingPolicy
+                        val enabled = previous == null && sessionStore.meteredAudioDataSaver.first()
+                        val metering =
+                            if (enabled) currentAudioNetworkMetering()
+                            else AudioNetworkMetering.UNKNOWN
+                        val policy = selectAudioStreamingPolicy(enabled, metering, previous)
+                        selectedStreamingPolicy = policy
+                        if (policy == AudioStreamingPolicy.DATA_SAVER) {
+                            requireDataSaverCapability(remoteAccount)
+                            val latest = sessionStore.session.first()
+                            if (
+                                latest?.serverUrl != remoteAccount.serverUrl ||
+                                    latest.userId != remoteAccount.userId ||
+                                    !transactionController.isCurrent(
+                                        request,
+                                        currentState.currentEntry?.entryId,
+                                    )
+                            )
+                                throw kotlinx.coroutines.CancellationException(
+                                    "Audio selection changed"
+                                )
+                            OfflineNetworkPolicy.requireNetwork()
+                            options.copy(audioStreamingProfile = AUDIO_DATA_SAVER_PROFILE)
+                        } else options
+                    },
                 )
             pendingSource = source
             val data = source.data
@@ -1152,6 +1208,12 @@ class AudioPlaybackService : MediaLibraryService() {
                 AUDIO_TAG,
                 "audio negotiation end generation=${request.generation} entry=${request.entryId}",
             )
+            if (selectedStreamingPolicy == AudioStreamingPolicy.DATA_SAVER) {
+                val latest = sessionStore.session.first()
+                if (latest?.serverUrl != account?.serverUrl || latest?.userId != account?.userId)
+                    return
+                OfflineNetworkPolicy.requireNetwork()
+            }
             if (!transactionController.isCurrent(request, currentState.currentEntry?.entryId))
                 return
             val url = source.uri
@@ -1178,12 +1240,15 @@ class AudioPlaybackService : MediaLibraryService() {
                     (data.audioTracks + data.source.mediaStreams).firstOrNull {
                         it.type.equals("audio", ignoreCase = true)
                     }
+            val dataSaverTranscode = data.audioStreamingProfile != null && data.transport == "hls"
             val sourceFormat =
-                (data.source.container ?: data.mimeType)
-                    ?.substringBefore(',')
-                    ?.substringBefore(';')
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
+                if (dataSaverTranscode) "aac"
+                else
+                    (data.source.container ?: data.mimeType)
+                        ?.substringBefore(',')
+                        ?.substringBefore(';')
+                        ?.trim()
+                        ?.takeIf(String::isNotBlank)
             val normalizedSource =
                 normalizeAudioSource(
                     url = url,
@@ -1192,6 +1257,7 @@ class AudioPlaybackService : MediaLibraryService() {
                     sessionId = data.sessionId,
                     durationSeconds = durationSeconds,
                     expiresAt = data.expiresAt,
+                    transport = data.transport,
                 )
             val mediaItem =
                 MediaItem.Builder()
@@ -1226,6 +1292,7 @@ class AudioPlaybackService : MediaLibraryService() {
                 activeAudioSource = normalizedSource
                 releaseResolvedSource()
                 resolvedAudioSource = source
+                activeAudioStreamingPolicy = selectedStreamingPolicy
                 localAudioOrdinal =
                     if (source is ResolvedPlaybackSource.Local)
                         com.zenstream.zenstreammobile.offline.downloadedAudioOrdinal(
@@ -1269,8 +1336,10 @@ class AudioPlaybackService : MediaLibraryService() {
                         error = null,
                         durationSeconds = durationSeconds?.toLong()?.coerceAtLeast(0L) ?: 0L,
                         sourceFormat = sourceFormat,
-                        sourceBitrate = audioStream?.bitrate ?: data.source.bitrate,
-                        sourceSampleRate = audioStream?.sampleRate,
+                        sourceBitrate =
+                            data.audioTargetBitrate ?: audioStream?.bitrate ?: data.source.bitrate,
+                        sourceSampleRate =
+                            audioStream?.sampleRate.takeUnless { dataSaverTranscode },
                         playbackMode = data.mode,
                     )
                 shouldPlay = lastAutoplay
@@ -1320,8 +1389,12 @@ class AudioPlaybackService : MediaLibraryService() {
                     return
                 }
             }
-            if ((error as? CatalogException)?.statusCode == 401 && account != null)
-                repository.clearSessionIfCurrent(account)
+            val status = (error as? CatalogException)?.statusCode
+            val dataSaverUnavailable =
+                error is AudioDataSaverUnavailable ||
+                    selectedStreamingPolicy == AudioStreamingPolicy.DATA_SAVER &&
+                        status in setOf(400, 409, 429, 503)
+            if (status == 401 && account != null) repository.clearSessionIfCurrent(account)
             audioAccessRefreshJob?.cancel()
             audioAccessRefreshJob = null
             queueCommandMutex.withLock {
@@ -1334,7 +1407,11 @@ class AudioPlaybackService : MediaLibraryService() {
                 currentState =
                     currentState.copy(
                         isLoading = false,
-                        error = error.message ?: "Audio could not be played",
+                        error =
+                            if (dataSaverUnavailable)
+                                getString(R.string.audio_data_saver_unavailable)
+                            else error.message ?: "Audio could not be played",
+                        dataSaverUnavailable = dataSaverUnavailable,
                     )
                 player.pause()
                 player.clearMediaItems()
@@ -1344,6 +1421,34 @@ class AudioPlaybackService : MediaLibraryService() {
         } finally {
             pendingSource?.close()
         }
+    }
+
+    private fun currentAudioNetworkMetering(): AudioNetworkMetering {
+        val connectivity =
+            getSystemService(ConnectivityManager::class.java) ?: return AudioNetworkMetering.UNKNOWN
+        val active = connectivity.activeNetwork ?: return AudioNetworkMetering.UNKNOWN
+        val capabilities =
+            connectivity.getNetworkCapabilities(active) ?: return AudioNetworkMetering.UNKNOWN
+        return if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+            AudioNetworkMetering.UNMETERED
+        } else AudioNetworkMetering.METERED
+    }
+
+    private suspend fun requireDataSaverCapability(account: AuthSession) {
+        val scope = accountScope(account)
+        val now = SystemClock.elapsedRealtime()
+        val cached = dataSaverCapability
+        if (cached?.first == scope && now < cached.second) return
+        val supported =
+            try {
+                repository.supportsMeteredAudioDataSaver(account)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                throw AudioDataSaverUnavailable(error)
+            }
+        if (!supported) throw AudioDataSaverUnavailable()
+        dataSaverCapability = scope to (now + DATA_SAVER_CAPABILITY_TTL_MILLIS)
     }
 
     private fun startAudioAccessRefresh(
@@ -1413,6 +1518,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         sessionId = data.sessionId,
                         durationSeconds = data.durationSeconds ?: data.source.durationSeconds,
                         expiresAt = data.expiresAt,
+                        transport = data.transport,
                     )
                 queueCommandMutex.withLock {
                     if (
@@ -2554,6 +2660,7 @@ class AudioPlaybackService : MediaLibraryService() {
                             entryId = entryId,
                             autoPlay = autoplay,
                             positionMs = resumePositionMs,
+                            audioStreamingPolicy = activeAudioStreamingPolicy,
                         ) ?: return
                     val recovery = serviceScope.launch {
                         try {
@@ -3466,6 +3573,7 @@ class AudioPlaybackService : MediaLibraryService() {
         private const val AUDIO_TAG = "ZenStreamAudio"
         private const val PROGRESS_INTERVAL_MILLIS = 10_000L
         private const val PERSIST_DEBOUNCE_MILLIS = 250L
+        private const val DATA_SAVER_CAPABILITY_TTL_MILLIS = 60_000L
         private const val SHUTDOWN_FLUSH_TIMEOUT_MILLIS = 2_000L
         private const val PLAY_START_ATTEMPTS = 3
         private const val PLAY_START_RETRY_DELAY_MILLIS = 250L

@@ -583,25 +583,51 @@ fun NowPlayingScreen(
                         modifier =
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                state.error ?: stringResource(R.string.audio_playback_failed),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = coordinator::retry,
-                                colors =
-                                    ButtonDefaults.textButtonColors(
-                                        contentColor = artworkPalette.accent
-                                    ),
+                        if (state.dataSaverUnavailable) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Text(stringResource(R.string.retry))
+                                Text(
+                                    stringResource(R.string.audio_data_saver_unavailable),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Row(Modifier.align(Alignment.End)) {
+                                    TextButton(onClick = coordinator::retry) {
+                                        Text(stringResource(R.string.retry))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            state.currentEntry?.let {
+                                                coordinator.playWithoutDataSaver(it.entryId)
+                                            }
+                                        }
+                                    ) {
+                                        Text(stringResource(R.string.audio_data_saver_play_anyway))
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    state.error ?: stringResource(R.string.audio_playback_failed),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = coordinator::retry,
+                                    colors =
+                                        ButtonDefaults.textButtonColors(
+                                            contentColor = artworkPalette.accent
+                                        ),
+                                ) {
+                                    Text(stringResource(R.string.retry))
+                                }
                             }
                         }
                     }
