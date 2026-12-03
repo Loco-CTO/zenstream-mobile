@@ -668,7 +668,7 @@ class CatalogApi(
                 PLAYBACK_TAG,
                 "session status sessionId=$sessionId state=${latest.sessionState} playlistReady=${latest.playlistReady} segments=${latest.segmentCount} processAlive=${latest.processAlive}",
             )
-            if (latest.sessionState == "ready" && latest.playlistReady) return latest
+            if (latest.hasPlayablePlaylist()) return latest
             if (latest.sessionState in setOf("failed", "stopping", "expired")) {
                 Log.e(
                     PLAYBACK_TAG,
