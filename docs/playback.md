@@ -16,6 +16,8 @@ Remote video preparation uses the negotiated MIME rather than treating a request
 
 PiP, mini-player gestures, subtitle rendering, route changes, and session restoration have separate lifecycle owners. Read their implementation and focused tests before changing how they hand off or release playback.
 
+An opted-in SyncPlay participant opens the player for each new room media generation, even while the host is waiting with playback paused. Timeline and presence updates for the same media do not interrupt the Android audio handoff or relaunch the player.
+
 ## Audio playback
 
 `audio/AudioPlaybackService.kt` owns the full app queue and Android media session. ExoPlayer holds only the active negotiated stream. Keep queue snapshots metadata-only and never persist playback URLs.
@@ -36,6 +38,8 @@ A Media3 engine owns one stable `PlayerView`. Repeated Compose updates must reus
 The shared Media3 engine uses the same source-scoped decoder recovery for remote streams and downloaded files. Its media data source enforces Offline mode for HTTP reads, while local audio selection uses output-track ordinals. Configure the source context again when switching engines, and never advance a local failure into server conversion.
 
 ## Verification
+
+Video startup overlaps the watch-history and playback-language preference reads. It still waits for both results and keeps their existing local and cached fallback behavior before loading the source.
 
 For decoder changes, run the native artifact verifier and the focused player unit tests. The full offline change checks are listed in [offline media](offline.md). Physical-device performance and user-media acceptance require separate device validation; a successful build does not establish either.
 

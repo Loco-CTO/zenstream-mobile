@@ -109,7 +109,6 @@ import com.zenstream.zenstreammobile.data.serverRequiresLocalNetworkPermission
 import com.zenstream.zenstreammobile.launchPlayback
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
-import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
 import com.zenstream.zenstreammobile.model.SyncplayGroup
 import com.zenstream.zenstreammobile.model.mediaItemId
 import com.zenstream.zenstreammobile.ui.AppUiState
@@ -575,34 +574,15 @@ private fun MainScaffold(
             currentRoute
         }
     val density = LocalDensity.current
-    var followedGeneration by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(
-        syncplayState.active?.id,
-        syncplayState.active?.itemId,
-        syncplayState.active?.mediaGeneration,
-        syncplayState.active?.revision,
-        syncplayState.currentMember()?.watchingTogether,
-        syncplayState.participantId,
-    ) {
-        val room = syncplayState.active
-        val member = syncplayState.currentMember()
-        val itemId = room?.mediaItemId()
-        val key = room?.let { "${it.id}:${it.mediaGeneration}:${itemId}" }
-        // A media command begins paused while the Syncplay readiness barrier waits
-        // for every opted-in participant.  Following only `playing` rooms leaves
-        // Android outside the player, so it can never report itself ready.
-        if (itemId != null && member?.watchingTogether == true && key != followedGeneration) {
-            followedGeneration = key
-            val handoff = audio.pauseForVideoAndDetach()
-            if (handoff == AudioCommandResult.Applied) {
-                launchPlayback(context, itemId, "")
-            } else {
-                queueSnackbarHostState.showSnackbar(videoHandoffError)
-            }
-        } else if (itemId == null || member?.watchingTogether != true) {
-            followedGeneration = null
-        }
-    }
+    val playbackFollower = remember(syncplay) { SyncplayPlaybackFollower() }
+    SyncplayPlaybackNavigationEffect(
+        follower = playbackFollower,
+        state = syncplayState,
+        currentState = { syncplay.state.value },
+        pauseAudio = { audio.pauseForVideoAndDetach() == AudioCommandResult.Applied },
+        openPlayer = { itemId -> launchPlayback(context, itemId, "") },
+        onHandoffFailed = { queueSnackbarHostState.showSnackbar(videoHandoffError) },
+    )
     val bottomBarVisibility =
         remember(density) {
             ScrollVisibilityController(
@@ -1014,14 +994,21 @@ private fun MainScaffold(
                                                         )
                                                     } != null
                                                 if (!commandSucceeded) return@launch
-                                                syncplay.state.value.active?.let { updated ->
-                                                    followedGeneration =
-                                                        updated.mediaItemId()?.let { itemId ->
-                                                            "${updated.id}:${updated.mediaGeneration}:$itemId"
-                                                        }
-                                                }
                                             }
-                                            navigateToPlayback(context, item.id, item.name, tracks)
+                                            val request =
+                                                syncplay.state.value.playbackRequest()?.takeIf {
+                                                    it.groupId == active?.id && it.itemId == item.id
+                                                }
+                                            if (
+                                                launchPlayback(
+                                                    context,
+                                                    item.id,
+                                                    item.name,
+                                                    tracks,
+                                                ) && request != null
+                                            ) {
+                                                playbackFollower.markLaunched(request)
+                                            }
                                         }
                                     }
                                 },
@@ -1228,15 +1215,6 @@ private fun navigateToSearch(navController: androidx.navigation.NavHostControlle
 }
 
 private fun routeName(route: String?): String? = route?.substringBefore("/")?.substringBefore("?")
-
-private fun navigateToPlayback(
-    context: Context,
-    itemId: String,
-    itemName: String,
-    tracks: PlaybackTrackSelection? = null,
-) {
-    launchPlayback(context, itemId, itemName, tracks)
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
