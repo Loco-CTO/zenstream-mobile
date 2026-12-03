@@ -672,6 +672,10 @@
     <string name="audio_back_to_now_playing">Back to now playing</string>
     <string name="audio_close_now_playing">Close now playing</string>
     <string name="audio_empty_queue">Your audio queue is empty</string>
+    <string name="audio_data_saver">Music Data Saver</string>
+    <string name="audio_data_saver_description">Use less data when starting music on a metered connection. Downloads and video are unchanged.</string>
+    <string name="audio_data_saver_unavailable">Music Data Saver is unavailable for this track. Try again or play once without it.</string>
+    <string name="audio_data_saver_play_anyway">Play once without Data Saver</string>
     <string name="audio_playback_failed">Audio could not be played</string>
     <string name="audio_unknown_artist">Unknown artist</string>
     <string name="audio_turn_on_shuffle">Turn on shuffle</string>

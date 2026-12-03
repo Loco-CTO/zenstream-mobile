@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.data
 
+import android.os.SystemClock
 import android.util.Log
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.SyncplayGroup
@@ -7,7 +8,6 @@ import com.zenstream.zenstreammobile.model.SyncplayUiState
 import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,11 +39,14 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 
-class SyncplayManager(
+class SyncplayManager
+internal constructor(
     @Volatile private var session: AuthSession,
     private val sessionStore: SessionStore,
     private val api: SyncplayApi = SyncplayApi(),
     private val socketClient: OkHttpClient = syncplaySocketClient(),
+    private val clock: SyncplayClock =
+        SyncplayClock(System::currentTimeMillis, SystemClock::elapsedRealtime),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -58,8 +61,6 @@ class SyncplayManager(
     private var connectionJob: Job? = null
     private var presenceSequence = 0L
     private val presenceSequenceReady = CompletableDeferred<Unit>()
-    private var serverOffsetSeconds = 0.0
-    private var bestRttSeconds = Double.POSITIVE_INFINITY
     private var connectionEnded: CompletableDeferred<Unit>? = null
     private var hydrated = false
     private val endedRevisions = mutableMapOf<String, Int>()
@@ -85,7 +86,7 @@ class SyncplayManager(
         return true
     }
 
-    fun serverNow(): Double = System.currentTimeMillis() / 1000.0 + serverOffsetSeconds
+    fun serverNow(): Double = clock.serverNow()
 
     private suspend fun start() {
         val participantId = sessionStore.syncplayParticipantId()
@@ -680,15 +681,17 @@ class SyncplayManager(
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (!isCurrent(webSocket)) return
+            clock.onConnectionOpened(generation)
             _state.update { it.copy(connected = true, error = null) }
             opened.complete(Unit)
             Log.d(SYNCPLAY_LOG_TAG, "Syncplay socket connected")
             requestRecovery(webSocket, replace = true)
-            syncClock(webSocket)
+            syncClock(webSocket, generation)
             scope.launch {
                 while (!stopped && _state.value.connected && socket === webSocket) {
                     delay(30_000)
-                    if (_state.value.connected && socket === webSocket) syncClock(webSocket)
+                    if (_state.value.connected && socket === webSocket)
+                        syncClock(webSocket, generation)
                 }
             }
         }
@@ -733,7 +736,13 @@ class SyncplayManager(
                             )
                         }
                     }
-                "clock" -> updateClock(value)
+                "clock" ->
+                    clock.onReply(
+                        generation,
+                        value.optDouble("clientSentAt", Double.NaN),
+                        value.optDouble("serverReceivedAt", Double.NaN),
+                        value.optDouble("serverSentAt", Double.NaN),
+                    )
             }
         }
 
@@ -761,22 +770,9 @@ class SyncplayManager(
         }
     }
 
-    private fun syncClock(webSocket: WebSocket) {
-        val sent = System.currentTimeMillis() / 1000.0
+    private fun syncClock(webSocket: WebSocket, generation: Long) {
+        val sent = clock.beginProbe(generation) ?: return
         webSocket.send(JSONObject().put("type", "clock").put("clientSentAt", sent).toString())
-    }
-
-    private fun updateClock(value: JSONObject) {
-        val received = System.currentTimeMillis() / 1000.0
-        val sent = value.optDouble("clientSentAt", Double.NaN)
-        val serverReceived = value.optDouble("serverReceivedAt", Double.NaN)
-        val serverSent = value.optDouble("serverSentAt", Double.NaN)
-        if (!sent.isFinite() || !serverReceived.isFinite() || !serverSent.isFinite()) return
-        val rtt = max(0.0, received - sent - (serverSent - serverReceived))
-        if (rtt <= bestRttSeconds) {
-            bestRttSeconds = rtt
-            serverOffsetSeconds = (serverReceived + serverSent - sent - received) / 2.0
-        }
     }
 
     private fun adoptGroups(

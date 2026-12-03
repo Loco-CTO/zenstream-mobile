@@ -46,19 +46,6 @@ class PlaybackParsingTest {
     }
 
     @Test
-    fun identifiesGatewayRewrittenTranscodingUrlAsHls() {
-        assertEquals(
-            "application/x-mpegURL",
-            playbackMimeType(
-                MediaSource(
-                    id = "source-1",
-                    url = "/api/playback/sessions/session-1/master.m3u8?access=lease-1",
-                )
-            ),
-        )
-    }
-
-    @Test
     fun attachesTheCanonicalNegotiatedUrlToTheInventorySource() {
         val source =
             withNegotiatedPlaybackUrl(
@@ -69,15 +56,6 @@ class PlaybackParsingTest {
         assertEquals(
             "/api/playback/sessions/session-1/master.m3u8?access=lease-1",
             source.url,
-        )
-        assertEquals("application/x-mpegURL", playbackMimeType(source))
-    }
-
-    @Test
-    fun identifiesDirectMp4SourceFromContainerMetadata() {
-        assertEquals(
-            "video/mp4",
-            playbackMimeType(MediaSource(id = "source-1", container = "mp4")),
         )
     }
 

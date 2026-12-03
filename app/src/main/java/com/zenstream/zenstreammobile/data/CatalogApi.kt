@@ -376,6 +376,10 @@ class CatalogApi(
                             .toString(),
                     requestTimeoutMillis = AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS,
                 )
+            val audioAcknowledgment =
+                negotiatedOptions.audioStreamingProfile?.let {
+                    requireAudioStreamingAcknowledgment(json, it)
+                }
             val sourcePayload =
                 json.optJSONObject("source") ?: error("Server did not return a media source")
             // The negotiated stream URL belongs to the canonical response, rather
@@ -420,6 +424,9 @@ class CatalogApi(
                 playbackLeaseToken = json.optString("playbackLeaseToken").ifBlank { null },
                 errorCode = json.optString("errorCode").ifBlank { null },
                 errorDetail = json.optString("errorDetail").ifBlank { null },
+                audioStreamingProfile = audioAcknowledgment?.profile,
+                transport = audioAcknowledgment?.transport,
+                audioTargetBitrate = audioAcknowledgment?.targetBitrate,
             )
         }
 
@@ -2836,29 +2843,6 @@ private fun resolveTrickplayUrl(serverUrl: String, value: String): String? =
     runCatching { value.trim().toHttpUrl().toString() }.getOrNull()
         ?: runCatching { serverUrl.toHttpUrl().resolve(value.trim())?.toString() }.getOrNull()
 
-internal fun playbackMimeType(source: MediaSource, bitrate: Int = 0): String? {
-    val negotiatedUrl = source.url
-    val urlPath = negotiatedUrl?.substringBefore('?')?.substringBefore('#')?.lowercase()
-    if (urlPath?.endsWith(".m3u8") == true || bitrate > 0) {
-        // The canonical session URL explicitly identifies HLS.
-        return "application/x-mpegURL"
-    }
-
-    return when (source.container?.lowercase()) {
-        "mp4",
-        "m4v",
-        "mov" -> "video/mp4"
-        "mkv" -> "video/x-matroska"
-        "webm" -> "video/webm"
-        "ts",
-        "m2ts" -> "video/mp2t"
-        "avi" -> "video/avi"
-        "mp3" -> "audio/mpeg"
-        "aac" -> "audio/aac"
-        else -> null
-    }
-}
-
 fun playbackUrl(
     session: AuthSession,
     itemId: String,
@@ -3055,3 +3039,4 @@ internal fun playbackNegotiationBody(
         .put("maxStreamingBitrate", options.maxStreamingBitrate)
         .put("startPositionSeconds", options.startPositionSeconds)
         .put("audioStreamId", options.audioStreamId)
+        .put("audioStreamingProfile", options.audioStreamingProfile)

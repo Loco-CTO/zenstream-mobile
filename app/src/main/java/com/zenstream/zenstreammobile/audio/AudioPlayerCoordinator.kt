@@ -197,6 +197,11 @@ private constructor(
 
     fun retry() = AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_RETRY)
 
+    fun playWithoutDataSaver(entryId: String) =
+        AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_PLAY_WITHOUT_DATA_SAVER) {
+            putExtra(AudioServiceBridge.EXTRA_ENTRY_ID, entryId)
+        }
+
     fun streamCurrent() =
         AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_STREAM_CURRENT)
 

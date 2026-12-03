@@ -190,6 +190,9 @@ data class PlaybackData(
     val playbackLeaseToken: String? = null,
     val errorCode: String? = null,
     val errorDetail: String? = null,
+    val audioStreamingProfile: String? = null,
+    val transport: String? = null,
+    val audioTargetBitrate: Int? = null,
 )
 
 data class PlaybackSessionStatus(
@@ -212,6 +215,7 @@ data class PlaybackOptions(
     val forceTranscoding: Boolean = false,
     val directPlayOnly: Boolean = false,
     val requestedMode: String? = null,
+    val audioStreamingProfile: String? = null,
 )
 
 data class PlaybackTrackSelection(

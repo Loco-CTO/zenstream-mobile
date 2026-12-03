@@ -226,6 +226,7 @@ internal fun MyPageSettingsContent(
     onAutoplayNextEpisodeChange: (Boolean) -> Unit,
     onContinueVideoInMiniPlayerChange: (Boolean) -> Unit = {},
     onAutomaticPictureInPictureChange: (Boolean) -> Unit,
+    onMeteredAudioDataSaverChange: (Boolean) -> Unit = {},
     onCheckForUpdatesOnStartupChange: (Boolean) -> Unit,
     onWatchHistoryChange: (Boolean) -> Unit,
     onClearWatchHistory: () -> Unit,
@@ -315,6 +316,13 @@ internal fun MyPageSettingsContent(
                     Spacer(Modifier.height(8.dp))
                     MpvVideoScalerSelector(state.mpvVideoScaler, onMpvVideoScalerChange)
                 }
+                Spacer(Modifier.height(16.dp))
+                SettingSwitchRow(
+                    title = stringResource(R.string.audio_data_saver),
+                    supporting = stringResource(R.string.audio_data_saver_description),
+                    checked = state.meteredAudioDataSaver,
+                    onCheckedChange = onMeteredAudioDataSaverChange,
+                )
                 Spacer(Modifier.height(16.dp))
                 SettingSwitchRow(
                     title = stringResource(R.string.autoplay_next_episode),
@@ -830,7 +838,12 @@ private fun SettingSwitchRow(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Switch(enabled = enabled, checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            enabled = enabled,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 

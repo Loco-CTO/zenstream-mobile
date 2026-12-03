@@ -37,6 +37,7 @@ internal fun normalizeAudioSource(
     sessionId: String? = null,
     durationSeconds: Double? = null,
     expiresAt: String? = null,
+    transport: String? = null,
 ): NormalizedAudioSource {
     val path = url.substringBefore('?').substringBefore('#').lowercase()
     val normalizedMime =
@@ -50,10 +51,15 @@ internal fun normalizeAudioSource(
         )
     val normalizedMode = mode?.trim()?.lowercase()?.takeIf(String::isNotBlank)
     val isHls =
-        path.endsWith(".m3u8") ||
-            normalizedMime in hlsMimeTypes ||
-            normalizedMode == "audio-transcode" ||
-            normalizedMode == "video-transcode"
+        when (transport) {
+            "direct" -> false
+            "hls" -> true
+            else ->
+                path.endsWith(".m3u8") ||
+                    normalizedMime in hlsMimeTypes ||
+                    normalizedMode == "audio-transcode" ||
+                    normalizedMode == "video-transcode"
+        }
 
     if (isHls) {
         return NormalizedAudioSource(

@@ -10,6 +10,7 @@ internal data class PlaybackRequest(
     val positionMs: Long,
     val automatic: Boolean = false,
     val stream: Boolean = false,
+    val audioStreamingPolicy: AudioStreamingPolicy? = null,
 )
 
 /**
