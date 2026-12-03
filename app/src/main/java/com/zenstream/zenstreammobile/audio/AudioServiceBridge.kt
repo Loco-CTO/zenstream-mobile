@@ -38,6 +38,8 @@ object AudioServiceBridge {
     const val ACTION_SET_VOLUME = "com.zenstream.zenstreammobile.audio.SET_VOLUME"
     const val ACTION_TOGGLE_MUTE = "com.zenstream.zenstreammobile.audio.TOGGLE_MUTE"
     const val ACTION_RETRY = "com.zenstream.zenstreammobile.audio.RETRY"
+    const val ACTION_PLAY_WITHOUT_DATA_SAVER =
+        "com.zenstream.zenstreammobile.audio.PLAY_WITHOUT_DATA_SAVER"
     const val ACTION_STREAM_CURRENT = "com.zenstream.zenstreammobile.audio.STREAM_CURRENT"
     const val ACTION_PLAY_DOWNLOADED_CURRENT =
         "com.zenstream.zenstreammobile.audio.PLAY_DOWNLOADED_CURRENT"

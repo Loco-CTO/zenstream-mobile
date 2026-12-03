@@ -1,0 +1,122 @@
+package com.zenstream.zenstreammobile.audio
+
+import com.zenstream.zenstreammobile.data.AUDIO_DATA_SAVER_PROFILE
+import com.zenstream.zenstreammobile.data.AudioDataSaverUnavailable
+import com.zenstream.zenstreammobile.data.parseAudioStreamingProfiles
+import com.zenstream.zenstreammobile.data.requireAudioStreamingAcknowledgment
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class AudioDataSaverTest {
+    @Test
+    fun onlyOptedInMeteredOrUnknownRemoteSelectionsRequireTheProfile() {
+        for (network in AudioNetworkMetering.entries) {
+            assertEquals(AudioStreamingPolicy.STANDARD, selectAudioStreamingPolicy(false, network))
+        }
+        assertEquals(
+            AudioStreamingPolicy.STANDARD,
+            selectAudioStreamingPolicy(true, AudioNetworkMetering.UNMETERED),
+        )
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            selectAudioStreamingPolicy(true, AudioNetworkMetering.METERED),
+        )
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            selectAudioStreamingPolicy(true, AudioNetworkMetering.UNKNOWN),
+        )
+    }
+
+    @Test
+    fun recoveryKeepsTheAttachedPolicyAndOneTrackOverrideIsExplicit() {
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            selectAudioStreamingPolicy(
+                false,
+                AudioNetworkMetering.UNMETERED,
+                AudioStreamingPolicy.DATA_SAVER,
+            ),
+        )
+        assertEquals(
+            AudioStreamingPolicy.STANDARD,
+            selectAudioStreamingPolicy(
+                true,
+                AudioNetworkMetering.METERED,
+                AudioStreamingPolicy.STANDARD,
+            ),
+        )
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            selectAudioStreamingPolicy(true, AudioNetworkMetering.METERED),
+        )
+    }
+
+    @Test
+    fun missingEmptyMalformedAndUnrelatedConfigDoNotAdvertiseTheProfile() {
+        for (body in
+            listOf(
+                "{}",
+                """{"audioStreamingProfiles":[]}""",
+                """{"audioStreamingProfiles":"data-saver-v1"}""",
+            )) {
+            assertEquals(emptySet<String>(), parseAudioStreamingProfiles(JSONObject(body)))
+        }
+        assertEquals(
+            setOf("data-saver-v2", AUDIO_DATA_SAVER_PROFILE),
+            parseAudioStreamingProfiles(
+                JSONObject("""{"audioStreamingProfiles":[4,"data-saver-v2","data-saver-v1"]}""")
+            ),
+        )
+    }
+
+    @Test
+    fun recognizesOpaqueDirectAudioAndHls() {
+        val direct = requireAudioStreamingAcknowledgment(direct(), AUDIO_DATA_SAVER_PROFILE)
+        assertEquals("direct", direct.transport)
+        assertNull(direct.targetBitrate)
+        val hls =
+            requireAudioStreamingAcknowledgment(
+                direct()
+                    .put("transport", "hls")
+                    .put("mode", "audio-transcode")
+                    .put("mimeType", "Application/Vnd.Apple.Mpegurl; charset=utf-8")
+                    .put("audioTargetBitrate", 128_000),
+                AUDIO_DATA_SAVER_PROFILE,
+            )
+        assertEquals("hls", hls.transport)
+        assertEquals(128_000, hls.targetBitrate)
+    }
+
+    @Test
+    fun neverAcceptsAnUnacknowledgedOrContradictoryResponse() {
+        for (response in
+            listOf(
+                direct().also { it.remove("audioStreamingProfile") },
+                direct().put("audioStreamingProfile", "data-saver-v2"),
+                direct().put("transport", "unknown"),
+                direct().put("transport", "hls"),
+                direct().put("mode", "video-transcode"),
+                direct().put("url", " "),
+                direct().put("url", "/uncapped.m3u8?ticket=opaque"),
+                direct().put("mimeType", "audio/x-mpegurl"),
+                direct().put("mimeType", "video/mp4"),
+                direct().put("audioTargetBitrate", 200_000),
+                direct().put("audioTargetBitrate", "128000"),
+            )) {
+            assertThrows(AudioDataSaverUnavailable::class.java) {
+                requireAudioStreamingAcknowledgment(response, AUDIO_DATA_SAVER_PROFILE)
+            }
+        }
+    }
+
+    private fun direct() =
+        JSONObject()
+            .put("audioStreamingProfile", AUDIO_DATA_SAVER_PROFILE)
+            .put("transport", "direct")
+            .put("mode", "direct")
+            .put("url", "/opaque-audio")
+            .put("mimeType", "audio/mpeg")
+}

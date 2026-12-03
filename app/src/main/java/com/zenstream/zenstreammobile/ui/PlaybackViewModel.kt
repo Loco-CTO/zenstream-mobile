@@ -74,7 +74,7 @@ data class PlaybackUiState(
     val local: Boolean = false,
     val canStream: Boolean = false,
     val engineInstance: Long = 0,
-    val error: String? = null,
+    val error: PlaybackUiError? = null,
     val itemName: String = "",
     val itemId: String = "",
     val playback: PlaybackData? = null,
@@ -315,28 +315,35 @@ class PlaybackViewModel(
                                 .playbackCandidates(localProfileId, currentItemId, 1)
                                 .isNotEmpty()
                     } == true
-            val watchHistoryEnabled =
-                runCatching {
-                        if (localRequested) repository.watchHistoryEnabled.first()
-                        else repository.loadWatchHistoryPreference()
-                    }
-                    .getOrElse { repository.watchHistoryEnabled.first() }
             val subtitleStyle = repository.loadSubtitleStyle()
-            val cachedPlaybackPreference =
-                runCatching { repository.cachedPlaybackPreference(localProfileId) }.getOrNull()
             val shouldRefreshPlaybackPreference =
                 !localRequested ||
                     (!offlineOnly &&
                         session != null &&
                         OfflineNetworkPolicy.allowed &&
                         connectionState?.reachability == ServerReachability.REACHABLE)
-            playbackPreference =
-                if (shouldRefreshPlaybackPreference) {
-                    runCatching { repository.loadPlaybackPreference() }.getOrNull()
-                        ?: cachedPlaybackPreference
-                } else {
-                    cachedPlaybackPreference
-                }
+            val (watchHistoryEnabled, startupPlaybackPreference) =
+                loadVideoStartupPreferences(
+                    loadWatchHistoryEnabled = {
+                        runCatching {
+                                if (localRequested) repository.watchHistoryEnabled.first()
+                                else repository.loadWatchHistoryPreference()
+                            }
+                            .getOrElse { repository.watchHistoryEnabled.first() }
+                    },
+                    loadPlaybackPreference = {
+                        val cached =
+                            runCatching { repository.cachedPlaybackPreference(localProfileId) }
+                                .getOrNull()
+                        if (shouldRefreshPlaybackPreference) {
+                            runCatching { repository.loadPlaybackPreference() }.getOrNull()
+                                ?: cached
+                        } else {
+                            cached
+                        }
+                    },
+                )
+            playbackPreference = startupPlaybackPreference
             _uiState.value =
                 _uiState.value.copy(
                     engineType = engineType,
@@ -404,11 +411,7 @@ class PlaybackViewModel(
                             _uiState.value =
                                 _uiState.value.copy(
                                     loading = false,
-                                    error =
-                                        appContext.getString(
-                                            com.zenstream.zenstreammobile.R.string
-                                                .offline_video_stream_paused
-                                        ),
+                                    error = PlaybackUiError.OfflineModeStreamStopped,
                                     canStream = false,
                                 )
                         } else {
@@ -436,7 +439,7 @@ class PlaybackViewModel(
                             when {
                                 policyStopped -> _uiState.value.error
                                 _uiState.value.loading -> null
-                                else -> state.error
+                                else -> state.error?.let { PlaybackUiError.Literal(it) }
                             },
                     )
                 playbackAccessRecovery.observeProgress(
@@ -644,11 +647,12 @@ class PlaybackViewModel(
             viewModelScope.launch { repository.savePlayerEngine(PlayerEngine.MEDIA3) }
         val playback = _uiState.value.playback
         if (playback != null) {
-            configurePlaybackSource(playback, resolvedSource as? ResolvedPlaybackSource.Local)
+            val source = requireNotNull(resolvedSource)
+            configurePlaybackSource(playback, source as? ResolvedPlaybackSource.Local)
             playbackEngine?.prepare(
-                requireNotNull(resolvedSource).uri,
+                source.uri,
                 currentPosition,
-                playbackMimeType(playback.source, _uiState.value.selectedQuality),
+                playbackMimeType(playback, source.uri),
                 syncplayShouldAutoplayFor(currentItemId),
             )
         }
@@ -720,7 +724,8 @@ class PlaybackViewModel(
                                 _uiState.value.copy(
                                     loading = false,
                                     syncplaySettling = false,
-                                    error = it.message ?: "Playback failed",
+                                    error =
+                                        PlaybackUiError.Literal(it.message ?: "Playback failed"),
                                 )
                             transitionInProgress = false
                         }
@@ -816,8 +821,7 @@ class PlaybackViewModel(
             playbackEngine?.prepare(
                 streamUrl,
                 localStartSeconds,
-                if (local != null) playbackData.mimeType
-                else playbackMimeType(playbackData.source, bitrate),
+                playbackMimeType(playbackData, streamUrl),
                 playWhenReadyOverride ?: syncplayShouldAutoplayFor(currentItemId),
             )
             if (local != null)
@@ -1112,7 +1116,7 @@ class PlaybackViewModel(
                 playbackEngine?.prepare(
                     nextUrl,
                     position,
-                    playbackMimeType(nextSource, _uiState.value.selectedQuality),
+                    playbackMimeType(nextPlayback, nextUrl),
                     shouldPlay,
                 )
                 refreshed.expiresInSeconds
@@ -1469,7 +1473,10 @@ class PlaybackViewModel(
                     latest.copy(
                         loading = false,
                         syncplaySettling = false,
-                        error = "Playback did not recover after returning to the app",
+                        error =
+                            PlaybackUiError.Literal(
+                                "Playback did not recover after returning to the app"
+                            ),
                     )
                 syncplay?.reportPresence(viewing = false, loading = false, immediate = true)
             }

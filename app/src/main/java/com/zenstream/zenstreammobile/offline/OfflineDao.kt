@@ -454,6 +454,21 @@ interface OfflineDao {
     suspend fun episodeSeriesId(profile: String, episode: String): String?
 
     @Query(
+        """SELECT focus.id AS episodeId,
+            CASE WHEN parent.type='season' THEN parent.parentId ELSE parent.id END AS seriesId,
+            series.name AS seriesName
+        FROM offline_catalog focus
+        JOIN offline_catalog parent ON parent.profile=focus.profile AND parent.id=focus.parentId
+        LEFT JOIN offline_catalog series ON series.profile=focus.profile
+            AND series.id=(CASE WHEN parent.type='season' THEN parent.parentId ELSE parent.id END)
+        WHERE focus.profile=:profile AND focus.type='episode' AND focus.id IN (:episodes)"""
+    )
+    suspend fun episodeSeriesForPage(
+        profile: String,
+        episodes: List<String>,
+    ): List<OfflinePageEpisodeSeries>
+
+    @Query(
         "SELECT c.id FROM offline_catalog c WHERE c.profile=:profile AND c.type='episode' AND EXISTS(SELECT 1 FROM offline_assets a WHERE a.profile=c.profile AND a.item=c.id AND a.state='complete' AND a.locked=0) AND c.id IN (WITH RECURSIVE descendants(id) AS (SELECT :root UNION SELECT child.id FROM offline_catalog child JOIN descendants parent ON child.parentId=parent.id WHERE child.profile=:profile) SELECT id FROM descendants) ORDER BY c.season,c.episode,c.episodeEnd,c.id LIMIT :limit OFFSET :offset"
     )
     suspend fun downloadedEpisodeIds(
@@ -470,6 +485,9 @@ interface OfflineDao {
 
     @Query("SELECT * FROM offline_states WHERE profile=:profile AND target=:target")
     suspend fun state(profile: String, target: String): OfflineUserState?
+
+    @Query("SELECT * FROM offline_states WHERE profile=:profile AND target IN (:targets)")
+    suspend fun statesForPage(profile: String, targets: List<String>): List<OfflineUserState>
 
     @Query("SELECT * FROM offline_states WHERE profile=:profile")
     fun states(profile: String): Flow<List<OfflineUserState>>
