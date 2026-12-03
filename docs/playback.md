@@ -36,6 +36,8 @@ The shared Media3 engine uses the same source-scoped decoder recovery for remote
 
 ## Verification
 
+Video startup overlaps the watch-history and playback-language preference reads. It still waits for both results and keeps their existing local and cached fallback behavior before loading the source.
+
 For decoder changes, run the native artifact verifier and the focused player unit tests. The full offline change checks are listed in [offline media](offline.md). Physical-device performance and user-media acceptance require separate device validation; a successful build does not establish either.
 
 For remote access recovery, run the `PlaybackAccessRecoveryTest` JVM and device suites plus `Media3RecoveryPolicyTest`. Device coverage must include an expired media read, paused playback, foreground lease rejection, and persistent rejection, using a local HTTP fixture without live account credentials.
