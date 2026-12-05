@@ -46,7 +46,9 @@ class ZenStreamWindowLocaleTest {
             year = "Year",
             filters = "Filters",
             genre = "Genre",
-            apply = "Apply filters",
+            releaseYear = "Release year",
+            fromYear = "From year",
+            showTitles = "Show 1 title",
         )
     }
 
@@ -60,7 +62,9 @@ class ZenStreamWindowLocaleTest {
             year = "年",
             filters = "フィルター",
             genre = "ジャンル",
-            apply = "適用",
+            releaseYear = "公開年",
+            fromYear = "開始年",
+            showTitles = "1件を表示",
         )
     }
 
@@ -98,7 +102,9 @@ class ZenStreamWindowLocaleTest {
         year: String,
         filters: String,
         genre: String,
-        apply: String,
+        releaseYear: String,
+        fromYear: String,
+        showTitles: String,
     ) {
         val session = AuthSession("https://example.invalid", "fixture", "user", "Test")
         setWindowContent(hostLanguage) {
@@ -115,10 +121,16 @@ class ZenStreamWindowLocaleTest {
         compose.onNodeWithContentDescription(filters).assertIsDisplayed().performClick()
         compose.onNodeWithText(filters).assertIsDisplayed()
         compose.onNodeWithText(genre).assertIsDisplayed()
-        // The footer label can be below the fold; locale coverage need not scroll to it.
-        compose.onNodeWithText(apply).assertExists()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(showTitles).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(showTitles).assertIsDisplayed()
+        compose.onNodeWithText(releaseYear).assertIsDisplayed().performClick()
+        compose.onNodeWithText(fromYear).assertIsDisplayed()
+        compose.onNodeWithText(showTitles).assertIsDisplayed()
         pressBack()
-        compose.onNodeWithText(filters).assertDoesNotExist()
+        compose.onNodeWithText(fromYear).assertDoesNotExist()
+        compose.onNodeWithText(showTitles).assertDoesNotExist()
         compose.onNodeWithContentDescription(sort).assertIsDisplayed()
     }
 
