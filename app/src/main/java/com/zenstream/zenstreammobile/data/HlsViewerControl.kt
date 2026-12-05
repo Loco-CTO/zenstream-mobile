@@ -4,8 +4,8 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.ViewerCommand
 import com.zenstream.zenstreammobile.model.ViewerCommandAck
 import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 private val viewerSocketClient by lazy { syncplaySocketClient() }
@@ -112,12 +113,12 @@ internal class HlsViewerControl(
                     socket = null
                     connection.cancel()
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: CatalogException) {
                 if (error.statusCode in setOf(401, 403)) return
-            } catch (_: Exception) {
-                // Network failures retry without interrupting media playback.
+            } catch (_: IOException) {
+                // Retry a transport failure when fetching the socket ticket.
+            } catch (_: JSONException) {
+                // A malformed ticket response can recover on the next request.
             }
             if (terminal.get()) return
             delay(backoff)

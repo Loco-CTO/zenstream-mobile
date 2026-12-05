@@ -1263,48 +1263,56 @@ class PlaybackViewModel(
         handledViewerCommands.clear()
         viewerCommandAcks.clear()
         if (playback.viewerTracking == "hls-v1") {
-            val acknowledgments = linkedMapOf<String, ViewerCommandAck>()
-            val control =
-                HlsViewerControl(
-                    session = remoteSession,
-                    viewerId = viewerSessionId,
-                    getTicket = { repository.playbackSocketTicket(remoteSession) },
-                    getState = {
-                        HlsViewerControl.State(
-                            currentPlayerPositionSeconds(),
-                            _uiState.value.engine.durationSeconds,
-                            viewerPaused(),
-                        )
-                    },
-                    onCommands = { commands ->
-                        if (_uiState.value.playback?.viewerSessionId == viewerSessionId) {
-                            for (command in commands) {
-                                val ack =
-                                    acknowledgments.getOrPut(command.id) {
-                                        applyViewerCommand(command)
-                                    }
-                                if (acknowledgments.size > 64)
-                                    acknowledgments.remove(acknowledgments.keys.first())
-                                hlsViewerControl?.sendState(ack)
-                                if (command.action == "stop") break
-                            }
-                        }
-                    },
-                )
-            hlsViewerControl = control
-            viewerHeartbeatJob = viewModelScope.launch {
-                try {
-                    control.run()
-                } finally {
-                    if (hlsViewerControl === control) hlsViewerControl = null
-                }
-            }
-            return
+            startHlsViewerControl(viewerSessionId)
+        } else {
+            startLegacyViewerHeartbeat(viewerSessionId)
         }
+    }
+
+    private fun startHlsViewerControl(viewerSessionId: String) {
+        val acknowledgments = linkedMapOf<String, ViewerCommandAck>()
+        val control =
+            HlsViewerControl(
+                session = remoteSession,
+                viewerId = viewerSessionId,
+                getTicket = { repository.playbackSocketTicket(remoteSession) },
+                getState = {
+                    HlsViewerControl.State(
+                        currentPlayerPositionSeconds(),
+                        _uiState.value.engine.durationSeconds,
+                        viewerPaused(),
+                    )
+                },
+                onCommands = { commands ->
+                    if (_uiState.value.playback?.viewerSessionId == viewerSessionId) {
+                        for (command in commands) {
+                            val ack =
+                                acknowledgments.getOrPut(command.id) {
+                                    applyViewerCommand(command)
+                                }
+                            if (acknowledgments.size > 64)
+                                acknowledgments.remove(acknowledgments.keys.first())
+                            hlsViewerControl?.sendState(ack)
+                            if (command.action == "stop") break
+                        }
+                    }
+                },
+            )
+        hlsViewerControl = control
+        viewerHeartbeatJob = viewModelScope.launch {
+            try {
+                control.run()
+            } finally {
+                if (hlsViewerControl === control) hlsViewerControl = null
+            }
+        }
+    }
+
+    private fun startLegacyViewerHeartbeat(viewerSessionId: String) {
         viewerHeartbeatJob = viewModelScope.launch {
             while (true) {
-                val playback = _uiState.value.playback
-                if (playback?.viewerSessionId != viewerSessionId) return@launch
+                val activePlayback = _uiState.value.playback
+                if (activePlayback?.viewerSessionId != viewerSessionId) return@launch
                 val state = _uiState.value.engine
                 val commandAcks = viewerCommandAcks.toList()
                 viewerCommandAcks.clear()
@@ -1315,7 +1323,7 @@ class PlaybackViewModel(
                         currentPlayerPositionSeconds(),
                         state.durationSeconds,
                         !state.isPlaying,
-                        playback.sessionId,
+                        activePlayback.sessionId,
                         commandAcks,
                     )
                 }
@@ -1362,7 +1370,7 @@ class PlaybackViewModel(
                     }
                     else -> "Unsupported playback command."
                 }
-            } catch (caught: Exception) {
+            } catch (caught: IllegalStateException) {
                 caught.message ?: "Playback command failed."
             }
         return ViewerCommandAck(command.id, error == null, error)
