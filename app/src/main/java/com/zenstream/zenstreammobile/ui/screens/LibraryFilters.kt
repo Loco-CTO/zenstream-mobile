@@ -240,28 +240,9 @@ internal fun LibraryFilterSheet(
             mutableStateOf(state.filters.yearTo?.toString().orEmpty())
         }
     var facet by remember(selected.id) { mutableStateOf<LibraryFacet?>(null) }
-    val from = fromText.toIntOrNull()
-    val to = toText.toIntOrNull()
-    val invalidYear =
-        (fromText.isNotEmpty() && from == null) ||
-            (toText.isNotEmpty() && to == null) ||
-            (from != null && to != null && from > to)
-    val filters = draft.copy(yearFrom = from, yearTo = to)
-    var preview by
-        remember(selected.id, state.sort) { mutableStateOf<Pair<LibraryFilters, Int>?>(null) }
-    LaunchedEffect(selected.id, state.sort, state.filters, filters, invalidYear) {
-        preview = null
-        if (!invalidYear && filters != state.filters) {
-            delay(250)
-            onPreview(filters)?.let { preview = filters to it }
-        }
-    }
-    val count =
-        if (filters == state.filters && !state.loading && !state.error) {
-            state.totalRecordCount
-        } else {
-            preview?.takeIf { it.first == filters }?.second
-        }
+    val years = LibraryFilterYears(fromText, toText)
+    val filters = draft.copy(yearFrom = years.from, yearTo = years.to)
+    val count = rememberLibraryFilterCount(selected.id, state, filters, years.invalid, onPreview)
 
     fun setYears(start: Int?, end: Int?) {
         fromText = start?.toString().orEmpty()
@@ -314,9 +295,7 @@ internal fun LibraryFilterSheet(
                             )
                         currentFacet == LibraryFacet.Year ->
                             libraryYearItems(
-                                fromText = fromText,
-                                toText = toText,
-                                invalidYear = invalidYear,
+                                years = years,
                                 onFromChange = { fromText = it },
                                 onToChange = { toText = it },
                                 onYearsChange = ::setYears,
@@ -377,7 +356,7 @@ internal fun LibraryFilterSheet(
                     Text(stringResource(R.string.filter_reset))
                 }
                 Button(
-                    enabled = !invalidYear,
+                    enabled = !years.invalid,
                     onClick = { onApply(filters) },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
@@ -388,6 +367,39 @@ internal fun LibraryFilterSheet(
                 }
             }
         }
+    }
+}
+
+private data class LibraryFilterYears(val fromText: String, val toText: String) {
+    val from = fromText.toIntOrNull()
+    val to = toText.toIntOrNull()
+    val invalid =
+        (fromText.isNotEmpty() && from == null) ||
+            (toText.isNotEmpty() && to == null) ||
+            (from != null && to != null && from > to)
+}
+
+@Composable
+private fun rememberLibraryFilterCount(
+    libraryId: String,
+    state: LibraryUiState,
+    filters: LibraryFilters,
+    invalidYear: Boolean,
+    onPreview: suspend (LibraryFilters) -> Int?,
+): Int? {
+    var preview by
+        remember(libraryId, state.sort) { mutableStateOf<Pair<LibraryFilters, Int>?>(null) }
+    LaunchedEffect(libraryId, state.sort, state.filters, filters, invalidYear) {
+        preview = null
+        if (!invalidYear && filters != state.filters) {
+            delay(250)
+            onPreview(filters)?.let { preview = filters to it }
+        }
+    }
+    return if (filters == state.filters && !state.loading && !state.error) {
+        state.totalRecordCount
+    } else {
+        preview?.takeIf { it.first == filters }?.second
     }
 }
 
@@ -497,28 +509,24 @@ private fun LazyListScope.libraryChoiceItems(
 
 @OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.libraryYearItems(
-    fromText: String,
-    toText: String,
-    invalidYear: Boolean,
+    years: LibraryFilterYears,
     onFromChange: (String) -> Unit,
     onToChange: (String) -> Unit,
     onYearsChange: (Int?, Int?) -> Unit,
 ) {
     item {
-        val from = fromText.toIntOrNull()
-        val to = toText.toIntOrNull()
         val decade = Year.now().value / 10 * 10
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LibraryOptionChip(
                 stringResource(R.string.filter_any),
-                fromText.isEmpty() && toText.isEmpty(),
+                years.fromText.isEmpty() && years.toText.isEmpty(),
             ) {
                 onYearsChange(null, null)
             }
             listOf(decade, decade - 10, decade - 20).forEach { year ->
                 LibraryOptionChip(
                     stringResource(R.string.filter_decade, year),
-                    from == year && to == year + 9,
+                    years.from == year && years.to == year + 9,
                 ) {
                     onYearsChange(year, year + 9)
                 }
@@ -528,22 +536,22 @@ private fun LazyListScope.libraryYearItems(
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             YearField(
-                fromText,
+                years.fromText,
                 R.string.filter_year_from,
-                invalidYear,
+                years.invalid,
                 Modifier.weight(1f),
                 onChange = onFromChange,
             )
             YearField(
-                toText,
+                years.toText,
                 R.string.filter_year_to,
-                invalidYear,
+                years.invalid,
                 Modifier.weight(1f),
                 onChange = onToChange,
             )
         }
     }
-    if (invalidYear) {
+    if (years.invalid) {
         item {
             Text(
                 stringResource(R.string.filter_year_order),
