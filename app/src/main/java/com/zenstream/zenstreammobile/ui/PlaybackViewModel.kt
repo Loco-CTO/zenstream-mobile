@@ -100,6 +100,7 @@ data class PlaybackUiState(
     val nextEpisode: MediaItem? = null,
     val episodeNeighborsLoaded: Boolean = false,
     val nextEpisodeUnavailable: Boolean = false,
+    val nextUpDismissed: Boolean = false,
     val closeRequested: Boolean = false,
     val syncplaySettling: Boolean = false,
 ) {
@@ -184,11 +185,12 @@ internal fun episodeCompletionAction(
     episodeNeighborsLoaded: Boolean,
     nextEpisode: MediaItem?,
     autoplayNextEpisode: Boolean = true,
+    nextUpDismissed: Boolean = false,
 ): EpisodeCompletionAction =
     when {
         !episodeNeighborsLoaded -> EpisodeCompletionAction.WAIT_FOR_NEIGHBORS
         nextEpisode == null -> EpisodeCompletionAction.CLOSE
-        !autoplayNextEpisode -> EpisodeCompletionAction.CLOSE
+        !autoplayNextEpisode || nextUpDismissed -> EpisodeCompletionAction.CLOSE
         else -> EpisodeCompletionAction.PLAY_NEXT
     }
 
@@ -1520,6 +1522,7 @@ class PlaybackViewModel(
                     playback = null,
                     error = null,
                     syncplaySettling = true,
+                    nextUpDismissed = false,
                 )
             loadPlayback(PlaybackOptions(startPositionSeconds = position))
         }
@@ -1715,13 +1718,19 @@ class PlaybackViewModel(
         }
     }
 
+    fun dismissNextUp() {
+        _uiState.value = _uiState.value.copy(nextUpDismissed = true)
+    }
+
     private fun advanceAfterEpisodeEnd() {
-        val nextEpisode = _uiState.value.nextEpisode
+        val state = _uiState.value
+        val nextEpisode = state.nextEpisode
         when (
             episodeCompletionAction(
-                episodeNeighborsLoaded = _uiState.value.episodeNeighborsLoaded,
+                episodeNeighborsLoaded = state.episodeNeighborsLoaded,
                 nextEpisode = nextEpisode,
-                autoplayNextEpisode = _uiState.value.autoplayNextEpisode,
+                autoplayNextEpisode = state.autoplayNextEpisode,
+                nextUpDismissed = state.nextUpDismissed,
             )
         ) {
             EpisodeCompletionAction.WAIT_FOR_NEIGHBORS -> {
@@ -1793,6 +1802,7 @@ class PlaybackViewModel(
                     nextEpisode = null,
                     episodeNeighborsLoaded = false,
                     nextEpisodeUnavailable = false,
+                    nextUpDismissed = false,
                 )
             loadPlayback(playWhenReadyOverride = true, allowInitialVideoAuto = true)
         }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -129,6 +131,7 @@ import com.zenstream.zenstreammobile.ui.player.SubtitleOverlay
 import com.zenstream.zenstreammobile.ui.player.VideoDecoderPreference
 import com.zenstream.zenstreammobile.ui.player.subtitleBottomPadding
 import com.zenstream.zenstreammobile.ui.syncplayWaitingForMembers
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
@@ -554,15 +557,34 @@ fun PlaybackScreen(
                 positionSeconds = state.engine.positionSeconds,
                 durationSeconds = state.engine.durationSeconds,
             )
-        if (!isInPictureInPictureMode && !miniPlayer && nextUpVisible && nextEpisode != null) {
+        if (
+            !isInPictureInPictureMode &&
+                !miniPlayer &&
+                !state.nextUpDismissed &&
+                nextUpVisible &&
+                nextEpisode != null
+        ) {
+            val room = syncplayState.active
+            val canPlayNext = room == null || syncplayState.canControl(session?.userId.orEmpty())
+            val willAutoplay =
+                state.autoplayNextEpisode &&
+                    canPlayNext &&
+                    (room == null || room.hostUserId == session?.userId)
+            BackHandler(onBack = vm::dismissNextUp)
             NextUpOverlay(
                 episode = nextEpisode,
                 session = session.takeUnless { state.local },
-                onStop = vm::requestClose,
+                remainingSeconds =
+                    (state.engine.durationSeconds - state.engine.positionSeconds).takeIf {
+                        willAutoplay
+                    },
+                canPlayNext = canPlayNext,
+                onDismiss = vm::dismissNextUp,
                 onPlayNext = { vm.syncplayNext(manager) },
                 modifier =
                     Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 20.dp, bottom = if (controlsVisible) 112.dp else 28.dp)
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = if (controlsVisible) 112.dp else 28.dp)
                         .zIndex(15f),
             )
         }
@@ -969,6 +991,8 @@ internal data class SeekFeedback(
     val direction: SeekDirection,
     val seconds: Int,
 )
+
+private const val NEXT_UP_WINDOW_SECONDS = 10.0
 
 internal const val PLAYBACK_TIMELINE_CONTROLS_GAP_DP = 16
 private const val QUICK_SEEK_SECONDS = 5.0
@@ -1590,7 +1614,9 @@ private fun TrickplaySpriteFrame(
 private fun NextUpOverlay(
     episode: com.zenstream.zenstreammobile.model.MediaItem,
     session: AuthSession?,
-    onStop: () -> Unit,
+    remainingSeconds: Double?,
+    canPlayNext: Boolean,
+    onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1602,89 +1628,131 @@ private fun NextUpOverlay(
                 imageUrl(requireNotNull(session).serverUrl, episode, type, 360, 202)
             }
     Surface(
-        modifier = modifier.widthIn(max = 360.dp).testTag("next-up"),
+        modifier = modifier.widthIn(max = 352.dp).fillMaxWidth().testTag("next-up"),
         shape = RoundedCornerShape(16.dp),
-        color = Color.Black.copy(alpha = .82f),
+        color = Color.Black.copy(alpha = .90f),
         contentColor = Color.White,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResourceCompat(R.string.next_up),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                episode.runtimeTicks?.let { runtime ->
-                    Text(
-                        formatTime(runtime / 10_000_000.0),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = .65f),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (artworkUrl != null) {
-                    val request =
-                        remember(artworkUrl, session?.token) {
-                            ImageRequest.Builder(context)
-                                .data(artworkUrl)
-                                .httpHeaders(
-                                    NetworkHeaders.Builder()
-                                        .set(
-                                            "Authorization",
-                                            CatalogApi.authorizationHeader(
-                                                requireNotNull(session).token
-                                            ),
-                                        )
-                                        .build()
-                                )
-                                .build()
-                        }
-                    BlurHashAsyncImage(
-                        model = request,
-                        imageKey = artworkUrl,
-                        blurHash = landscapeImageType(episode)?.let { imageBlurHash(episode, it) },
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier =
-                            Modifier.widthIn(min = 112.dp, max = 128.dp)
-                                .height(72.dp)
-                                .clip(RoundedCornerShape(10.dp)),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        "S${episode.parentIndexNumber ?: 0}:E${episode.indexNumber ?: 0}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = .62f),
-                    )
-                    Text(
-                        episode.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 2,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Button(onClick = onStop) {
-                    Text(stringResourceCompat(R.string.stop_playing))
-                }
-                Button(
-                    onClick = onPlayNext,
-                    modifier = Modifier.padding(start = 8.dp),
+        Column {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResourceCompat(R.string.play_next))
+                    Text(
+                        stringResourceCompat(R.string.next_up),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (remainingSeconds != null && remainingSeconds > 0.0) {
+                        Text(
+                            stringResourceCompat(
+                                R.string.next_up_in,
+                                ceil(remainingSeconds).toInt(),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = .75f),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (artworkUrl != null) {
+                        val request =
+                            remember(artworkUrl, session?.token) {
+                                ImageRequest.Builder(context)
+                                    .data(artworkUrl)
+                                    .httpHeaders(
+                                        NetworkHeaders.Builder()
+                                            .set(
+                                                "Authorization",
+                                                CatalogApi.authorizationHeader(
+                                                    requireNotNull(session).token
+                                                ),
+                                            )
+                                            .build()
+                                    )
+                                    .build()
+                            }
+                        BlurHashAsyncImage(
+                            model = request,
+                            imageKey = artworkUrl,
+                            blurHash =
+                                landscapeImageType(episode)?.let { imageBlurHash(episode, it) },
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier =
+                                Modifier.size(width = 96.dp, height = 54.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Text(
+                            "S${episode.parentIndexNumber ?: 0}:E${episode.indexNumber ?: 0}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = .62f),
+                        )
+                        Text(
+                            episode.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color.White.copy(alpha = .12f),
+                                contentColor = Color.White,
+                            ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            stringResourceCompat(R.string.keep_watching),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Button(
+                        onClick = onPlayNext,
+                        enabled = canPlayNext,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            painterResource(LucideR.drawable.lucide_ic_play),
+                            contentDescription = null,
+                            modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                        )
+                        Text(stringResourceCompat(R.string.play_next), textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            if (remainingSeconds != null) {
+                Box(
+                    Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .12f))
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth((remainingSeconds / NEXT_UP_WINDOW_SECONDS).toFloat())
+                            .height(2.dp)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
                 }
             }
         }
@@ -2090,7 +2158,7 @@ internal fun shouldShowNextUp(
         neighborsLoaded &&
         hasNextEpisode &&
         durationSeconds > 0.0 &&
-        durationSeconds - positionSeconds in 0.0..10.0
+        durationSeconds - positionSeconds in 0.0..NEXT_UP_WINDOW_SECONDS
 
 @Composable
 private fun stringResourceCompat(id: Int, vararg formatArgs: Any): String =

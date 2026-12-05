@@ -151,6 +151,18 @@ class PlaybackViewModelTest {
     }
 
     @Test
+    fun completionDoesNotAutoplayAfterDismissingNextUp() {
+        assertEquals(
+            EpisodeCompletionAction.CLOSE,
+            episodeCompletionAction(
+                episodeNeighborsLoaded = true,
+                nextEpisode = MediaItem("episode-3", "Episode 3", type = "Episode"),
+                nextUpDismissed = true,
+            ),
+        )
+    }
+
+    @Test
     fun completionClosesWhenThereIsNoAdjacentEpisode() {
         assertEquals(
             EpisodeCompletionAction.CLOSE,
