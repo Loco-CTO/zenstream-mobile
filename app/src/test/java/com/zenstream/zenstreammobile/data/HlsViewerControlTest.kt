@@ -21,7 +21,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val VIEWER_ID = "viewer-1"
+
 class HlsViewerControlTest {
+    private val session = AuthSession("http://localhost", "token", "user-1", "Ada")
+
     @Test
     fun pausedViewerCanReceiveResumeAndSendItsPlayheadWithoutMediaRequests() = runBlocking {
         MockWebServer().use { server ->
@@ -53,14 +57,13 @@ class HlsViewerControlTest {
                         }
                     )
             )
-            val session =
-                AuthSession(server.url("/").toString().trimEnd('/'), "token", "user-1", "Ada")
+            val localSession = session.copy(serverUrl = server.url("/").toString().trimEnd('/'))
             var paused = true
             val control =
                 HlsViewerControl(
-                    session = session,
-                    viewerId = "viewer-1",
-                    getTicket = { CatalogApi().playbackSocketTicket(session) },
+                    session = localSession,
+                    viewerId = VIEWER_ID,
+                    getTicket = { CatalogApi().playbackSocketTicket(localSession) },
                     getState = { HlsViewerControl.State(51.25, 120.0, paused) },
                     onCommands = { commands -> resumeCommand.complete(commands.single()) },
                 )
@@ -81,7 +84,7 @@ class HlsViewerControlTest {
                     assertTrue(ack.getBoolean("success"))
                     assertEquals("/api/auth/socket-ticket", server.takeRequest().path)
                     assertEquals(
-                        "/api/ws/playback/viewers/viewer-1?ticket=socket-ticket",
+                        "/api/ws/playback/viewers/$VIEWER_ID?ticket=socket-ticket",
                         server.takeRequest().path,
                     )
                     client.join()
@@ -97,13 +100,12 @@ class HlsViewerControlTest {
     fun retriesRejectedSocketUpgradeWithAFreshTicket() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(503))
-            val session =
-                AuthSession(server.url("/").toString().trimEnd('/'), "token", "user-1", "Ada")
+            val localSession = session.copy(serverUrl = server.url("/").toString().trimEnd('/'))
             var attempts = 0
             val control =
                 HlsViewerControl(
-                    session = session,
-                    viewerId = "viewer-1",
+                    session = localSession,
+                    viewerId = VIEWER_ID,
                     getTicket = {
                         attempts += 1
                         if (attempts == 1) "first-ticket"
@@ -121,12 +123,11 @@ class HlsViewerControlTest {
 
     @Test
     fun retriesTemporaryTicketFailuresAndStopsOnUnauthorizedTicket() = runTest {
-        val session = AuthSession("http://localhost", "token", "user-1", "Ada")
         var attempts = 0
         val control =
             HlsViewerControl(
                 session = session,
-                viewerId = "viewer-1",
+                viewerId = VIEWER_ID,
                 getTicket = {
                     attempts += 1
                     when (attempts) {
