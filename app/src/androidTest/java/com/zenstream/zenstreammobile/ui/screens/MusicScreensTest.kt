@@ -1,7 +1,10 @@
 package com.zenstream.zenstreammobile.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,10 +13,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.MusicDataSource
+import com.zenstream.zenstreammobile.model.ArtistCredit
 import com.zenstream.zenstreammobile.model.AudioLyrics
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
@@ -21,13 +27,57 @@ import com.zenstream.zenstreammobile.model.MusicAlbumData
 import com.zenstream.zenstreammobile.model.MusicArtistData
 import com.zenstream.zenstreammobile.model.PlaylistData
 import com.zenstream.zenstreammobile.model.PlaylistSummary
+import com.zenstream.zenstreammobile.ui.components.AudioTrackRow
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class MusicScreensTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun longTrackArtistCreditsEllipsizeOnOneLine() {
+        val track =
+            MediaItem(
+                id = "track",
+                name = "How It's Done",
+                type = "Audio",
+                artistCredits =
+                    listOf(
+                        ArtistCredit(
+                            name = "HUNTR/X (EJAE, AUDREY NUNA & REI AMI)",
+                            joinPhrase = " & ",
+                        ),
+                        ArtistCredit(name = "KPop Demon Hunters Cast", joinPhrase = " & "),
+                        ArtistCredit(name = "Another Contributing Artist"),
+                    ),
+            )
+        val fullCredit =
+            "HUNTR/X (EJAE, AUDREY NUNA & REI AMI) & KPop Demon Hunters Cast & Another Contributing Artist"
+
+        composeRule.setContent {
+            ZenStreamTheme {
+                AudioTrackRow(
+                    item = track,
+                    onClick = {},
+                    onFavorite = {},
+                    modifier = Modifier.width(280.dp),
+                )
+            }
+        }
+
+        val results = mutableListOf<TextLayoutResult>()
+        composeRule
+            .onNodeWithText(fullCredit, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+
+        val layout = results.single()
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.isLineEllipsized(0))
+    }
 
     @Test
     fun albumOverviewExpandsAndCollapses() {
