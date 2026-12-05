@@ -153,7 +153,7 @@ internal fun LibraryFilterStrip(
             filterValues(facet, filters).map { LibraryFilterSelection(facet, it) }
         }
     val filterLabel = stringResource(R.string.library_filters)
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -294,12 +294,6 @@ internal fun LibraryFilterSheet(
                     Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painterResource(LucideR.drawable.lucide_ic_x),
-                        stringResource(R.string.close),
-                    )
-                }
             }
             key(currentFacet) {
                 var search by remember { mutableStateOf("") }

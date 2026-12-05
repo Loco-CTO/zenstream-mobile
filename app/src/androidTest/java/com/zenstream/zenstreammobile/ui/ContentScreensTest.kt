@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -232,7 +233,9 @@ class ContentScreensTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(filteredCount).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
+        composeRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and hasClickAction())
+            .performClick()
         composeRule.onNodeWithText("Other fixture").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(context.getString(R.string.filter_remove, genre, "Drama"))
@@ -247,9 +250,14 @@ class ContentScreensTest {
         buttonByText(filteredCount).performClick()
         composeRule.onNodeWithText("Drama fixture").assertIsDisplayed()
         composeRule.onNodeWithText("Other fixture").assertDoesNotExist()
-        composeRule
-            .onNodeWithContentDescription(context.getString(R.string.filter_remove, genre, "Drama"))
-            .performClick()
+        val dramaTag =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.filter_remove, genre, "Drama")
+            )
+        val tagTop = dramaTag.getUnclippedBoundsInRoot().top
+        val filtersBottom = filterButton.getUnclippedBoundsInRoot().bottom
+        assertTrue("Applied tags should have space above them", tagTop - filtersBottom >= 7.dp)
+        dramaTag.performClick()
         composeRule.onNodeWithText("Other fixture").assertIsDisplayed()
     }
 
