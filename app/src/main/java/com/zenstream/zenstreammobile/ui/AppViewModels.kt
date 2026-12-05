@@ -975,6 +975,16 @@ class LibraryViewModel(
         }
     }
 
+    suspend fun previewFilterCount(filters: LibraryFilters): Int? {
+        val state = _uiState.value
+        val library = state.selected ?: return null
+        return runCatching { repository.libraryResultCount(session, library, state.sort, filters) }
+            .getOrElse { error ->
+                if (error is CancellationException || error !is Exception) throw error
+                null
+            }
+    }
+
     fun setFilters(filters: LibraryFilters) {
         val library = _uiState.value.selected ?: return
         val from = filters.yearFrom

@@ -108,6 +108,7 @@ internal const val HOME_FEATURED_LIST_LIMIT = 25
 internal const val HOME_FEATURED_ITEM_LIMIT = 5
 internal const val AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS = 15_000L
 internal const val AUDIO_TELEMETRY_REQUEST_TIMEOUT_MILLIS = 3_000L
+private const val CATALOG_ARTIST = "artist"
 private const val AUTH_FLOW_HEADER = "X-ZenStream-Auth-Flow"
 private const val AUTH_FLOW_VERSION = "refresh-v1"
 
@@ -1084,6 +1085,7 @@ class CatalogApi(
         limit: Int,
         sort: LibrarySort,
         filters: LibraryFilters = LibraryFilters(),
+        includeFilterOptions: Boolean = startIndex == 0,
     ): PagedLibrary =
         withContext(Dispatchers.IO) {
             val page = startIndex / limit + 1
@@ -1094,10 +1096,10 @@ class CatalogApi(
                 filters.yearTo?.let { add("yearTo" to it.toString()) }
                 filters.watchState?.let { add("watchState" to it) }
                 if (filters.favoritesOnly) add("favoritesOnly" to "true")
-                filters.artists.distinct().forEach { add("artist" to it) }
+                filters.artists.distinct().forEach { add(CATALOG_ARTIST to it) }
                 filters.albumArtists.distinct().forEach { add("albumArtist" to it) }
                 filters.albumTypes.distinct().forEach { add("albumType" to it) }
-                if (startIndex == 0) add("includeFilterOptions" to "true")
+                if (includeFilterOptions) add("includeFilterOptions" to "true")
             }
             if (library.collectionType == "music") {
                 val json =
@@ -1152,7 +1154,7 @@ class CatalogApi(
             val album = catalogMediaItem(payload.getJSONObject("album"))
             MusicAlbumData(
                 album = album,
-                artist = payload.optJSONObject("artist")?.let(::catalogMediaItem),
+                artist = payload.optJSONObject(CATALOG_ARTIST)?.let(::catalogMediaItem),
                 tracks =
                     catalogItems(payload, "tracks").map { track ->
                         track.withPrimaryArtworkFallback(album)
@@ -1180,7 +1182,7 @@ class CatalogApi(
                     track.withPrimaryArtworkFallback(albumsById[track.albumId])
                 }
             MusicArtistData(
-                artist = catalogMediaItem(payload.getJSONObject("artist")),
+                artist = catalogMediaItem(payload.getJSONObject(CATALOG_ARTIST)),
                 albums = albums,
                 tracks = tracks,
                 trackCount = payload.optInt("trackCount", tracks.size),
@@ -1482,7 +1484,7 @@ class CatalogApi(
             series = facets.optInt("series", 0),
             collection = facets.optInt("collection", 0),
             release = facets.optInt("release", 0),
-            artist = facets.optInt("artist", 0),
+            artist = facets.optInt(CATALOG_ARTIST, 0),
             track = facets.optInt("track", 0),
         )
     }
@@ -2415,7 +2417,7 @@ internal fun catalogMediaItem(item: JSONObject): MediaItem {
             "season" -> "Season"
             "episode" -> "Episode"
             "collection" -> "BoxSet"
-            "artist" -> "MusicArtist"
+            CATALOG_ARTIST -> "MusicArtist"
             "release" -> "MusicAlbum"
             "track" -> "Audio"
             else -> item.optString("type")
@@ -2964,7 +2966,7 @@ fun parseMediaItems(json: JSONObject): List<MediaItem> =
                 if (
                     item.optString("Type").equals("Movie", ignoreCase = true) ||
                         item.optString("Type").equals("Series", ignoreCase = true) ||
-                        item.optString("Type").equals("artist", ignoreCase = true)
+                        item.optString("Type").equals(CATALOG_ARTIST, ignoreCase = true)
                 ) {
                     userData?.optBoolean("IsFollowing") ?: false
                 } else null,

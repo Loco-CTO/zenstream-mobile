@@ -15,12 +15,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,6 +39,7 @@ import com.zenstream.zenstreammobile.data.LibraryDataSource
 import com.zenstream.zenstreammobile.data.SearchDataSource
 import com.zenstream.zenstreammobile.data.parseHomeLibraryData
 import com.zenstream.zenstreammobile.model.AuthSession
+import com.zenstream.zenstreammobile.model.CatalogFilterOptions
 import com.zenstream.zenstreammobile.model.Library
 import com.zenstream.zenstreammobile.model.LibraryFilters
 import com.zenstream.zenstreammobile.model.LibrarySort
@@ -172,14 +175,14 @@ class ContentScreensTest {
         composeRule
             .onNodeWithContentDescription(context.getString(R.string.library_filters))
             .performClick()
-        composeRule
-            .onNodeWithText(context.getString(R.string.filter_favorites_only))
-            .performScrollTo()
-            .performClick()
-        composeRule
-            .onNodeWithText(context.getString(R.string.apply_filters))
-            .performScrollTo()
-            .performClick()
+        val onlyFavorites = context.getString(R.string.filter_favorites_only)
+        composeRule.onNode(hasText(onlyFavorites) and hasClickAction()).performClick()
+        composeRule.onNode(hasText(onlyFavorites) and hasClickAction()).performClick()
+        val zero = context.resources.getQuantityString(R.plurals.filter_show_count, 0, 0)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(zero).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(zero).performClick()
 
         val noMatches = context.getString(R.string.filter_no_results)
         composeRule.waitUntil(5_000) {
@@ -196,6 +199,161 @@ class ContentScreensTest {
         composeRule.onNodeWithText(title).assertIsDisplayed()
         composeRule.onNodeWithText(noMatches).assertDoesNotExist()
         composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun libraryFilterDraftPreviewsCountsAndDismissesWithoutApplying() {
+        val movies = Library("movies", "Movies", "movies")
+        val dramaGenre = "Drama"
+        val dramaItem = MediaItem("drama", "Drama fixture")
+        val otherItem = MediaItem("other", "Other fixture")
+        val source =
+            LibraryScreenSource(
+                listOf(movies),
+                options =
+                    CatalogFilterOptions(
+                        genres = listOf(dramaGenre),
+                        officialRatings = listOf("PG"),
+                    ),
+            ) { _, filters ->
+                if (filters.genres == listOf(dramaGenre)) listOf(dramaItem)
+                else listOf(dramaItem, otherItem)
+            }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            ZenStreamTheme { LibraryScreen(source, session, PaddingValues()) {} }
+        }
+        fun buttonByText(text: String) = composeRule.onNode(hasText(text) and hasClickAction())
+        val filterButton =
+            composeRule.onNodeWithContentDescription(context.getString(R.string.library_filters))
+        val filteredCount = context.resources.getQuantityString(R.plurals.filter_show_count, 1, 1)
+        val genre = context.getString(R.string.filter_genre)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(otherItem.name).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val sortButton =
+            composeRule.onNodeWithContentDescription(context.getString(R.string.sort_by))
+        val filtersBounds = filterButton.getUnclippedBoundsInRoot()
+        val sortBounds = sortButton.getUnclippedBoundsInRoot()
+        assertEquals(sortBounds.top, filtersBounds.top)
+        assertTrue("Filters should sit to the left of Sort", filtersBounds.right <= sortBounds.left)
+        composeRule.onNodeWithText(context.getString(R.string.library_filters)).assertDoesNotExist()
+        composeRule
+            .onNodeWithText(context.getString(R.string.filter_clear_all))
+            .assertDoesNotExist()
+
+        filterButton.performClick()
+        buttonByText(context.getString(R.string.filter_release_year)).assertIsDisplayed()
+        buttonByText(genre).performClick()
+        buttonByText(dramaGenre).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(filteredCount).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and hasClickAction())
+            .performClick()
+        composeRule.onNodeWithText(otherItem.name).assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription(
+                context.getString(R.string.filter_remove, genre, dramaGenre)
+            )
+            .assertDoesNotExist()
+
+        filterButton.performClick()
+        buttonByText(genre).performClick()
+        buttonByText(dramaGenre).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(filteredCount).fetchSemanticsNodes().isNotEmpty()
+        }
+        buttonByText(filteredCount).performClick()
+        composeRule.onNodeWithText(dramaItem.name).assertIsDisplayed()
+        composeRule.onNodeWithText(otherItem.name).assertDoesNotExist()
+        val dramaTag =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.filter_remove, genre, dramaGenre)
+            )
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        val tagBounds = dramaTag.getUnclippedBoundsInRoot()
+        val clearBounds =
+            composeRule
+                .onNodeWithText(context.getString(R.string.filter_clear_all))
+                .getUnclippedBoundsInRoot()
+        assertTrue("Clear all should sit after the tags", tagBounds.right <= clearBounds.left)
+        val tagTop = tagBounds.top
+        val filtersBottom = filterButton.getUnclippedBoundsInRoot().bottom
+        assertTrue("Applied tags should have space above them", tagTop - filtersBottom >= 7.dp)
+        dramaTag.performClick()
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
+        composeRule
+            .onNodeWithText(context.getString(R.string.filter_clear_all))
+            .assertDoesNotExist()
+        composeRule.onNodeWithText(otherItem.name).assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryFilterSheetAppliesAllMusicFacetsAndYearRange() {
+        val music = Library("music", "Music", "music")
+        val trackArtist = "Track artist"
+        val albumArtist = "Album ensemble"
+        val albumType = "Studio album"
+        val requested = mutableListOf<LibraryFilters>()
+        val source =
+            LibraryScreenSource(
+                listOf(music),
+                options =
+                    CatalogFilterOptions(
+                        artists = listOf(trackArtist),
+                        albumArtists = listOf(albumArtist),
+                        albumTypes = listOf(albumType),
+                    ),
+            ) { _, filters ->
+                requested.add(filters)
+                listOf(MediaItem("album", "Album fixture"))
+            }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            ZenStreamTheme { LibraryScreen(source, session, PaddingValues()) {} }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Album fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        fun buttonByText(text: String) = composeRule.onNode(hasText(text) and hasClickAction())
+        fun choose(label: Int, choice: String) {
+            buttonByText(context.getString(label)).performClick()
+            buttonByText(choice).performClick()
+            composeRule
+                .onNodeWithContentDescription(context.getString(R.string.back))
+                .performClick()
+        }
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.library_filters))
+            .performClick()
+        buttonByText(context.getString(R.string.filter_watch_state)).assertDoesNotExist()
+        buttonByText(context.getString(R.string.filter_official_rating)).assertDoesNotExist()
+        choose(R.string.filter_artist, trackArtist)
+        choose(R.string.filter_album_artist, albumArtist)
+        choose(R.string.filter_album_type, albumType)
+        choose(R.string.filter_release_year, context.getString(R.string.filter_decade, 2010))
+        val count = context.resources.getQuantityString(R.plurals.filter_show_count, 1, 1)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(count).fetchSemanticsNodes().isNotEmpty()
+        }
+        buttonByText(count).performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            LibraryFilters(
+                artists = listOf(trackArtist),
+                albumArtists = listOf(albumArtist),
+                albumTypes = listOf(albumType),
+                yearFrom = 2010,
+                yearTo = 2019,
+            ),
+            requested.last(),
+        )
+        composeRule.onNodeWithText(context.getString(R.string.filter_clear_all)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(LibraryFilters(), requested.last())
     }
 
     @Test
@@ -506,6 +664,7 @@ private class EmptySearchSource : SearchDataSource {
 
 private class LibraryScreenSource(
     private val available: List<Library>,
+    private val options: CatalogFilterOptions? = null,
     private val itemsFor: (Library, LibraryFilters) -> List<MediaItem> = { library, _ ->
         listOf(MediaItem("item", library.name))
     },
@@ -523,7 +682,7 @@ private class LibraryScreenSource(
         filters: LibraryFilters,
     ): PagedLibrary {
         val items = itemsFor(library, filters)
-        return PagedLibrary(library, items, items.size)
+        return PagedLibrary(library, items, items.size, filterOptions = options)
     }
 
     override suspend fun cachedLibrarySort(userId: String, libraryId: String) = null
