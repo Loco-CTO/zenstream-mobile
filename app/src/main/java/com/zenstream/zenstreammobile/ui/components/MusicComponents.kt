@@ -36,7 +36,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
@@ -256,30 +259,28 @@ fun AudioTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (credits.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                val subtitle = buildAnnotatedString {
                     credits.forEachIndexed { index, credit ->
                         val artistId = credit.id
-                        Text(
-                            text = credit.name,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                if (artistId != null && onArtistClick != null)
-                                    Modifier.clickable { onArtistClick(artistId) }
-                                else Modifier,
-                        )
-                        artistCreditSeparator(credits, index).takeIf(String::isNotEmpty)?.let {
-                            separator ->
-                            Text(
-                                separator,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                        if (artistId != null && onArtistClick != null) {
+                            withLink(
+                                LinkAnnotation.Clickable(artistId) { onArtistClick(artistId) }
+                            ) {
+                                append(credit.name)
+                            }
+                        } else {
+                            append(credit.name)
                         }
+                        append(artistCreditSeparator(credits, index))
                     }
                 }
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         com.zenstream.zenstreammobile.offline.DownloadButton(item, Modifier.size(48.dp))
