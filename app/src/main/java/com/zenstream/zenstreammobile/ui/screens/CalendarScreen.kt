@@ -66,6 +66,7 @@ import com.zenstream.zenstreammobile.model.CalendarEvent
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.CalendarUiState
 import com.zenstream.zenstreammobile.ui.CalendarViewModel
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import java.time.LocalDate
 import java.time.ZoneId
@@ -591,18 +592,11 @@ private fun CalendarLoadingState() {
 
 @Composable
 private fun CalendarErrorState(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.calendar_load_failed),
-            color = MaterialTheme.colorScheme.error,
-            textAlign = TextAlign.Center,
-        )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
+    IllustratedStatus(
+        title = stringResource(R.string.calendar_load_failed),
+        modifier = Modifier.fillMaxSize(),
+        onRetry = onRetry,
+    )
 }
 
 @Composable

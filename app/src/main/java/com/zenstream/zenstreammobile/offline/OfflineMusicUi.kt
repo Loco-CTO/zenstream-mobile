@@ -29,6 +29,8 @@ import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AudioLyrics
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.PlaybackTimeDisplayMode
+import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.decodeBlurHashBitmap
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
 import com.zenstream.zenstreammobile.ui.screens.AudioMiniPlayerContent
@@ -530,32 +532,14 @@ private fun OfflineNowPlayingScreen(
                     }
                 }
                 if (!queuePage && !state.error.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .9f),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    IllustratedRetryRow(
+                        message = state.error,
                         modifier =
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                state.error,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = controller::retry,
-                                colors =
-                                    ButtonDefaults.textButtonColors(contentColor = palette.accent),
-                            ) {
-                                Text(stringResource(R.string.retry))
-                            }
-                        }
-                    }
+                        onRetry = controller::retry,
+                        art = StatusArt.PlaybackFailed,
+                        accent = palette.accent,
+                    )
                 }
                 NowPlayingInnerTabs(
                     selectedPage = innerPage,

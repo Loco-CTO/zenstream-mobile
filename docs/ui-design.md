@@ -55,6 +55,7 @@ Reuse the relevant shared composable or extend it for a reusable variation. Ordi
 ## Interaction and feedback
 
 - Reflect pressed, selected, pending, success, and error states immediately. Prevent unsafe duplicate actions while keeping Back and recovery available where safe.
+- Use the shared illustrated status for screen-level failures, empty search results, and the empty Watchlist. Use the compact artwork treatment beside retained content and in playback controls. Keep field validation beside its input.
 - Keep useful content during refresh. Distinguish no media, no matches, offline availability, missing local assets, permission limits, and request failures. Show request failures in the affected screen's error state without a redundant app-wide banner.
 - Use the shared download indicator on media cards, rows, and download controls. A download button that can remove a saved item uses the trash icon and confirms deletion. Passive badges for downloaded items and groups containing downloads use the plain download icon, with distinct localized accessibility labels. Leave transfer progress in Downloads.
 - Download updates keep the playable copy visible while showing replacement progress in download management. Place update actions beside the affected saved title; settings owns background-update preferences and check status. See `offline.md` for maintenance and replacement behavior.

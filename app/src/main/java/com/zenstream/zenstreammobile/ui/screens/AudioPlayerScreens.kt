@@ -110,7 +110,11 @@ import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.PlaybackTimeDisplayMode
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.components.ArtworkPalette
+import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
+import com.zenstream.zenstreammobile.ui.components.StatusArt
+import com.zenstream.zenstreammobile.ui.components.StatusIllustration
 import com.zenstream.zenstreammobile.ui.components.decodeBlurHashBitmap
 import com.zenstream.zenstreammobile.ui.components.formatDurationSeconds
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
@@ -578,7 +582,7 @@ fun NowPlayingScreen(
                 }
                 if (current != null && innerPage != 1 && !state.error.isNullOrBlank()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .9f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(14.dp),
                         modifier =
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -587,10 +591,20 @@ fun NowPlayingScreen(
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Text(
-                                    stringResource(R.string.audio_data_saver_unavailable),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    StatusIllustration(
+                                        StatusArt.PlaybackFailed,
+                                        Modifier.width(56.dp),
+                                    )
+                                    Text(
+                                        stringResource(R.string.audio_data_saver_unavailable),
+                                        modifier = Modifier.weight(1f),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                                 Row(Modifier.align(Alignment.End)) {
                                     TextButton(onClick = coordinator::retry) {
                                         Text(stringResource(R.string.retry))
@@ -607,28 +621,13 @@ fun NowPlayingScreen(
                                 }
                             }
                         } else {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
+                            IllustratedRetryRow(
+                                message =
                                     state.error ?: stringResource(R.string.audio_playback_failed),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(
-                                    onClick = coordinator::retry,
-                                    colors =
-                                        ButtonDefaults.textButtonColors(
-                                            contentColor = artworkPalette.accent
-                                        ),
-                                ) {
-                                    Text(stringResource(R.string.retry))
-                                }
-                            }
+                                onRetry = coordinator::retry,
+                                art = StatusArt.PlaybackFailed,
+                                accent = artworkPalette.accent,
+                            )
                         }
                     }
                 }
@@ -1894,19 +1893,11 @@ internal fun LyricsPanel(
                 CircularProgressIndicator(color = accent)
             }
         error ->
-            Column(
-                modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(stringResource(R.string.audio_could_not_load_lyrics), color = accent)
-                TextButton(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.textButtonColors(contentColor = accent),
-                ) {
-                    Text(stringResource(R.string.retry))
-                }
-            }
+            IllustratedStatus(
+                title = stringResource(R.string.audio_could_not_load_lyrics),
+                modifier = modifier.fillMaxSize(),
+                onRetry = onRetry,
+            )
         lyrics == null ->
             Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(

@@ -130,10 +130,13 @@ import com.zenstream.zenstreammobile.ui.SearchUiState
 import com.zenstream.zenstreammobile.ui.SearchViewModel
 import com.zenstream.zenstreammobile.ui.components.AudioCard
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
+import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MediaRowView
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
 import com.zenstream.zenstreammobile.ui.components.POSTER_CARD_MIN_WIDTH
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.components.episodeCardSubtitle
 import com.zenstream.zenstreammobile.ui.components.episodeCardTitle
@@ -772,10 +775,10 @@ private fun SearchResultsContent(
                 state.resultQuery.isEmpty() -> Unit
 
                 state.results.isEmpty() ->
-                    Text(
-                        stringResource(R.string.no_search_results),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
+                    IllustratedStatus(
+                        title = stringResource(R.string.no_search_results),
+                        modifier = Modifier.fillMaxSize(),
+                        art = StatusArt.NoResults,
                     )
 
                 else ->
@@ -1146,18 +1149,11 @@ private fun imageBlurHashForSearch(item: MediaItem): String? = imageBlurHash(ite
 
 @Composable
 private fun SearchErrorBanner(onRetry: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(R.string.search_load_failed),
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
+    IllustratedRetryRow(
+        message = stringResource(R.string.search_load_failed),
+        onRetry = onRetry,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -1910,25 +1906,15 @@ private fun LibraryHeader(
 
 @Composable
 private fun LibraryFilteredEmptyState(onClear: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            stringResource(R.string.filter_no_results),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            stringResource(R.string.filter_no_results_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        TextButton(onClick = onClear, modifier = Modifier.padding(top = 8.dp)) {
-            Text(stringResource(R.string.clear_filters))
-        }
-    }
+    IllustratedStatus(
+        title = stringResource(R.string.filter_no_results),
+        detail = stringResource(R.string.filter_no_results_hint),
+        modifier = Modifier.fillMaxSize(),
+        art = StatusArt.NoResults,
+        actions = {
+            TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filters)) }
+        },
+    )
 }
 
 @Composable
@@ -1966,18 +1952,11 @@ private fun EmptyState(title: String, detail: String) {
 
 @Composable
 private fun InlineLoadMoreError(onRetry: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(R.string.library_load_more_failed),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(8.dp))
-        Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
+    IllustratedRetryRow(
+        message = stringResource(R.string.library_load_more_failed),
+        onRetry = onRetry,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -2075,25 +2054,9 @@ private fun CenterLoading(padding: PaddingValues) {
 
 @Composable
 private fun ErrorState(padding: PaddingValues, message: Int, onRetry: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            stringResource(message),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) {
-            Icon(
-                painterResource(LucideR.drawable.lucide_ic_refresh_cw),
-                contentDescription = null,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.retry))
-        }
-    }
+    IllustratedStatus(
+        title = stringResource(message),
+        modifier = Modifier.fillMaxSize().padding(padding),
+        onRetry = onRetry,
+    )
 }

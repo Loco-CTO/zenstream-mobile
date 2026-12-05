@@ -1465,6 +1465,7 @@ data class DetailUiState(
     val loading: Boolean = true,
     val data: DetailData? = null,
     val error: Boolean = false,
+    val notFound: Boolean = false,
     val seasonLoading: Boolean = false,
     val actionBusy: Boolean = false,
     val actionError: Boolean = false,
@@ -1545,6 +1546,7 @@ class DetailViewModel(
                             loading = false,
                             seasonLoading = false,
                             error = true,
+                            notFound = (it as? CatalogException)?.statusCode == 404,
                         )
                 }
         }

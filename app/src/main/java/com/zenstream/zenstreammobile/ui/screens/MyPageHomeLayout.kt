@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +56,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.homeSectionId
 import com.zenstream.zenstreammobile.model.orderHomeRows
 import com.zenstream.zenstreammobile.ui.HomeLayoutUiState
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.homeSectionTitle
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -159,16 +159,12 @@ internal fun MyPageHomeLayoutContent(
                 Text(stringResource(R.string.loading_home_sections))
             }
         } else if (state.error && rows.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_sections_load_failed),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-            }
+            IllustratedStatus(
+                title = stringResource(R.string.home_sections_load_failed),
+                modifier = Modifier.fillMaxWidth(),
+                compact = true,
+                onRetry = onRetry,
+            )
         } else if (rows.isEmpty()) {
             Text(
                 text = stringResource(R.string.no_home_sections),

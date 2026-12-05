@@ -92,8 +92,11 @@ import com.zenstream.zenstreammobile.model.PlaylistSummary
 import com.zenstream.zenstreammobile.model.appendPlaylistPage
 import com.zenstream.zenstreammobile.model.playlistStartIndex
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
+import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
 import com.zenstream.zenstreammobile.ui.components.progressPercent
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
@@ -253,9 +256,12 @@ private fun PlaylistPickerDialog(
                             CircularProgressIndicator()
                         }
                     error && summaries.isEmpty() ->
-                        TextButton(onClick = { scope.launch { refresh() } }) {
-                            Text(stringResource(R.string.playlists_load_failed))
-                        }
+                        IllustratedStatus(
+                            title = stringResource(R.string.playlists_load_failed),
+                            modifier = Modifier.fillMaxWidth(),
+                            compact = true,
+                            onRetry = { scope.launch { refresh() } },
+                        )
                     selectedTracks.isEmpty() ->
                         Text(stringResource(R.string.playlist_no_audio_tracks))
                     summaries.isEmpty() -> Text(stringResource(R.string.playlists_empty))
@@ -516,14 +522,17 @@ fun WatchlistContent(
                 CircularProgressIndicator()
             }
         error && items.isEmpty() ->
-            TextButton(onClick = { refresh++ }) {
-                Text(stringResource(R.string.watchlist_load_failed))
-            }
+            IllustratedStatus(
+                title = stringResource(R.string.watchlist_load_failed),
+                modifier = Modifier.fillMaxSize(),
+                onRetry = { refresh++ },
+            )
         items.isEmpty() ->
-            Text(
-                stringResource(R.string.watchlist_empty),
-                modifier = Modifier.padding(20.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            IllustratedStatus(
+                title = stringResource(R.string.status_watchlist_empty),
+                detail = stringResource(R.string.watchlist_empty),
+                modifier = Modifier.fillMaxSize(),
+                art = StatusArt.EmptyWatchlist,
             )
         else ->
             Column(Modifier.fillMaxSize()) {
@@ -800,9 +809,11 @@ fun PlaylistLibraryContent(
                         CircularProgressIndicator()
                     }
                 error && summaries.isEmpty() ->
-                    TextButton(onClick = { revision++ }) {
-                        Text(stringResource(R.string.playlists_load_failed))
-                    }
+                    IllustratedStatus(
+                        title = stringResource(R.string.playlists_load_failed),
+                        modifier = Modifier.fillMaxSize(),
+                        onRetry = { revision++ },
+                    )
                 summaries.isEmpty() ->
                     Text(
                         stringResource(R.string.playlists_empty),
@@ -1242,9 +1253,11 @@ private fun PlaylistDetailContent(
                     CircularProgressIndicator()
                 }
             error && data == null ->
-                TextButton(onClick = onRefresh) {
-                    Text(stringResource(R.string.playlists_load_failed))
-                }
+                IllustratedStatus(
+                    title = stringResource(R.string.playlists_load_failed),
+                    modifier = Modifier.fillMaxSize(),
+                    onRetry = onRefresh,
+                )
             data != null -> {
                 val summary = data.summary
                 val entries = data.items
@@ -1552,14 +1565,14 @@ private fun PlaylistDetailContent(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (pageError)
-                                        TextButton(
-                                            onClick = {
+                                        IllustratedRetryRow(
+                                            message =
+                                                stringResource(R.string.library_load_more_failed),
+                                            onRetry = {
                                                 onRetryPage()
                                                 retryPage++
-                                            }
-                                        ) {
-                                            Text(stringResource(R.string.retry))
-                                        }
+                                            },
+                                        )
                                     else if (pageBusy)
                                         CircularProgressIndicator(Modifier.size(24.dp))
                                 }
