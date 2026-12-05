@@ -433,6 +433,7 @@ class CatalogApi(
                 sessionState = json.optString("sessionState").ifBlank { null },
                 sessionId = sessionId,
                 viewerSessionId = json.optString("viewerSessionId").ifBlank { null },
+                viewerTracking = json.optNullableString("viewerTracking"),
                 url = json.optString("url").ifBlank { null },
                 mimeType = json.optString("mimeType").ifBlank { null },
                 durationSeconds = json.optDoubleOrNull("durationSeconds"),
@@ -597,6 +598,11 @@ class CatalogApi(
                 "/api/playback/sessions/${android.net.Uri.encode(sessionId)}",
                 method = "DELETE",
             )
+        }
+
+    internal suspend fun playbackSocketTicket(session: AuthSession): String =
+        withContext(Dispatchers.IO) {
+            requestJson(session, "/api/auth/socket-ticket", method = "POST").getString("ticket")
         }
 
     suspend fun heartbeatPlaybackViewer(
@@ -3050,6 +3056,7 @@ internal fun playbackNegotiationBody(
 ): JSONObject =
     JSONObject()
         .put("playbackAccessMode", "lease-v1")
+        .put("viewerTracking", "hls-v1")
         .put("engine", capabilities.engine)
         .put("device", device)
         .put("sourceId", options.sourceId)
