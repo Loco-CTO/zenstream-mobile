@@ -57,15 +57,26 @@ internal class HlsViewerControl(
     suspend fun run() {
         var backoff = 1_000L
         while (true) {
+            val ticket =
+                runCatching { getTicket() }
+                    .getOrElse { error ->
+                        when (error) {
+                            is CatalogException ->
+                                if (error.statusCode in setOf(401, 403)) return else null
+                            is IOException,
+                            is JSONException -> null
+                            else -> throw error
+                        }
+                    }
             val messages = Channel<JSONObject>(16)
             val terminal = AtomicBoolean(false)
-            try {
+            if (ticket != null) {
                 val url =
                     (session.serverUrl.trimEnd('/') + "/api/ws/playback/viewers")
                         .toHttpUrl()
                         .newBuilder()
                         .addPathSegment(viewerId)
-                        .addQueryParameter("ticket", getTicket())
+                        .addQueryParameter("ticket", ticket)
                         .build()
                 val connection =
                     OfflineNetworkPolicy.track(
@@ -113,12 +124,6 @@ internal class HlsViewerControl(
                     socket = null
                     connection.cancel()
                 }
-            } catch (error: CatalogException) {
-                if (error.statusCode in setOf(401, 403)) return
-            } catch (_: IOException) {
-                // Retry a transport failure when fetching the socket ticket.
-            } catch (_: JSONException) {
-                // A malformed ticket response can recover on the next request.
             }
             if (terminal.get()) return
             delay(backoff)
