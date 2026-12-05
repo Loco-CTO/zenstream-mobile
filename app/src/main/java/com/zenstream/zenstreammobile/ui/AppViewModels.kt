@@ -980,9 +980,8 @@ class LibraryViewModel(
         val library = state.selected ?: return null
         return try {
             repository.libraryResultCount(session, library, state.sort, filters)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             null
         }
     }

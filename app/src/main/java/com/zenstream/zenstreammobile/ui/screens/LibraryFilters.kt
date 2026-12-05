@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -294,158 +295,32 @@ internal fun LibraryFilterSheet(
             key(currentFacet) {
                 var search by remember { mutableStateOf("") }
                 val options = currentFacet?.let { facetOptions(it, state.filterOptions) }
-                val values =
-                    if (options != null) {
-                        (options.values + filterValues(currentFacet, filters)).distinct()
-                    } else emptyList()
-                val visible = values.filter { it.contains(search.trim(), ignoreCase = true) }
-                val searchEnabled = values.size > 10 || search.isNotEmpty()
+                val selectedValues =
+                    if (options != null) filterValues(currentFacet, filters) else emptyList()
                 LazyColumn(
                     Modifier.weight(1f, fill = false).fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     when {
-                        currentFacet == null -> {
-                            items(facets, key = { it.name }) { item ->
-                                val summary = filterValues(item, filters).joinToString()
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .heightIn(min = 52.dp)
-                                            .clickable(role = Role.Button) { facet = item }
-                                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(painterResource(item.icon), null, Modifier.size(18.dp))
-                                        Text(
-                                            stringResource(item.label),
-                                            Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Text(
-                                            summary.ifEmpty { stringResource(R.string.filter_any) },
-                                            Modifier.weight(0.75f, fill = false),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                        Icon(
-                                            painterResource(
-                                                LucideR.drawable.lucide_ic_chevron_right
-                                            ),
-                                            null,
-                                            Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        options != null -> {
-                            if (searchEnabled) {
-                                item {
-                                    OutlinedTextField(
-                                        value = search,
-                                        onValueChange = { search = it },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        label = { Text(stringResource(options.search)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(LucideR.drawable.lucide_ic_search),
-                                                null,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            if (visible.isEmpty()) {
-                                item {
-                                    Text(
-                                        stringResource(
-                                            if (values.isEmpty()) options.empty
-                                            else R.string.filter_no_options_match
-                                        )
-                                    )
-                                }
-                            } else if (searchEnabled) {
-                                items(visible, key = { it }) { value ->
-                                    LibraryOptionChip(
-                                        value,
-                                        value in filterValues(currentFacet, filters),
-                                    ) {
-                                        draft = draft.toggle(currentFacet, value)
-                                    }
-                                }
-                            } else {
-                                item {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        visible.forEach { value ->
-                                            LibraryOptionChip(
-                                                value,
-                                                value in filterValues(currentFacet, filters),
-                                            ) {
-                                                draft = draft.toggle(currentFacet, value)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        currentFacet == LibraryFacet.Year -> {
-                            item {
-                                val decade = Year.now().value / 10 * 10
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    LibraryOptionChip(
-                                        stringResource(R.string.filter_any),
-                                        fromText.isEmpty() && toText.isEmpty(),
-                                    ) {
-                                        setYears(null, null)
-                                    }
-                                    listOf(decade, decade - 10, decade - 20).forEach { year ->
-                                        LibraryOptionChip(
-                                            stringResource(R.string.filter_decade, year),
-                                            from == year && to == year + 9,
-                                        ) {
-                                            setYears(year, year + 9)
-                                        }
-                                    }
-                                }
-                            }
-                            item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    YearField(
-                                        fromText,
-                                        R.string.filter_year_from,
-                                        invalidYear,
-                                        Modifier.weight(1f),
-                                    ) {
-                                        fromText = it
-                                    }
-                                    YearField(
-                                        toText,
-                                        R.string.filter_year_to,
-                                        invalidYear,
-                                        Modifier.weight(1f),
-                                    ) {
-                                        toText = it
-                                    }
-                                }
-                            }
-                            if (invalidYear) {
-                                item {
-                                    Text(
-                                        stringResource(R.string.filter_year_order),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
+                        currentFacet == null -> libraryFacetItems(facets, filters) { facet = it }
+                        options != null ->
+                            libraryChoiceItems(
+                                options = options,
+                                selectedValues = selectedValues,
+                                search = search,
+                                onSearchChange = { search = it },
+                                onToggle = { value -> draft = draft.toggle(currentFacet, value) },
+                            )
+                        currentFacet == LibraryFacet.Year ->
+                            libraryYearItems(
+                                fromText = fromText,
+                                toText = toText,
+                                invalidYear = invalidYear,
+                                onFromChange = { fromText = it },
+                                onToChange = { toText = it },
+                                onYearsChange = ::setYears,
+                            )
                         currentFacet == LibraryFacet.Watch -> {
                             item {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -512,6 +387,168 @@ internal fun LibraryFilterSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.libraryFacetItems(
+    facets: List<LibraryFacet>,
+    filters: LibraryFilters,
+    onSelect: (LibraryFacet) -> Unit,
+) {
+    items(facets, key = { it.name }) { item ->
+        val summary = filterValues(item, filters).joinToString()
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(role = Role.Button) { onSelect(item) }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(item.icon), null, Modifier.size(18.dp))
+                Text(
+                    stringResource(item.label),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    summary.ifEmpty { stringResource(R.string.filter_any) },
+                    Modifier.weight(0.75f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Icon(
+                    painterResource(LucideR.drawable.lucide_ic_chevron_right),
+                    null,
+                    Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+private fun LazyListScope.libraryChoiceItems(
+    options: FacetOptions,
+    selectedValues: List<String>,
+    search: String,
+    onSearchChange: (String) -> Unit,
+    onToggle: (String) -> Unit,
+) {
+    val values = (options.values + selectedValues).distinct()
+    val visible = values.filter { it.contains(search.trim(), ignoreCase = true) }
+    val searchEnabled = values.size > 10 || search.isNotEmpty()
+    if (searchEnabled) {
+        item {
+            OutlinedTextField(
+                value = search,
+                onValueChange = onSearchChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(options.search)) },
+                leadingIcon = {
+                    Icon(
+                        painterResource(LucideR.drawable.lucide_ic_search),
+                        null,
+                    )
+                },
+            )
+        }
+    }
+    if (visible.isEmpty()) {
+        item {
+            Text(
+                stringResource(
+                    if (values.isEmpty()) options.empty else R.string.filter_no_options_match
+                )
+            )
+        }
+    } else if (searchEnabled) {
+        items(visible, key = { it }) { value ->
+            LibraryOptionChip(
+                value,
+                value in selectedValues,
+            ) {
+                onToggle(value)
+            }
+        }
+    } else {
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                visible.forEach { value ->
+                    LibraryOptionChip(
+                        value,
+                        value in selectedValues,
+                    ) {
+                        onToggle(value)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+private fun LazyListScope.libraryYearItems(
+    fromText: String,
+    toText: String,
+    invalidYear: Boolean,
+    onFromChange: (String) -> Unit,
+    onToChange: (String) -> Unit,
+    onYearsChange: (Int?, Int?) -> Unit,
+) {
+    item {
+        val from = fromText.toIntOrNull()
+        val to = toText.toIntOrNull()
+        val decade = Year.now().value / 10 * 10
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LibraryOptionChip(
+                stringResource(R.string.filter_any),
+                fromText.isEmpty() && toText.isEmpty(),
+            ) {
+                onYearsChange(null, null)
+            }
+            listOf(decade, decade - 10, decade - 20).forEach { year ->
+                LibraryOptionChip(
+                    stringResource(R.string.filter_decade, year),
+                    from == year && to == year + 9,
+                ) {
+                    onYearsChange(year, year + 9)
+                }
+            }
+        }
+    }
+    item {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            YearField(
+                fromText,
+                R.string.filter_year_from,
+                invalidYear,
+                Modifier.weight(1f),
+                onChange = onFromChange,
+            )
+            YearField(
+                toText,
+                R.string.filter_year_to,
+                invalidYear,
+                Modifier.weight(1f),
+                onChange = onToChange,
+            )
+        }
+    }
+    if (invalidYear) {
+        item {
+            Text(
+                stringResource(R.string.filter_year_order),
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }

@@ -108,6 +108,7 @@ internal const val HOME_FEATURED_LIST_LIMIT = 25
 internal const val HOME_FEATURED_ITEM_LIMIT = 5
 internal const val AUDIO_PLAYBACK_REQUEST_TIMEOUT_MILLIS = 15_000L
 internal const val AUDIO_TELEMETRY_REQUEST_TIMEOUT_MILLIS = 3_000L
+private const val ARTIST_FILTER_PARAMETER = "artist"
 private const val AUTH_FLOW_HEADER = "X-ZenStream-Auth-Flow"
 private const val AUTH_FLOW_VERSION = "refresh-v1"
 
@@ -1095,7 +1096,7 @@ class CatalogApi(
                 filters.yearTo?.let { add("yearTo" to it.toString()) }
                 filters.watchState?.let { add("watchState" to it) }
                 if (filters.favoritesOnly) add("favoritesOnly" to "true")
-                filters.artists.distinct().forEach { add("artist" to it) }
+                filters.artists.distinct().forEach { add(ARTIST_FILTER_PARAMETER to it) }
                 filters.albumArtists.distinct().forEach { add("albumArtist" to it) }
                 filters.albumTypes.distinct().forEach { add("albumType" to it) }
                 if (includeFilterOptions) add("includeFilterOptions" to "true")

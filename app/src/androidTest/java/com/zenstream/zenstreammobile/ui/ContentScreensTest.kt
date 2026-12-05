@@ -204,15 +204,20 @@ class ContentScreensTest {
     @Test
     fun libraryFilterDraftPreviewsCountsAndDismissesWithoutApplying() {
         val movies = Library("movies", "Movies", "movies")
+        val dramaGenre = "Drama"
+        val dramaItem = MediaItem("drama", "Drama fixture")
+        val otherItem = MediaItem("other", "Other fixture")
         val source =
             LibraryScreenSource(
                 listOf(movies),
                 options =
-                    CatalogFilterOptions(genres = listOf("Drama"), officialRatings = listOf("PG")),
+                    CatalogFilterOptions(
+                        genres = listOf(dramaGenre),
+                        officialRatings = listOf("PG"),
+                    ),
             ) { _, filters ->
-                if (filters.genres == listOf("Drama")) listOf(MediaItem("drama", "Drama fixture"))
-                else
-                    listOf(MediaItem("drama", "Drama fixture"), MediaItem("other", "Other fixture"))
+                if (filters.genres == listOf(dramaGenre)) listOf(dramaItem)
+                else listOf(dramaItem, otherItem)
             }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.setContent {
@@ -224,7 +229,7 @@ class ContentScreensTest {
         val filteredCount = context.resources.getQuantityString(R.plurals.filter_show_count, 1, 1)
         val genre = context.getString(R.string.filter_genre)
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Other fixture").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(otherItem.name).fetchSemanticsNodes().isNotEmpty()
         }
 
         val sortButton =
@@ -241,30 +246,32 @@ class ContentScreensTest {
         filterButton.performClick()
         buttonByText(context.getString(R.string.filter_release_year)).assertIsDisplayed()
         buttonByText(genre).performClick()
-        buttonByText("Drama").performClick()
+        buttonByText(dramaGenre).performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(filteredCount).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and hasClickAction())
             .performClick()
-        composeRule.onNodeWithText("Other fixture").assertIsDisplayed()
+        composeRule.onNodeWithText(otherItem.name).assertIsDisplayed()
         composeRule
-            .onNodeWithContentDescription(context.getString(R.string.filter_remove, genre, "Drama"))
+            .onNodeWithContentDescription(
+                context.getString(R.string.filter_remove, genre, dramaGenre)
+            )
             .assertDoesNotExist()
 
         filterButton.performClick()
         buttonByText(genre).performClick()
-        buttonByText("Drama").performClick()
+        buttonByText(dramaGenre).performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(filteredCount).fetchSemanticsNodes().isNotEmpty()
         }
         buttonByText(filteredCount).performClick()
-        composeRule.onNodeWithText("Drama fixture").assertIsDisplayed()
-        composeRule.onNodeWithText("Other fixture").assertDoesNotExist()
+        composeRule.onNodeWithText(dramaItem.name).assertIsDisplayed()
+        composeRule.onNodeWithText(otherItem.name).assertDoesNotExist()
         val dramaTag =
             composeRule.onNodeWithContentDescription(
-                context.getString(R.string.filter_remove, genre, "Drama")
+                context.getString(R.string.filter_remove, genre, dramaGenre)
             )
         composeRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
         val tagBounds = dramaTag.getUnclippedBoundsInRoot()
@@ -281,21 +288,24 @@ class ContentScreensTest {
         composeRule
             .onNodeWithText(context.getString(R.string.filter_clear_all))
             .assertDoesNotExist()
-        composeRule.onNodeWithText("Other fixture").assertIsDisplayed()
+        composeRule.onNodeWithText(otherItem.name).assertIsDisplayed()
     }
 
     @Test
     fun libraryFilterSheetAppliesAllMusicFacetsAndYearRange() {
         val music = Library("music", "Music", "music")
+        val trackArtist = "Track artist"
+        val albumArtist = "Album ensemble"
+        val albumType = "Studio album"
         val requested = mutableListOf<LibraryFilters>()
         val source =
             LibraryScreenSource(
                 listOf(music),
                 options =
                     CatalogFilterOptions(
-                        artists = listOf("Track artist"),
-                        albumArtists = listOf("Album ensemble"),
-                        albumTypes = listOf("Studio album"),
+                        artists = listOf(trackArtist),
+                        albumArtists = listOf(albumArtist),
+                        albumTypes = listOf(albumType),
                     ),
             ) { _, filters ->
                 requested.add(filters)
@@ -321,9 +331,9 @@ class ContentScreensTest {
             .performClick()
         buttonByText(context.getString(R.string.filter_watch_state)).assertDoesNotExist()
         buttonByText(context.getString(R.string.filter_official_rating)).assertDoesNotExist()
-        choose(R.string.filter_artist, "Track artist")
-        choose(R.string.filter_album_artist, "Album ensemble")
-        choose(R.string.filter_album_type, "Studio album")
+        choose(R.string.filter_artist, trackArtist)
+        choose(R.string.filter_album_artist, albumArtist)
+        choose(R.string.filter_album_type, albumType)
         choose(R.string.filter_release_year, context.getString(R.string.filter_decade, 2010))
         val count = context.resources.getQuantityString(R.plurals.filter_show_count, 1, 1)
         composeRule.waitUntil(5_000) {
@@ -333,9 +343,9 @@ class ContentScreensTest {
         composeRule.waitForIdle()
         assertEquals(
             LibraryFilters(
-                artists = listOf("Track artist"),
-                albumArtists = listOf("Album ensemble"),
-                albumTypes = listOf("Studio album"),
+                artists = listOf(trackArtist),
+                albumArtists = listOf(albumArtist),
+                albumTypes = listOf(albumType),
                 yearFrom = 2010,
                 yearTo = 2019,
             ),

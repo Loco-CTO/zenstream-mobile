@@ -13,6 +13,8 @@ import com.zenstream.zenstreammobile.model.PagedSearch
 import com.zenstream.zenstreammobile.model.SearchFacets
 import com.zenstream.zenstreammobile.model.SearchFilter
 import com.zenstream.zenstreammobile.model.SortOrder
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +28,8 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -394,6 +398,36 @@ class SearchLibraryViewModelTest {
             oldPage.complete(Unit)
             runCurrent()
         }
+    }
+
+    @Test
+    fun libraryFilterPreviewFallsBackOnFailedRequestsAndPropagatesCancellation() = runTest {
+        val library = Library("movies", "Movies", "movies")
+        var previewError: Exception? = null
+        val source =
+            FakeLibraryDataSource(
+                libraries = listOf(library),
+                pages = emptyMap(),
+                pageResponse = { selected, _ ->
+                    previewError?.let { throw it }
+                    PagedLibrary(selected, emptyList(), 8)
+                },
+            )
+        val viewModel = LibraryViewModel(source, session)
+        advanceUntilIdle()
+        val draft = LibraryFilters(genres = listOf("Drama"))
+
+        assertEquals(8, viewModel.previewFilterCount(draft))
+        previewError = IOException("Unavailable")
+        assertNull(viewModel.previewFilterCount(draft))
+
+        val cancellation = CancellationException("Preview replaced")
+        previewError = cancellation
+        assertSame(
+            cancellation,
+            runCatching { viewModel.previewFilterCount(draft) }.exceptionOrNull(),
+        )
+        assertEquals(LibraryFilters(), viewModel.uiState.value.filters)
     }
 
     @Test
