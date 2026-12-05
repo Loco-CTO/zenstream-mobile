@@ -30,9 +30,6 @@ import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
-import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
-import com.zenstream.zenstreammobile.ui.components.StatusArt
-import com.zenstream.zenstreammobile.ui.components.StatusIllustration
 import com.zenstream.zenstreammobile.ui.components.episodeCardSubtitle
 import com.zenstream.zenstreammobile.ui.components.episodeCardTitle
 import com.zenstream.zenstreammobile.ui.components.itemSubtitle
@@ -271,10 +268,11 @@ fun DownloadsScreen(
                     Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusIllustration(
-                        if (connection.mode == ConnectionMode.OFFLINE) StatusArt.Offline
-                        else StatusArt.ServerUnavailable,
-                        Modifier.width(56.dp),
+                    Icon(
+                        painterResource(LucideR.drawable.lucide_ic_wifi_off),
+                        null,
+                        Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         stringResource(
@@ -641,12 +639,10 @@ private fun ColumnScope.SavedDownloadLibrary(
             }
         if (!loading && failed)
             item(key = "error") {
-                IllustratedStatus(
-                    title = stringResource(R.string.offline_request_failed),
-                    modifier = Modifier.fillMaxWidth(),
-                    compact = true,
-                    onRetry = { retry++ },
-                )
+                Column(Modifier.padding(20.dp)) {
+                    Text(stringResource(R.string.offline_request_failed))
+                    TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
+                }
             }
         if (!loading && !failed && rows.isEmpty())
             item(key = "empty") {

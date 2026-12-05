@@ -92,7 +92,6 @@ import com.zenstream.zenstreammobile.model.PlaylistSummary
 import com.zenstream.zenstreammobile.model.appendPlaylistPage
 import com.zenstream.zenstreammobile.model.playlistStartIndex
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
-import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
@@ -256,12 +255,9 @@ private fun PlaylistPickerDialog(
                             CircularProgressIndicator()
                         }
                     error && summaries.isEmpty() ->
-                        IllustratedStatus(
-                            title = stringResource(R.string.playlists_load_failed),
-                            modifier = Modifier.fillMaxWidth(),
-                            compact = true,
-                            onRetry = { scope.launch { refresh() } },
-                        )
+                        TextButton(onClick = { scope.launch { refresh() } }) {
+                            Text(stringResource(R.string.playlists_load_failed))
+                        }
                     selectedTracks.isEmpty() ->
                         Text(stringResource(R.string.playlist_no_audio_tracks))
                     summaries.isEmpty() -> Text(stringResource(R.string.playlists_empty))
@@ -1565,14 +1561,14 @@ private fun PlaylistDetailContent(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (pageError)
-                                        IllustratedRetryRow(
-                                            message =
-                                                stringResource(R.string.library_load_more_failed),
-                                            onRetry = {
+                                        TextButton(
+                                            onClick = {
                                                 onRetryPage()
                                                 retryPage++
-                                            },
-                                        )
+                                            }
+                                        ) {
+                                            Text(stringResource(R.string.retry))
+                                        }
                                     else if (pageBusy)
                                         CircularProgressIndicator(Modifier.size(24.dp))
                                 }

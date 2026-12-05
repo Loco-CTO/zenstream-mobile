@@ -608,7 +608,6 @@ fun PlaybackScreen(
                         .zIndex(16f)
                         .background(Color.Black.copy(alpha = .86f)),
                 art = StatusArt.PlaybackFailed,
-                compact = true,
                 player = true,
                 actions = {
                     if (state.local) {

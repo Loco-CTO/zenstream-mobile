@@ -130,7 +130,6 @@ import com.zenstream.zenstreammobile.ui.SearchUiState
 import com.zenstream.zenstreammobile.ui.SearchViewModel
 import com.zenstream.zenstreammobile.ui.components.AudioCard
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
-import com.zenstream.zenstreammobile.ui.components.IllustratedRetryRow
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MediaRowView
@@ -1149,11 +1148,18 @@ private fun imageBlurHashForSearch(item: MediaItem): String? = imageBlurHash(ite
 
 @Composable
 private fun SearchErrorBanner(onRetry: () -> Unit) {
-    IllustratedRetryRow(
-        message = stringResource(R.string.search_load_failed),
-        onRetry = onRetry,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(R.string.search_load_failed),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+    }
 }
 
 @Composable
@@ -1952,11 +1958,18 @@ private fun EmptyState(title: String, detail: String) {
 
 @Composable
 private fun InlineLoadMoreError(onRetry: () -> Unit) {
-    IllustratedRetryRow(
-        message = stringResource(R.string.library_load_more_failed),
-        onRetry = onRetry,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.library_load_more_failed),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+    }
 }
 
 @Composable
