@@ -1084,6 +1084,7 @@ class CatalogApi(
         limit: Int,
         sort: LibrarySort,
         filters: LibraryFilters = LibraryFilters(),
+        includeFilterOptions: Boolean = startIndex == 0,
     ): PagedLibrary =
         withContext(Dispatchers.IO) {
             val page = startIndex / limit + 1
@@ -1097,7 +1098,7 @@ class CatalogApi(
                 filters.artists.distinct().forEach { add("artist" to it) }
                 filters.albumArtists.distinct().forEach { add("albumArtist" to it) }
                 filters.albumTypes.distinct().forEach { add("albumType" to it) }
-                if (startIndex == 0) add("includeFilterOptions" to "true")
+                if (includeFilterOptions) add("includeFilterOptions" to "true")
             }
             if (library.collectionType == "music") {
                 val json =

@@ -267,6 +267,20 @@
     <string name="no_libraries_hint">Add a media library and refresh this page.</string>
     <string name="library_item_count">%1$d items</string>
     <string name="library_filters">Filters</string>
+    <string name="filter_release_year">Release year</string>
+    <string name="filter_clear_all">Clear all</string>
+    <string name="filter_remove">Remove %1$s: %2$s</string>
+    <string name="filter_decade">%1$ds</string>
+    <string name="filter_year_since">%1$d and later</string>
+    <string name="filter_year_through">%1$d and earlier</string>
+    <string name="filter_year_between">%1$d–%2$d</string>
+    <string name="filter_year_order">Enter valid years. The end year must be the same as or later than the start year.</string>
+    <string name="filter_reset">Reset</string>
+    <string name="filter_show_results">Show results</string>
+    <plurals name="filter_show_count">
+        <item quantity="one">Show %1$d title</item>
+        <item quantity="other">Show %1$d titles</item>
+    </plurals>
     <string name="filter_genre">Genre</string>
     <string name="filter_official_rating">Official rating</string>
     <string name="filter_search_genres">Search genres</string>

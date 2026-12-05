@@ -207,6 +207,13 @@ interface LibraryDataSource : CatalogRefreshSource {
         filters: LibraryFilters = LibraryFilters(),
     ): PagedLibrary
 
+    suspend fun libraryResultCount(
+        session: AuthSession,
+        library: Library,
+        sort: LibrarySort,
+        filters: LibraryFilters,
+    ): Int = libraryPage(session, library, 0, 1, sort, filters).totalRecordCount
+
     suspend fun cachedLibrarySort(userId: String, libraryId: String): LibrarySort?
 
     suspend fun saveLibrarySort(userId: String, libraryId: String, sort: LibrarySort)
@@ -1117,6 +1124,25 @@ class CatalogRepository(
     ): PagedLibrary =
         authenticatedCatalogRequest(session) { current ->
             api.fetchLibraryPage(current, library, startIndex, limit, sort, filters)
+        }
+
+    override suspend fun libraryResultCount(
+        session: AuthSession,
+        library: Library,
+        sort: LibrarySort,
+        filters: LibraryFilters,
+    ): Int =
+        authenticatedCatalogRequest(session) { current ->
+            api.fetchLibraryPage(
+                    current,
+                    library,
+                    0,
+                    1,
+                    sort,
+                    filters,
+                    includeFilterOptions = false,
+                )
+                .totalRecordCount
         }
 
     override suspend fun search(session: AuthSession, query: String, page: Int) =
