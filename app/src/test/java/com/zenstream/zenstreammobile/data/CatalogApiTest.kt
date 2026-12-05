@@ -526,6 +526,7 @@ class CatalogApiTest {
         assertEquals(
             setOf(
                 "playbackAccessMode",
+                "viewerTracking",
                 "engine",
                 "device",
                 "sourceId",
@@ -541,6 +542,7 @@ class CatalogApiTest {
             ),
             bodyKeys,
         )
+        assertEquals("hls-v1", body.getString("viewerTracking"))
         assertEquals("media3", body.getString("engine"))
         assertEquals("source-1", body.getString("sourceId"))
         assertEquals("audio-transcode", body.getString("requestedMode"))

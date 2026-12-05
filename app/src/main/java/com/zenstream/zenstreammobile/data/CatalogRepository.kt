@@ -1719,6 +1719,9 @@ class CatalogRepository(
             api.cancelPlaybackSession(current, sessionId)
         }
 
+    internal suspend fun playbackSocketTicket(session: AuthSession): String =
+        authenticatedCatalogRequest(session, api::playbackSocketTicket)
+
     suspend fun heartbeatPlaybackViewer(
         session: AuthSession,
         viewerSessionId: String,

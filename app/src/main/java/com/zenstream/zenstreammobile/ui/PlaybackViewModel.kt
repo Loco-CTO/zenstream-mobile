@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.HlsViewerControl
 import com.zenstream.zenstreammobile.data.InitialVideoProfileUnavailable
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SyncplayManager
@@ -36,6 +37,7 @@ import com.zenstream.zenstreammobile.model.SubtitleCue
 import com.zenstream.zenstreammobile.model.SubtitleStyle
 import com.zenstream.zenstreammobile.model.SyncplayGroup
 import com.zenstream.zenstreammobile.model.TrickplayManifest
+import com.zenstream.zenstreammobile.model.ViewerCommand
 import com.zenstream.zenstreammobile.model.ViewerCommandAck
 import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.PlaybackSourcePreference
@@ -263,6 +265,7 @@ class PlaybackViewModel(
     private var engineJob: Job? = null
     private var progressJob: Job? = null
     private var viewerHeartbeatJob: Job? = null
+    private var hlsViewerControl: HlsViewerControl? = null
     private var playbackAccessJob: Job? = null
     private var progressFlushJob: Job? = null
     private val progressReportingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -436,6 +439,7 @@ class PlaybackViewModel(
         engineJob = viewModelScope.launch {
             var lastMedia3Failure = 0L
             playbackEngine?.state?.collectLatest { state ->
+                val wasPaused = viewerPaused()
                 _uiState.value =
                     _uiState.value.copy(
                         engine = state,
@@ -448,6 +452,14 @@ class PlaybackViewModel(
                                     playbackEngineUiError(state.error, state.media3?.terminalReason)
                             },
                     )
+                if (
+                    hlsViewerControl != null &&
+                        wasPaused != viewerPaused() &&
+                        !_uiState.value.loading
+                ) {
+                    hlsViewerControl?.sendState()
+                    if (viewerPaused()) flushProgress()
+                }
                 playbackAccessRecovery.observeProgress(
                     playbackAccessIdentity(),
                     state.positionSeconds,
@@ -1107,6 +1119,7 @@ class PlaybackViewModel(
         progressJob = viewModelScope.launch {
             while (true) {
                 delay(10_000)
+                if (!viewerPaused()) hlsViewerControl?.sendState()
                 reportProgress()
             }
         }
@@ -1246,13 +1259,62 @@ class PlaybackViewModel(
 
     private fun startViewerHeartbeat() {
         viewerHeartbeatJob?.cancel()
-        val viewerSessionId = _uiState.value.playback?.viewerSessionId ?: return
+        hlsViewerControl = null
+        val playback = _uiState.value.playback ?: return
+        val viewerSessionId = playback.viewerSessionId ?: return
         handledViewerCommands.clear()
         viewerCommandAcks.clear()
+        if (playback.viewerTracking == "hls-v1") {
+            startHlsViewerControl(viewerSessionId)
+        } else {
+            startLegacyViewerHeartbeat(viewerSessionId)
+        }
+    }
+
+    private fun startHlsViewerControl(viewerSessionId: String) {
+        val acknowledgments = linkedMapOf<String, ViewerCommandAck>()
+        val control =
+            HlsViewerControl(
+                session = remoteSession,
+                viewerId = viewerSessionId,
+                getTicket = { repository.playbackSocketTicket(remoteSession) },
+                getState = {
+                    HlsViewerControl.State(
+                        currentPlayerPositionSeconds(),
+                        _uiState.value.engine.durationSeconds,
+                        viewerPaused(),
+                    )
+                },
+                onCommands = { commands ->
+                    if (_uiState.value.playback?.viewerSessionId == viewerSessionId) {
+                        for (command in commands) {
+                            val ack =
+                                acknowledgments.getOrPut(command.id) {
+                                    applyViewerCommand(command)
+                                }
+                            if (acknowledgments.size > 64)
+                                acknowledgments.remove(acknowledgments.keys.first())
+                            hlsViewerControl?.sendState(ack)
+                            if (command.action == "stop") break
+                        }
+                    }
+                },
+            )
+        hlsViewerControl = control
+        viewerHeartbeatJob = viewModelScope.launch {
+            try {
+                control.run()
+            } finally {
+                if (hlsViewerControl === control) hlsViewerControl = null
+            }
+        }
+    }
+
+    private fun startLegacyViewerHeartbeat(viewerSessionId: String) {
         viewerHeartbeatJob = viewModelScope.launch {
             while (true) {
-                val playback = _uiState.value.playback
-                if (playback?.viewerSessionId != viewerSessionId) return@launch
+                val activePlayback = _uiState.value.playback
+                if (activePlayback?.viewerSessionId != viewerSessionId) return@launch
                 val state = _uiState.value.engine
                 val commandAcks = viewerCommandAcks.toList()
                 viewerCommandAcks.clear()
@@ -1263,7 +1325,7 @@ class PlaybackViewModel(
                         currentPlayerPositionSeconds(),
                         state.durationSeconds,
                         !state.isPlaying,
-                        playback.sessionId,
+                        activePlayback.sessionId,
                         commandAcks,
                     )
                 }
@@ -1279,28 +1341,41 @@ class PlaybackViewModel(
                 }
                 for (command in result.commands) {
                     if (!handledViewerCommands.add(command.id)) continue
-                    var success = true
-                    var error: String? = null
-                    try {
-                        when (command.action.lowercase()) {
-                            "pause" -> playbackEngine?.pause()
-                            "resume" -> playbackEngine?.play()
-                            "stop" -> {
-                                requestClose()
-                                break
-                            }
-                            else -> error = "Unsupported playback command."
-                        }
-                        if (error != null) success = false
-                    } catch (caught: Exception) {
-                        success = false
-                        error = caught.message ?: "Playback command failed."
-                    }
-                    viewerCommandAcks += ViewerCommandAck(command.id, success, error)
+                    viewerCommandAcks += applyViewerCommand(command)
+                    if (command.action == "stop") break
                 }
                 delay(2_000)
             }
         }
+    }
+
+    private fun viewerPaused(): Boolean {
+        val state = _uiState.value.engine
+        return !(state.media3?.playWhenReady ?: state.isPlaying)
+    }
+
+    private fun applyViewerCommand(command: ViewerCommand): ViewerCommandAck {
+        val error =
+            try {
+                when (command.action.lowercase()) {
+                    "pause" -> {
+                        checkNotNull(playbackEngine).pause()
+                        null
+                    }
+                    "resume" -> {
+                        checkNotNull(playbackEngine).play()
+                        null
+                    }
+                    "stop" -> {
+                        requestClose()
+                        null
+                    }
+                    else -> "Unsupported playback command."
+                }
+            } catch (caught: IllegalStateException) {
+                caught.message ?: "Playback command failed."
+            }
+        return ViewerCommandAck(command.id, error == null, error)
     }
 
     private suspend fun reportProgress() {

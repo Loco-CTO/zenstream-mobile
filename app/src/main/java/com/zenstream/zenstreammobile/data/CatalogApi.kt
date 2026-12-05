@@ -111,6 +111,7 @@ internal const val AUDIO_TELEMETRY_REQUEST_TIMEOUT_MILLIS = 3_000L
 private const val CATALOG_ARTIST = "artist"
 private const val AUTH_FLOW_HEADER = "X-ZenStream-Auth-Flow"
 private const val AUTH_FLOW_VERSION = "refresh-v1"
+private const val DURATION_SECONDS_FIELD = "durationSeconds"
 
 class CatalogApi(
     private val httpClient: OkHttpClient =
@@ -434,9 +435,10 @@ class CatalogApi(
                 sessionState = json.optString("sessionState").ifBlank { null },
                 sessionId = sessionId,
                 viewerSessionId = json.optString("viewerSessionId").ifBlank { null },
+                viewerTracking = json.optNullableString("viewerTracking"),
                 url = json.optString("url").ifBlank { null },
                 mimeType = json.optString("mimeType").ifBlank { null },
-                durationSeconds = json.optDoubleOrNull("durationSeconds"),
+                durationSeconds = json.optDoubleOrNull(DURATION_SECONDS_FIELD),
                 startPositionSeconds = json.optDoubleOrNull("startPositionSeconds") ?: 0.0,
                 expiresAt = json.optString("expiresAt").ifBlank { null },
                 accessExpiresIn = json.optLongOrNull("accessExpiresIn"),
@@ -600,6 +602,11 @@ class CatalogApi(
             )
         }
 
+    internal suspend fun playbackSocketTicket(session: AuthSession): String =
+        withContext(Dispatchers.IO) {
+            requestJson(session, "/api/auth/socket-ticket", method = "POST").getString("ticket")
+        }
+
     suspend fun heartbeatPlaybackViewer(
         session: AuthSession,
         viewerSessionId: String,
@@ -628,7 +635,7 @@ class CatalogApi(
                     .put("commandAcks", acks)
             durationSeconds
                 .takeIf { it.isFinite() && it > 0 }
-                ?.let { body.put("durationSeconds", it) }
+                ?.let { body.put(DURATION_SECONDS_FIELD, it) }
             workerSessionId?.let { body.put("workerSessionId", it) }
             val json =
                 requestJson(
@@ -802,7 +809,7 @@ class CatalogApi(
             val body = JSONObject().put("positionSeconds", positionSeconds.coerceAtLeast(0.0))
             durationSeconds
                 ?.takeIf { it.isFinite() && it > 0 }
-                ?.let { body.put("durationSeconds", it) }
+                ?.let { body.put(DURATION_SECONDS_FIELD, it) }
             // Progress is deliberately separate from explicit state mutations.
             // `isPaused` and `playSessionId` remain part of the caller contract
             // for video compatibility, but the catalog progress endpoint owns
@@ -2514,9 +2521,9 @@ internal fun catalogMediaItem(item: JSONObject): MediaItem {
             }
             .ifBlank { null }
     val durationSeconds =
-        item.optDoubleOrNull("durationSeconds")
-            ?: metadata.optDoubleOrNull("durationSeconds")
-            ?: state.optDoubleOrNull("durationSeconds")
+        item.optDoubleOrNull(DURATION_SECONDS_FIELD)
+            ?: metadata.optDoubleOrNull(DURATION_SECONDS_FIELD)
+            ?: state.optDoubleOrNull(DURATION_SECONDS_FIELD)
     val albumId =
         item.optString("albumId").ifBlank { metadata.optString("albumId") }.ifBlank { null }
     val artistId =
@@ -2714,7 +2721,7 @@ internal fun parseMediaSource(source: JSONObject): MediaSource {
         id = source.optString("id").ifBlank { null },
         url = source.optString("url").ifBlank { null },
         mediaStreams = streams,
-        durationSeconds = source.optDoubleOrNull("durationSeconds"),
+        durationSeconds = source.optDoubleOrNull(DURATION_SECONDS_FIELD),
         container = source.optString("container").ifBlank { null },
         transcodingContainer = source.optString("transcodingContainer").ifBlank { null },
         bitrate = source.optIntOrNull("bitrate"),
@@ -3052,6 +3059,7 @@ internal fun playbackNegotiationBody(
 ): JSONObject =
     JSONObject()
         .put("playbackAccessMode", "lease-v1")
+        .put("viewerTracking", "hls-v1")
         .put("engine", capabilities.engine)
         .put("device", device)
         .put("sourceId", options.sourceId)
