@@ -94,6 +94,32 @@ class HlsViewerControlTest {
     }
 
     @Test
+    fun retriesRejectedSocketUpgradeWithAFreshTicket() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            val session =
+                AuthSession(server.url("/").toString().trimEnd('/'), "token", "user-1", "Ada")
+            var attempts = 0
+            val control =
+                HlsViewerControl(
+                    session = session,
+                    viewerId = "viewer-1",
+                    getTicket = {
+                        attempts += 1
+                        if (attempts == 1) "first-ticket"
+                        else throw CatalogException(401, "authentication required")
+                    },
+                    getState = { error("The rejected socket must never report state") },
+                    onCommands = { error("The rejected socket must never receive commands") },
+                )
+
+            withTimeout(5_000) { control.run() }
+            assertEquals(2, attempts)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
     fun retriesTemporaryTicketFailuresAndStopsOnUnauthorizedTicket() = runTest {
         val session = AuthSession("http://localhost", "token", "user-1", "Ada")
         var attempts = 0
