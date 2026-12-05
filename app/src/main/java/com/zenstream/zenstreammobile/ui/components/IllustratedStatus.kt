@@ -34,6 +34,9 @@ internal enum class StatusArt(@param:DrawableRes @get:DrawableRes val drawable: 
     PlaybackFailed(R.drawable.zeni_playback_failed),
     NoResults(R.drawable.zeni_no_results),
     EmptyWatchlist(R.drawable.zeni_empty_watchlist),
+    EmptyLibrary(R.drawable.zeni_empty_library),
+    NoDownloads(R.drawable.zeni_no_downloads),
+    SignInAgain(R.drawable.zeni_sign_in_again),
 }
 
 @Composable

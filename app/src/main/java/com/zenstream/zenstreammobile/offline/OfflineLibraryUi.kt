@@ -30,6 +30,8 @@ import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.episodeCardSubtitle
 import com.zenstream.zenstreammobile.ui.components.episodeCardTitle
 import com.zenstream.zenstreammobile.ui.components.itemSubtitle
@@ -314,9 +316,19 @@ fun DownloadsScreen(
                     ) {
                         CircularProgressIndicator(Modifier.size(24.dp))
                     }
-                profile == null -> OfflineLibraryMessage(stringResource(R.string.offline_empty))
+                profile == null ->
+                    IllustratedStatus(
+                        title = stringResource(R.string.offline_no_downloads_title),
+                        detail = stringResource(R.string.offline_empty),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        art = StatusArt.NoDownloads,
+                    )
                 profile.locked && page != DownloadPage.SETTINGS ->
-                    OfflineLibraryMessage(stringResource(R.string.offline_locked))
+                    IllustratedStatus(
+                        title = stringResource(R.string.offline_locked),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        art = StatusArt.SignInAgain,
+                    )
                 page == DownloadPage.LIBRARY && containers.isNotEmpty() && loadingParent ->
                     Box(
                         Modifier.fillMaxWidth().padding(32.dp),
@@ -646,12 +658,27 @@ private fun ColumnScope.SavedDownloadLibrary(
             }
         if (!loading && !failed && rows.isEmpty())
             item(key = "empty") {
-                OfflineLibraryMessage(
-                    stringResource(
-                        if (query.isNotBlank()) R.string.offline_no_matches
-                        else R.string.offline_empty
+                if (
+                    parent == null &&
+                        libraryId == null &&
+                        query.isBlank() &&
+                        resume.isEmpty() &&
+                        nextUp.isEmpty()
+                ) {
+                    IllustratedStatus(
+                        title = stringResource(R.string.offline_no_downloads_title),
+                        detail = stringResource(R.string.offline_empty),
+                        modifier = Modifier.fillParentMaxWidth().padding(top = 32.dp),
+                        art = StatusArt.NoDownloads,
                     )
-                )
+                } else {
+                    OfflineLibraryMessage(
+                        stringResource(
+                            if (query.isNotBlank()) R.string.offline_no_matches
+                            else R.string.offline_empty
+                        )
+                    )
+                }
             }
         rows.forEachIndexed { index, item ->
             if (

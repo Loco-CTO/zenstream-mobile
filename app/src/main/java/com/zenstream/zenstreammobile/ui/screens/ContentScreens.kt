@@ -1719,18 +1719,22 @@ fun LibraryScreen(
                     )
 
                 !state.loading && state.libraries.isEmpty() ->
-                    EmptyState(
-                        stringResource(R.string.no_libraries),
-                        stringResource(R.string.no_libraries_hint),
+                    IllustratedStatus(
+                        title = stringResource(R.string.no_libraries),
+                        detail = stringResource(R.string.no_libraries_hint),
+                        modifier = Modifier.fillMaxSize(),
+                        art = StatusArt.EmptyLibrary,
                     )
 
                 !state.loading && state.items.isEmpty() && state.activeFilterCount > 0 ->
                     LibraryFilteredEmptyState(onClear = { vm.setFilters(LibraryFilters()) })
 
                 !state.loading && state.items.isEmpty() ->
-                    EmptyState(
-                        stringResource(R.string.empty_library),
-                        stringResource(R.string.empty_library_hint),
+                    IllustratedStatus(
+                        title = stringResource(R.string.empty_library),
+                        detail = stringResource(R.string.empty_library_hint),
+                        modifier = Modifier.fillMaxSize(),
+                        art = StatusArt.EmptyLibrary,
                     )
 
                 else -> {
