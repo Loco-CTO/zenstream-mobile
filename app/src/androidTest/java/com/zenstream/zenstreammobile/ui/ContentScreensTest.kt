@@ -227,7 +227,19 @@ class ContentScreensTest {
             composeRule.onAllNodesWithText("Other fixture").fetchSemanticsNodes().isNotEmpty()
         }
 
+        val sortButton =
+            composeRule.onNodeWithContentDescription(context.getString(R.string.sort_by))
+        val filtersBounds = filterButton.getUnclippedBoundsInRoot()
+        val sortBounds = sortButton.getUnclippedBoundsInRoot()
+        assertEquals(sortBounds.top, filtersBounds.top)
+        assertTrue("Filters should sit to the left of Sort", filtersBounds.right <= sortBounds.left)
+        composeRule.onNodeWithText(context.getString(R.string.library_filters)).assertDoesNotExist()
+        composeRule
+            .onNodeWithText(context.getString(R.string.filter_clear_all))
+            .assertDoesNotExist()
+
         filterButton.performClick()
+        buttonByText(context.getString(R.string.filter_release_year)).assertIsDisplayed()
         buttonByText(genre).performClick()
         buttonByText("Drama").performClick()
         composeRule.waitUntil(5_000) {
@@ -254,10 +266,21 @@ class ContentScreensTest {
             composeRule.onNodeWithContentDescription(
                 context.getString(R.string.filter_remove, genre, "Drama")
             )
-        val tagTop = dramaTag.getUnclippedBoundsInRoot().top
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        val tagBounds = dramaTag.getUnclippedBoundsInRoot()
+        val clearBounds =
+            composeRule
+                .onNodeWithText(context.getString(R.string.filter_clear_all))
+                .getUnclippedBoundsInRoot()
+        assertTrue("Clear all should sit after the tags", tagBounds.right <= clearBounds.left)
+        val tagTop = tagBounds.top
         val filtersBottom = filterButton.getUnclippedBoundsInRoot().bottom
         assertTrue("Applied tags should have space above them", tagTop - filtersBottom >= 7.dp)
         dramaTag.performClick()
+        composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
+        composeRule
+            .onNodeWithText(context.getString(R.string.filter_clear_all))
+            .assertDoesNotExist()
         composeRule.onNodeWithText("Other fixture").assertIsDisplayed()
     }
 

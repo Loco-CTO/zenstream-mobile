@@ -1697,8 +1697,9 @@ fun LibraryScreen(
                 LibraryHeader(
                     state = state,
                     onSortChanged = vm::setSort,
+                    onFilterClick = { filterSheetOpen = true },
                 )
-                LibraryFilterStrip(state, { filterSheetOpen = true }, vm::setFilters)
+                LibraryAppliedFilters(state, vm::setFilters)
             }
         }
         PullToRefreshLayout(
@@ -1806,6 +1807,7 @@ fun LibraryScreen(
 private fun LibraryHeader(
     state: com.zenstream.zenstreammobile.ui.LibraryUiState,
     onSortChanged: (LibrarySort) -> Unit,
+    onFilterClick: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
@@ -1824,6 +1826,11 @@ private fun LibraryHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        LibraryFilterButton(
+            enabled = state.selected != null,
+            activeCount = state.activeFilterCount,
+            onClick = onFilterClick,
+        )
         IconButton(
             onClick = {
                 onSortChanged(

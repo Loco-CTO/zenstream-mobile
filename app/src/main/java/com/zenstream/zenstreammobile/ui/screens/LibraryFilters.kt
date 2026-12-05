@@ -17,13 +17,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -141,84 +143,78 @@ private fun LibraryFilters.toggle(facet: LibraryFacet, value: String): LibraryFi
 }
 
 @Composable
-internal fun LibraryFilterStrip(
-    state: LibraryUiState,
-    onOpen: () -> Unit,
-    onChange: (LibraryFilters) -> Unit,
-) {
-    if (state.selected == null) return
-    val filters = state.filters
-    val entries =
-        libraryFacets(state.selected.collectionType == "music").flatMap { facet ->
-            filterValues(facet, filters).map { LibraryFilterSelection(facet, it) }
-        }
-    val filterLabel = stringResource(R.string.library_filters)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalButton(
-                onClick = onOpen,
-                modifier =
-                    Modifier.heightIn(min = 48.dp).semantics { contentDescription = filterLabel },
-            ) {
-                Icon(
-                    painterResource(LucideR.drawable.lucide_ic_sliders_horizontal),
-                    null,
-                    Modifier.size(16.dp),
-                )
-                Text(filterLabel, Modifier.padding(start = 8.dp))
-                if (entries.isNotEmpty()) {
-                    Surface(
-                        modifier = Modifier.padding(start = 8.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Text(
-                            entries.size.toString(),
-                            Modifier.padding(horizontal = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+internal fun LibraryFilterButton(enabled: Boolean, activeCount: Int, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = if (activeCount > 0) colors.primary else colors.onSurfaceVariant
+            ),
+    ) {
+        BadgedBox(
+            badge = {
+                if (activeCount > 0) {
+                    Badge(containerColor = colors.primary, contentColor = colors.onPrimary) {
+                        Text(activeCount.toString())
                     }
                 }
             }
-            if (entries.isNotEmpty()) {
-                TextButton(
-                    onClick = { onChange(LibraryFilters()) },
-                    modifier = Modifier.padding(start = 6.dp).heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.filter_clear_all))
-                }
+        ) {
+            Icon(
+                painterResource(LucideR.drawable.lucide_ic_sliders_horizontal),
+                stringResource(R.string.library_filters),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LibraryAppliedFilters(
+    state: LibraryUiState,
+    onChange: (LibraryFilters) -> Unit,
+) {
+    val library = state.selected ?: return
+    if (state.activeFilterCount == 0) return
+    val filters = state.filters
+    val entries =
+        libraryFacets(library.collectionType == "music").flatMap { facet ->
+            filterValues(facet, filters).map { LibraryFilterSelection(facet, it) }
+        }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LazyRow(
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(entries, key = { it.facet.name + ":" + it.value }) { (facet, value) ->
+                val remove =
+                    stringResource(R.string.filter_remove, stringResource(facet.label), value)
+                InputChip(
+                    selected = true,
+                    onClick = { onChange(filters.toggle(facet, value)) },
+                    label = { Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = {
+                        Icon(
+                            painterResource(LucideR.drawable.lucide_ic_x),
+                            null,
+                            Modifier.size(16.dp),
+                        )
+                    },
+                    modifier =
+                        Modifier.heightIn(min = 48.dp).semantics { contentDescription = remove },
+                )
             }
         }
-        if (entries.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(entries, key = { it.facet.name + ":" + it.value }) { (facet, value) ->
-                    val remove =
-                        stringResource(R.string.filter_remove, stringResource(facet.label), value)
-                    InputChip(
-                        selected = true,
-                        onClick = { onChange(filters.toggle(facet, value)) },
-                        label = { Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        trailingIcon = {
-                            Icon(
-                                painterResource(LucideR.drawable.lucide_ic_x),
-                                null,
-                                Modifier.size(16.dp),
-                            )
-                        },
-                        modifier =
-                            Modifier.heightIn(min = 48.dp).semantics {
-                                contentDescription = remove
-                            },
-                    )
-                }
-            }
+        TextButton(
+            onClick = { onChange(LibraryFilters()) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(R.string.filter_clear_all))
         }
     }
 }
