@@ -29,6 +29,7 @@ import com.zenstream.zenstreammobile.data.DEFAULT_SESSION_DATA_STORE_NAME
 import com.zenstream.zenstreammobile.data.INSTRUMENTATION_SESSION_DATA_STORE_NAME
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
+import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.OfflineRuntime
 import com.zenstream.zenstreammobile.ui.locale.ZenStreamLocale
 import com.zenstream.zenstreammobile.ui.screens.PlaybackScreen
@@ -322,7 +323,7 @@ class PlaybackActivity : ComponentActivity() {
                             session = session,
                             syncplay =
                                 session
-                                    ?.takeIf { args.offlineProfileId == null }
+                                    ?.takeIf { OfflineNetworkPolicy.allowed }
                                     ?.let(repository::syncplayManager),
                             offlineProfileId = profile?.id,
                             offlineOnly = args.offlineProfileId != null,

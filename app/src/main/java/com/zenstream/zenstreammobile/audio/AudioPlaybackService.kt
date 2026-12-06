@@ -140,7 +140,7 @@ class AudioPlaybackService : MediaLibraryService() {
     private var playerScope: String? = null
     private var activeAudioSource: NormalizedAudioSource? = null
     private var activeAudioStreamingPolicy: AudioStreamingPolicy? = null
-    private lateinit var streamingNetworkPolicy: StreamingNetworkPolicy
+    private val streamingNetworkPolicy by lazy { StreamingNetworkPolicy(applicationContext) }
     private var audioProfileCapabilities: Triple<String, Long, Set<String>>? = null
     private var activePlayerGeneration: Long? = null
     private var firstPlayingGeneration: Long? = null
@@ -255,7 +255,6 @@ class AudioPlaybackService : MediaLibraryService() {
         super.onCreate()
         sessionStore = SessionStore(applicationContext)
         repository = CatalogRepository(CatalogApi(), sessionStore, offline = offline)
-        streamingNetworkPolicy = StreamingNetworkPolicy(applicationContext)
         httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
         val localAndRemote = DefaultDataSource.Factory(this, httpFactory)
         dataSourceFactory = DataSource.Factory {

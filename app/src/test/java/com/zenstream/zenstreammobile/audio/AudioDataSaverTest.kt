@@ -12,6 +12,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
+private const val PROFILE_FIELD = "audioStreamingProfile"
+private const val TRANSPORT_FIELD = "transport"
+private const val MIME_TYPE_FIELD = "mimeType"
+private const val TARGET_BITRATE_FIELD = "audioTargetBitrate"
+private const val HLS_TRANSPORT = "hls"
+
 class AudioDataSaverTest {
     @Test
     fun mobileAutoUsesConnectionSpeedAndExplicitQualityTakesPriority() {
@@ -49,12 +55,12 @@ class AudioDataSaverTest {
     fun mobile96ProfileRequiresItsOwnAcknowledgmentAndBitrate() {
         val response =
             direct().apply {
-                remove("audioStreamingProfile")
+                remove(PROFILE_FIELD)
                 put("mobileStreamingProfile", AUDIO_LOW_BITRATE_PROFILE)
-                put("transport", "hls")
+                put(TRANSPORT_FIELD, HLS_TRANSPORT)
                 put("mode", "audio-transcode")
-                put("mimeType", "application/vnd.apple.mpegurl")
-                put("audioTargetBitrate", 96_000)
+                put(MIME_TYPE_FIELD, "application/vnd.apple.mpegurl")
+                put(TARGET_BITRATE_FIELD, 96_000)
             }
         assertEquals(
             96_000,
@@ -62,7 +68,7 @@ class AudioDataSaverTest {
         )
         assertThrows(AudioDataSaverUnavailable::class.java) {
             requireAudioStreamingAcknowledgment(
-                response.put("audioTargetBitrate", 128_000),
+                response.put(TARGET_BITRATE_FIELD, 128_000),
                 AUDIO_LOW_BITRATE_PROFILE,
             )
         }
@@ -137,13 +143,13 @@ class AudioDataSaverTest {
         val hls =
             requireAudioStreamingAcknowledgment(
                 direct()
-                    .put("transport", "hls")
+                    .put(TRANSPORT_FIELD, HLS_TRANSPORT)
                     .put("mode", "audio-transcode")
-                    .put("mimeType", "Application/Vnd.Apple.Mpegurl; charset=utf-8")
-                    .put("audioTargetBitrate", 128_000),
+                    .put(MIME_TYPE_FIELD, "Application/Vnd.Apple.Mpegurl; charset=utf-8")
+                    .put(TARGET_BITRATE_FIELD, 128_000),
                 AUDIO_DATA_SAVER_PROFILE,
             )
-        assertEquals("hls", hls.transport)
+        assertEquals(HLS_TRANSPORT, hls.transport)
         assertEquals(128_000, hls.targetBitrate)
     }
 
@@ -151,17 +157,17 @@ class AudioDataSaverTest {
     fun neverAcceptsAnUnacknowledgedOrContradictoryResponse() {
         for (response in
             listOf(
-                direct().also { it.remove("audioStreamingProfile") },
-                direct().put("audioStreamingProfile", "data-saver-v2"),
-                direct().put("transport", "unknown"),
-                direct().put("transport", "hls"),
+                direct().also { it.remove(PROFILE_FIELD) },
+                direct().put(PROFILE_FIELD, "data-saver-v2"),
+                direct().put(TRANSPORT_FIELD, "unknown"),
+                direct().put(TRANSPORT_FIELD, HLS_TRANSPORT),
                 direct().put("mode", "video-transcode"),
                 direct().put("url", " "),
                 direct().put("url", "/uncapped.m3u8?ticket=opaque"),
-                direct().put("mimeType", "audio/x-mpegurl"),
-                direct().put("mimeType", "video/mp4"),
-                direct().put("audioTargetBitrate", 200_000),
-                direct().put("audioTargetBitrate", "128000"),
+                direct().put(MIME_TYPE_FIELD, "audio/x-mpegurl"),
+                direct().put(MIME_TYPE_FIELD, "video/mp4"),
+                direct().put(TARGET_BITRATE_FIELD, 200_000),
+                direct().put(TARGET_BITRATE_FIELD, "128000"),
             )) {
             assertThrows(AudioDataSaverUnavailable::class.java) {
                 requireAudioStreamingAcknowledgment(response, AUDIO_DATA_SAVER_PROFILE)
@@ -171,9 +177,9 @@ class AudioDataSaverTest {
 
     private fun direct() =
         JSONObject()
-            .put("audioStreamingProfile", AUDIO_DATA_SAVER_PROFILE)
-            .put("transport", "direct")
+            .put(PROFILE_FIELD, AUDIO_DATA_SAVER_PROFILE)
+            .put(TRANSPORT_FIELD, "direct")
             .put("mode", "direct")
             .put("url", "/opaque-audio")
-            .put("mimeType", "audio/mpeg")
+            .put(MIME_TYPE_FIELD, "audio/mpeg")
 }

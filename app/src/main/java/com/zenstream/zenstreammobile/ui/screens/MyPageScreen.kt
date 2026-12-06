@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -37,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -72,6 +69,10 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.HomeLayoutViewModel
 import com.zenstream.zenstreammobile.ui.SettingsViewModel
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import kotlinx.coroutines.launch
@@ -670,17 +671,9 @@ internal fun AvatarActionSheet(
     onUpload: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val sheetSurface = MaterialTheme.colorScheme.background
-    val actionSurface = MaterialTheme.colorScheme.surfaceVariant
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = sheetSurface,
-        contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = .72f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = .32f))
-        },
     ) {
         Column(
             modifier =
@@ -701,7 +694,7 @@ internal fun AvatarActionSheet(
             Spacer(Modifier.height(16.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = actionSurface,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(20.dp),
             ) {
                 Column(Modifier.fillMaxWidth()) {
@@ -731,16 +724,14 @@ internal fun AvatarDeleteConfirmationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
         title = { Text(stringResource(R.string.avatar_delete_confirmation_title)) },
         text = { Text(stringResource(R.string.avatar_delete_confirmation_message)) },
         confirmButton = {
-            TextButton(
+            PrimaryDialogButton(
                 onClick = onConfirm,
                 enabled = !deleting,
-                colors =
-                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 if (deleting) {
                     CircularProgressIndicator(
@@ -753,7 +744,7 @@ internal fun AvatarDeleteConfirmationDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !deleting) {
+            SecondaryDialogButton(onClick = onDismiss, enabled = !deleting) {
                 Text(stringResource(R.string.cancel))
             }
         },

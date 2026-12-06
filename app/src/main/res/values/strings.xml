@@ -810,4 +810,13 @@
     <string name="mobile_video_quality">Video quality on mobile data</string>
     <string name="mobile_music_quality_bitrate">%1$d kbps</string>
     <string name="mobile_video_quality_resolution">Up to %1$dp</string>
+    <string name="syncplay_download_stream_title">Stream to watch together?</string>
+    <string name="syncplay_download_stream_message">This download could not be matched to the room’s video. Streaming may use mobile data.</string>
+    <string name="syncplay_download_stream_confirm">Stream and join</string>
+    <string name="syncplay_download_stop_watching">Stop watching together</string>
+    <string name="syncplay_download_reconnect_title">Reconnecting to SyncPlay</string>
+    <string name="syncplay_download_reconnect_message">Your video is paused. It will sync to the room when you reconnect.</string>
+    <string name="syncplay_download_ended_title">SyncPlay room ended</string>
+    <string name="syncplay_download_ended_message">You can keep watching your download on your own.</string>
+    <string name="syncplay_download_continue_solo">Continue solo</string>
 </resources>

@@ -43,6 +43,14 @@ PiP, mini-player gestures, subtitle rendering, route changes, and session restor
 
 An opted-in SyncPlay participant opens the player for each new room media generation, even while the host is waiting with playback paused. Timeline and presence updates for the same media do not interrupt the Android audio handoff or relaunch the player.
 
+## SyncPlay with downloads
+
+Android can use a verified download in a connected SyncPlay room when the server's
+source ID and revision match. A mismatched or unverifiable download needs explicit
+streaming consent. Its participant releases the readiness barrier while deciding.
+A downloaded video pauses on connection loss and follows the latest room snapshot
+on reconnect. Explicit Offline mode uses solo playback.
+
 ## Audio playback
 
 `audio/AudioPlaybackService.kt` owns the full app queue and Android media session. ExoPlayer holds only the active negotiated stream. Keep queue snapshots metadata-only and never persist playback URLs.
