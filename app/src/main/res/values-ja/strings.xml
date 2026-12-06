@@ -106,7 +106,8 @@
     <string name="offline_server_unavailable">サーバーに接続できません · 保存済みメディアは利用できます</string>
     <string name="offline_size_estimate">推定サイズ: %1$s</string>
     <string name="offline_size_unknown">サイズ不明</string>
-    <string name="offline_snapshot_help">現在の内容を保存します。新しいエピソードやプレイリストの項目は「未保存の項目をダウンロード」を選択した場合のみダウンロードされます。</string>
+    <string name="offline_collection_sync_help">コレクションの確認時に、新しい項目を自動でダウンロードします。</string>
+    <string name="offline_partial_collection">一部の項目はダウンロードされていません</string>
     <string name="offline_storage_help">少なくとも1 GiBの空き容量を確保します。上限には保存済みの全プロフィールのメディアが含まれます。ダウンロードを削除しても、別のダウンロードで使用中のファイルは保持されます。</string>
     <string name="offline_storage_used">保存済みメディア: %1$s</string>
     <string name="offline_subtitle_languages">字幕の言語（ISOコード、カンマ区切り）</string>
@@ -698,7 +699,7 @@
     <string name="audio_remove_from_queue">キューから削除</string>
     <string name="audio_could_not_load_lyrics">歌詞を読み込めませんでした</string>
     <string name="audio_lyrics_unavailable">歌詞を利用できません</string>
-    <string name="audio_follow_current_line">現在の行を追従</string>
+    <string name="audio_follow_current_line">現在の歌詞へ</string>
     <string name="audio_original">オリジナル</string>
     <string name="audio_remuxed">再構成</string>
     <string name="audio_transcoded">トランスコード済み</string>

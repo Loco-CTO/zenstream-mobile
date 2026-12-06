@@ -50,6 +50,7 @@ val LocalDownloadUi = staticCompositionLocalOf<DownloadUiActions?> { null }
 internal enum class DownloadStatus(val label: Int) {
     Saved(R.string.offline_saved_badge),
     ContainsDownloads(R.string.offline_contains_downloads),
+    Partial(R.string.offline_partial_collection),
 }
 
 internal val LocalDownloadStatuses = compositionLocalOf<Map<String, DownloadStatus>?> { null }
@@ -83,6 +84,11 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
     val statuses = LocalDownloadStatuses.current
     val status = statuses?.get(spec.id)
     val savedLabel = status?.let { stringResource(it.label) }
+    val profile = connection.profile
+    val savedCollection = status != null && followsCollection(spec.kind, spec.type)
+    LaunchedEffect(spec.id, profile, savedCollection) {
+        if (profile != null && savedCollection) actions.runtime.checkDownloadedLibrary(profile)
+    }
     val scope = rememberCoroutineScope()
     var confirm by remember(spec.id, connection.profile, status) { mutableStateOf(false) }
     var busy by remember(spec.id, connection.profile) { mutableStateOf(false) }
@@ -159,7 +165,8 @@ internal fun DownloadedBadge(itemId: String, modifier: Modifier = Modifier) {
     val status = LocalDownloadStatuses.current?.get(itemId) ?: return
     CardBadgeSurface(modifier) {
         DownloadStatusIcon(
-            LucideR.drawable.lucide_ic_download,
+            if (status == DownloadStatus.Partial) LucideR.drawable.lucide_ic_circle_alert
+            else LucideR.drawable.lucide_ic_download,
             stringResource(status.label),
             modifier = Modifier.padding(5.dp),
         )
@@ -200,8 +207,11 @@ private fun downloadStatuses(
                     .map { rows ->
                         rows.associate { row ->
                             row.id to
-                                if (row.isContainer) DownloadStatus.ContainsDownloads
-                                else DownloadStatus.Saved
+                                when {
+                                    row.isPartial -> DownloadStatus.Partial
+                                    row.isContainer -> DownloadStatus.ContainsDownloads
+                                    else -> DownloadStatus.Saved
+                                }
                         }
                     }
                     .catch { value = null }
@@ -508,10 +518,11 @@ private fun DownloadSelectionSheet(
                     stringResource(R.string.offline_bitmap_original),
                     color = MaterialTheme.colorScheme.error,
                 )
-            Text(
-                stringResource(R.string.offline_snapshot_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            if (followsCollection(spec.kind, spec.type))
+                Text(
+                    stringResource(R.string.offline_collection_sync_help),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             Button(
                 enabled = !loading && !busy && profiles.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),

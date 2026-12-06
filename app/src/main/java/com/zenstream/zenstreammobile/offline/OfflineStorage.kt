@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val OFFLINE_FREE_RESERVE = 1073741824L
@@ -408,6 +409,13 @@ class OfflineStorage(
     /** Remove saved media under a catalog item, including references from other selections. */
     suspend fun removeDownloadedItem(profile: String, root: String) =
         withContext(Dispatchers.IO) {
+            database.withTransaction {
+                for (selection in dao.selectionsUnder(profile, root)) {
+                    val options =
+                        JSONObject(selection.options).put(COLLECTION_FOLLOW_DISABLED, true)
+                    dao.putSelection(selection.copy(options = options.toString()))
+                }
+            }
             var after = ""
             while (true) {
                 val items = dao.downloadedItemsUnder(profile, root, after, 100)
@@ -479,6 +487,18 @@ class OfflineStorage(
                             dao.removeSelectionItemReferences(profile, selectionId, item)
                             dao.deleteSelectionMember(profile, selectionId, item)
                             if (member != null) {
+                                val options = JSONObject(latest.options)
+                                if (
+                                    followsCollection(
+                                        latest.kind,
+                                        dao.item(profile, latest.rootId)?.type,
+                                    )
+                                ) {
+                                    val removed =
+                                        options.optJSONArray(COLLECTION_REMOVED_ITEMS)
+                                            ?: JSONArray()
+                                    options.put(COLLECTION_REMOVED_ITEMS, removed.put(item))
+                                }
                                 val cursor =
                                     if (
                                         latest.state in
@@ -494,6 +514,7 @@ class OfflineStorage(
                                     latest.copy(
                                         itemCount = (latest.itemCount - 1).coerceAtLeast(0),
                                         cursor = cursor,
+                                        options = options.toString(),
                                     )
                                 )
                             }
