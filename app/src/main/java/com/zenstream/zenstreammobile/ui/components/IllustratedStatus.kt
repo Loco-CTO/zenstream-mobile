@@ -4,7 +4,7 @@ import android.net.ConnectivityManager
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,11 +58,14 @@ internal fun IllustratedStatus(
     val titleColor = if (player) Color.White else MaterialTheme.colorScheme.onSurface
     val detailColor =
         if (player) Color.White.copy(alpha = .8f) else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val scrollState = rememberScrollState()
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        // In a lazy list, the parent supplies scrolling and measures this item unbounded.
+        val scrollModifier =
+            if (constraints.hasBoundedHeight) Modifier.verticalScroll(scrollState) else Modifier
         Column(
             modifier =
-                Modifier.verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = if (player) 8.dp else 16.dp),
+                scrollModifier.padding(horizontal = 20.dp, vertical = if (player) 8.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -15,12 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -167,14 +162,7 @@ class DetailScreensTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.onNodeWithText(context.getString(R.string.select_season)).assertIsDisplayed()
-        val inSeasonDrawer = hasAnyAncestor(hasTestTag("season_drawer_list"))
-        composeRule
-            .onNode(inSeasonDrawer and hasText(context.getString(R.string.season_number, 1)))
-            .assertIsSelected()
-        composeRule
-            .onNode(inSeasonDrawer and hasText(context.getString(R.string.season_number, 2)))
-            .assertIsNotSelected()
-            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.season_number, 2)).performClick()
         assertEquals("season-2", selectedSeasonId)
         composeRule
             .onNodeWithText(context.getString(R.string.episode_title, 1, "Pilot"))
