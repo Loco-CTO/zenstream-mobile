@@ -1254,7 +1254,14 @@ private fun SeasonPicker(
                                     fontWeight = if (isSelected) FontWeight.Medium else null,
                                     modifier = Modifier.weight(1f),
                                 )
-                                DownloadedBadge(season.id, tint = SeasonSheetSecondary)
+                                MaterialTheme(
+                                    colorScheme =
+                                        MaterialTheme.colorScheme.copy(
+                                            primary = SeasonSheetSecondary
+                                        )
+                                ) {
+                                    DownloadedBadge(season.id)
+                                }
                                 IconButton(
                                     onClick = { onToggleSeasonPlayed(season.id) },
                                     enabled = !loading && !actionBusy,
