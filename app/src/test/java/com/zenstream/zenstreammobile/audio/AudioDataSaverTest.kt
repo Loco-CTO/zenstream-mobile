@@ -1,7 +1,9 @@
 package com.zenstream.zenstreammobile.audio
 
 import com.zenstream.zenstreammobile.data.AUDIO_DATA_SAVER_PROFILE
+import com.zenstream.zenstreammobile.data.AUDIO_LOW_BITRATE_PROFILE
 import com.zenstream.zenstreammobile.data.AudioDataSaverUnavailable
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
 import com.zenstream.zenstreammobile.data.parseAudioStreamingProfiles
 import com.zenstream.zenstreammobile.data.requireAudioStreamingAcknowledgment
 import org.json.JSONObject
@@ -11,6 +13,61 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class AudioDataSaverTest {
+    @Test
+    fun mobileAutoUsesConnectionSpeedAndExplicitQualityTakesPriority() {
+        val auto = MobileMusicQuality.AUTO
+        assertEquals(AudioStreamingPolicy.LOW_BITRATE, mobileMusicSelection(auto, 999))
+        assertEquals(AudioStreamingPolicy.DATA_SAVER, mobileMusicSelection(auto, 1_000))
+        assertEquals(AudioStreamingPolicy.DATA_SAVER, mobileMusicSelection(auto, 0))
+        assertEquals(AudioStreamingPolicy.STANDARD, mobileMusicSelection(auto, 3_000))
+        assertEquals(
+            AudioStreamingPolicy.LOW_BITRATE,
+            mobileMusicSelection(MobileMusicQuality.AAC_96, 10_000),
+        )
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            mobileMusicSelection(MobileMusicQuality.AAC_128, 400),
+        )
+        assertEquals(
+            AudioStreamingPolicy.DATA_SAVER,
+            supportedMusicSelection(
+                AudioStreamingPolicy.LOW_BITRATE,
+                setOf(AUDIO_DATA_SAVER_PROFILE),
+                true,
+            ),
+        )
+        assertThrows(AudioDataSaverUnavailable::class.java) {
+            supportedMusicSelection(
+                AudioStreamingPolicy.LOW_BITRATE,
+                setOf(AUDIO_DATA_SAVER_PROFILE),
+                false,
+            )
+        }
+    }
+
+    @Test
+    fun mobile96ProfileRequiresItsOwnAcknowledgmentAndBitrate() {
+        val response =
+            direct().apply {
+                remove("audioStreamingProfile")
+                put("mobileStreamingProfile", AUDIO_LOW_BITRATE_PROFILE)
+                put("transport", "hls")
+                put("mode", "audio-transcode")
+                put("mimeType", "application/vnd.apple.mpegurl")
+                put("audioTargetBitrate", 96_000)
+            }
+        assertEquals(
+            96_000,
+            requireAudioStreamingAcknowledgment(response, AUDIO_LOW_BITRATE_PROFILE).targetBitrate,
+        )
+        assertThrows(AudioDataSaverUnavailable::class.java) {
+            requireAudioStreamingAcknowledgment(
+                response.put("audioTargetBitrate", 128_000),
+                AUDIO_LOW_BITRATE_PROFILE,
+            )
+        }
+    }
+
     @Test
     fun onlyOptedInMeteredOrUnknownRemoteSelectionsRequireTheProfile() {
         for (network in AudioNetworkMetering.entries) {

@@ -13,13 +13,19 @@ import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.HlsViewerControl
 import com.zenstream.zenstreammobile.data.InitialVideoProfileUnavailable
+import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackPreference
+import com.zenstream.zenstreammobile.data.StreamingNetworkPolicy
+import com.zenstream.zenstreammobile.data.StreamingTransport
 import com.zenstream.zenstreammobile.data.SyncplayManager
+import com.zenstream.zenstreammobile.data.VIDEO_ADAPTIVE_PROFILE
+import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.activeSubtitleCues
 import com.zenstream.zenstreammobile.data.currentVideoNetworkHint
 import com.zenstream.zenstreammobile.data.initialVideoProfile
 import com.zenstream.zenstreammobile.data.isCurrentSubtitleRequest
 import com.zenstream.zenstreammobile.data.isStablePlaybackLeaseRenewal
+import com.zenstream.zenstreammobile.data.mobileVideoProfile
 import com.zenstream.zenstreammobile.data.parseWebVttCues
 import com.zenstream.zenstreammobile.data.playbackMimeType
 import com.zenstream.zenstreammobile.data.playbackUrlWithAccess
@@ -259,6 +265,15 @@ class PlaybackViewModel(
     private var resolvedSource: ResolvedPlaybackSource? = null
     private var streamRequestedForItemId: String? = null
     private var policyStopped = false
+    private val streamingNetworkPolicy = StreamingNetworkPolicy(appContext)
+    private var preferredEngine = PlayerEngine.MPV
+    private var remoteOnMobileData: Boolean? = null
+    private var remoteMobileVideoQuality: MobileVideoQuality? = null
+    private var interruptedStreamingPosition: Double? = null
+
+    private fun canStream(): Boolean =
+        session != null && OfflineNetworkPolicy.allowed && streamingNetworkPolicy.allowsStreaming()
+
     private val remoteSession: AuthSession
         get() = requireNotNull(session) { "Sign in to stream this item." }
 
@@ -305,6 +320,8 @@ class PlaybackViewModel(
         subtitleSelectionInitialized = hasInitialSubtitleSelection
         viewModelScope.launch {
             val engineType = repository.playerEngine.first()
+            preferredEngine = engineType
+            streamingNetworkPolicy.settings = repository.mobileStreamingSettings.first()
             mpvPlaybackSettings =
                 MpvPlaybackSettings(
                     videoOutput = repository.mpvVideoOutput.first(),
@@ -394,6 +411,15 @@ class PlaybackViewModel(
                 _uiState.value = _uiState.value.copy(watchHistoryEnabled = enabled)
             }
         }
+        viewModelScope.launch {
+            combine(repository.mobileStreamingSettings, streamingNetworkPolicy.transports) {
+                    settings,
+                    transport ->
+                    streamingNetworkPolicy.settings = settings
+                    transport
+                }
+                .collect(::applyStreamingNetwork)
+        }
         repository.offline?.let { runtime ->
             viewModelScope.launch {
                 combine(runtime.connection.state, runtime.catalogRevision) { policy, _ -> policy }
@@ -422,23 +448,87 @@ class PlaybackViewModel(
                                     canStream = false,
                                 )
                         } else {
-                            _uiState.value =
-                                _uiState.value.copy(
-                                    canStream = session != null && OfflineNetworkPolicy.allowed
-                                )
+                            _uiState.value = _uiState.value.copy(canStream = canStream())
                         }
                     }
             }
         }
     }
 
+    private fun applyStreamingNetwork(transport: StreamingTransport) {
+        val state = _uiState.value
+        val canStream = canStream()
+        _uiState.value = state.copy(canStream = canStream)
+        if (resolvedSource !is ResolvedPlaybackSource.Remote) return
+        if (!streamingNetworkPolicy.allowsStreaming()) {
+            stopVideoForWifi()
+            return
+        }
+        val media3Required =
+            streamingNetworkPolicy.settings.wifiOnly && state.engineType != PlayerEngine.MEDIA3
+        val changedMobileNetwork =
+            transport != StreamingTransport.UNKNOWN &&
+                remoteOnMobileData != null &&
+                remoteOnMobileData != (transport == StreamingTransport.CELLULAR)
+        val changedMobileQuality =
+            transport == StreamingTransport.CELLULAR &&
+                remoteMobileVideoQuality != null &&
+                remoteMobileVideoQuality != streamingNetworkPolicy.settings.video &&
+                manualQualityBitrate == null
+        if (
+            policyStopped ||
+                state.loading ||
+                (!media3Required && !changedMobileNetwork && !changedMobileQuality)
+        )
+            return
+        val playback = state.playback ?: return
+        val wasPlaying = !viewerPaused()
+        interruptedStreamingPosition = currentPlayerPositionSeconds()
+        playbackEngine?.stop()
+        loadPlayback(
+            PlaybackOptions(sourceId = playback.source.id, audioStreamId = state.selectedAudio),
+            playWhenReadyOverride = wasPlaying,
+            allowInitialVideoAuto = true,
+        )
+    }
+
+    private fun stopVideoForWifi() {
+        if (policyStopped) return
+        interruptedStreamingPosition = currentPlayerPositionSeconds()
+        policyStopped = true
+        invalidateActivePlaybackLoad()
+        playbackEngine?.stop()
+        _uiState.value =
+            _uiState.value.copy(
+                loading = false,
+                syncplaySettling = false,
+                error = PlaybackUiError.WifiStreamingRequired,
+                canStream = false,
+                engine = _uiState.value.engine.copy(isPlaying = false, isBuffering = false),
+            )
+        transitionInProgress = false
+    }
+
     private fun createEngine(type: PlayerEngine) {
         engineJob?.cancel()
         runCatching { playbackEngine?.release() }
-        playbackEngine = createPlaybackEngine(type, appContext, mpvPlaybackSettings)
+        playbackEngine =
+            createPlaybackEngine(
+                type,
+                appContext,
+                mpvPlaybackSettings,
+                streamingNetworkPolicy::requireStreamingAllowed,
+            )
         engineJob = viewModelScope.launch {
             var lastMedia3Failure = 0L
             playbackEngine?.state?.collectLatest { state ->
+                if (
+                    resolvedSource is ResolvedPlaybackSource.Remote &&
+                        !streamingNetworkPolicy.allowsStreaming()
+                ) {
+                    stopVideoForWifi()
+                    return@collectLatest
+                }
                 val wasPaused = viewerPaused()
                 _uiState.value =
                     _uiState.value.copy(
@@ -667,6 +757,7 @@ class PlaybackViewModel(
         if (_uiState.value.engineType == PlayerEngine.MEDIA3) return
         val currentPosition = currentPlayerPositionSeconds()
         createEngine(PlayerEngine.MEDIA3)
+        preferredEngine = PlayerEngine.MEDIA3
         _uiState.value = _uiState.value.copy(engineType = PlayerEngine.MEDIA3, error = null)
         if (!_uiState.value.local)
             viewModelScope.launch { repository.savePlayerEngine(PlayerEngine.MEDIA3) }
@@ -715,32 +806,37 @@ class PlaybackViewModel(
         account: AuthSession,
         itemId: String,
         options: PlaybackOptions,
+        cellular: Boolean,
     ): PlaybackOptions {
         if (
             options.requestedMode != null ||
                 options.maxStreamingBitrate != null ||
                 options.directPlayOnly ||
-                options.forceTranscoding ||
-                !syncplayShouldAutoplayFor(itemId)
+                options.forceTranscoding
         )
             return options
-        val enabled = repository.networkAwareVideoStart.first()
-        if (!enabled) return options
         val profile =
-            initialVideoProfile(
-                enabled,
-                options.maxStreamingBitrate,
-                !syncplayShouldAutoplayFor(itemId),
-                currentVideoNetworkHint(appContext),
-            ) ?: return options
-        if (profile !in advertisedVideoProfiles(account) || !syncplayShouldAutoplayFor(itemId))
-            return options
+            if (cellular) {
+                mobileVideoProfile(
+                    streamingNetworkPolicy.settings.video,
+                    advertisedVideoProfiles(account),
+                )
+            } else {
+                initialVideoProfile(
+                        repository.networkAwareVideoStart.first(),
+                        options.maxStreamingBitrate,
+                        !syncplayShouldAutoplayFor(itemId),
+                        currentVideoNetworkHint(appContext),
+                    )
+                    ?.takeIf { it in advertisedVideoProfiles(account) }
+            } ?: return options
         val preferredAudio =
             if (options.audioStreamId == null && options.sourceId == null)
                 resolvePreferredVideoAudio(account, itemId)
             else null
-        if (!syncplayShouldAutoplayFor(itemId)) return options
+        if (!cellular && !syncplayShouldAutoplayFor(itemId)) return options
         return options.copy(
+            engine = if (profile == VIDEO_ADAPTIVE_PROFILE) PlayerEngine.MEDIA3 else options.engine,
             sourceId = options.sourceId ?: preferredAudio?.first,
             audioStreamId = options.audioStreamId ?: preferredAudio?.second,
             videoStreamingProfile = profile,
@@ -788,7 +884,7 @@ class PlaybackViewModel(
                 if (outgoing.viewerSessionId != null) cancelPlaybackSession(outgoing)
             }
             val hasCurrentPlayback = _uiState.value.playback?.item?.id == currentItemId
-            val currentPosition = currentPlayerPositionSeconds()
+            val currentPosition = interruptedStreamingPosition ?: currentPlayerPositionSeconds()
             val requestedStartSeconds =
                 if (hasCurrentPlayback) {
                         currentPosition
@@ -807,34 +903,72 @@ class PlaybackViewModel(
                         else options.startPositionSeconds,
                 )
             var attemptedOptions = requestOptions
+            var attemptedOnMobileData = false
+            suspend fun resolve(useAdaptiveProfile: Boolean): ResolvedPlaybackSource =
+                repository.resolvePlayback(
+                    session,
+                    requestItemId,
+                    requestOptions,
+                    preference =
+                        playbackSourcePreference(
+                            streamRequestedForItemId = streamRequestedForItemId,
+                            currentItemId = currentItemId,
+                            offlineOnly = offlineOnly,
+                            hasSession = session != null,
+                        ),
+                    profileId = offlineProfileId,
+                    prepareRemoteOptions = { account, options ->
+                        streamingNetworkPolicy.settings = repository.mobileStreamingSettings.first()
+                        streamingNetworkPolicy.requireStreamingAllowed()
+                        attemptedOnMobileData =
+                            streamingNetworkPolicy.current().transport ==
+                                StreamingTransport.CELLULAR
+                        val engine =
+                            if (
+                                streamingNetworkPolicy.settings.wifiOnly ||
+                                    (useAdaptiveProfile &&
+                                        options.videoStreamingProfile == VIDEO_ADAPTIVE_PROFILE)
+                            )
+                                PlayerEngine.MEDIA3
+                            else preferredEngine
+                        attemptedOptions =
+                            options.copy(
+                                engine = engine,
+                                videoStreamingProfile =
+                                    options.videoStreamingProfile.takeIf { useAdaptiveProfile },
+                            )
+                        if (allowInitialVideoAuto && useAdaptiveProfile) {
+                            attemptedOptions =
+                                initialVideoOptions(
+                                    account,
+                                    requestItemId,
+                                    attemptedOptions,
+                                    attemptedOnMobileData,
+                                )
+                        }
+                        streamingNetworkPolicy.requireStreamingAllowed()
+                        if (loadGeneration != playbackGeneration || !OfflineNetworkPolicy.allowed) {
+                            throw CancellationException("Playback source changed")
+                        }
+                        attemptedOptions
+                    },
+                )
             val resolved =
                 runCatching {
-                        repository.resolvePlayback(
-                            session,
-                            requestItemId,
-                            requestOptions,
-                            preference =
-                                playbackSourcePreference(
-                                    streamRequestedForItemId = streamRequestedForItemId,
-                                    currentItemId = currentItemId,
-                                    offlineOnly = offlineOnly,
-                                    hasSession = session != null,
-                                ),
-                            profileId = offlineProfileId,
-                            prepareRemoteOptions = { account, options ->
-                                if (allowInitialVideoAuto) {
-                                    attemptedOptions =
-                                        initialVideoOptions(account, requestItemId, options)
-                                }
-                                if (
-                                    loadGeneration != playbackGeneration ||
-                                        !OfflineNetworkPolicy.allowed
-                                ) {
-                                    throw CancellationException("Playback source changed")
-                                }
-                                attemptedOptions
-                            },
-                        )
+                        try {
+                            resolve(useAdaptiveProfile = true)
+                        } catch (error: InitialVideoProfileUnavailable) {
+                            val unsupportedSource =
+                                (error.cause as? CatalogException)?.serverCode ==
+                                    "VIDEO_STREAMING_PROFILE_UNSUPPORTED_SOURCE"
+                            if (
+                                attemptedOptions.videoStreamingProfile != VIDEO_ADAPTIVE_PROFILE ||
+                                    !unsupportedSource
+                            ) {
+                                throw error
+                            }
+                            resolve(useAdaptiveProfile = false)
+                        }
                     }
                     .getOrElse {
                         if (it is CancellationException) throw it
@@ -843,19 +977,26 @@ class PlaybackViewModel(
                             "playback negotiation failed item=$currentItemId error=${it.message}",
                         )
                         if (loadGeneration == playbackGeneration) {
-                            val unavailable = attemptedOptions.videoStreamingProfile != null
+                            val wifiBlocked = it is WifiStreamingRequired
+                            val unavailable =
+                                !wifiBlocked && attemptedOptions.videoStreamingProfile != null
                             if (unavailable) failedVideoAutoOptions = attemptedOptions
+                            if (wifiBlocked) policyStopped = true
                             _uiState.value =
                                 _uiState.value.copy(
                                     loading = false,
                                     syncplaySettling = false,
-                                    canStream = session != null && OfflineNetworkPolicy.allowed,
+                                    canStream = canStream(),
                                     initialVideoProfileUnavailable = unavailable,
                                     error =
-                                        if (it is InitialVideoProfileUnavailable) {
-                                            PlaybackUiError.InitialVideoProfileUnavailable
-                                        } else {
-                                            PlaybackUiError.Literal(it.message ?: "Playback failed")
+                                        when {
+                                            wifiBlocked -> PlaybackUiError.WifiStreamingRequired
+                                            it is InitialVideoProfileUnavailable ->
+                                                PlaybackUiError.InitialVideoProfileUnavailable
+                                            else ->
+                                                PlaybackUiError.Literal(
+                                                    it.message ?: "Playback failed"
+                                                )
                                         },
                                 )
                             transitionInProgress = false
@@ -870,6 +1011,18 @@ class PlaybackViewModel(
             val data = local?.videoData() ?: resolved.data
             val outgoingSource = resolvedSource
             resolvedSource = resolved
+            if (local == null && !streamingNetworkPolicy.allowsStreaming()) {
+                outgoingSource?.close()
+                viewModelScope.launch { cancelPlaybackSession(data) }
+                stopVideoForWifi()
+                return@launch
+            }
+            val engine = if (local == null) attemptedOptions.engine else _uiState.value.engineType
+            if (engine != _uiState.value.engineType) createEngine(engine)
+            remoteOnMobileData = attemptedOnMobileData.takeIf { local == null }
+            remoteMobileVideoQuality =
+                streamingNetworkPolicy.settings.video.takeIf { remoteOnMobileData == true }
+            interruptedStreamingPosition = null
             observeDownloadedSupplements(local)
             Log.i(
                 PLAYBACK_TAG,
@@ -923,7 +1076,8 @@ class PlaybackViewModel(
                 _uiState.value.copy(
                     loading = false,
                     local = local != null,
-                    canStream = session != null && OfflineNetworkPolicy.allowed,
+                    engineType = engine,
+                    canStream = canStream(),
                     itemName = playbackData.item.name,
                     playback = playbackData,
                     selectedAudio = selectedAudio,
@@ -973,6 +1127,7 @@ class PlaybackViewModel(
                     shouldLoadTrickplay(playbackData.source.trickplay),
                 )
                 loadEpisodeNeighbors(loadGeneration, playbackData.item)
+                applyStreamingNetwork(streamingNetworkPolicy.current().transport)
             } else {
                 episodeNeighborsJob?.cancel()
                 val navigation =
@@ -1468,6 +1623,10 @@ class PlaybackViewModel(
     }
 
     fun togglePlay() {
+        if (policyStopped) {
+            if (_uiState.value.canStream) streamInstead()
+            return
+        }
         if (_uiState.value.engine.isPlaying) playbackEngine?.pause() else playbackEngine?.play()
     }
 
@@ -1555,7 +1714,7 @@ class PlaybackViewModel(
     }
 
     fun applySyncplayRoom(room: SyncplayGroup, serverNow: Double) {
-        if (_uiState.value.local || offlineOnly) return
+        if (_uiState.value.local || offlineOnly || policyStopped) return
         val itemId = room.itemId ?: return
         Log.d(
             PLAYBACK_TAG,
@@ -1966,12 +2125,15 @@ class PlaybackViewModel(
         val current = _uiState.value
         val capped =
             current.playback?.takeIf {
-                !current.local && it.videoStreamingProfile != null
+                !current.local &&
+                    it.videoStreamingProfile != null &&
+                    current.error != PlaybackUiError.WifiStreamingRequired
             }
         loadPlayback(
             failed
                 ?: PlaybackOptions(
-                    startPositionSeconds = currentPlayerPositionSeconds(),
+                    startPositionSeconds =
+                        interruptedStreamingPosition ?: currentPlayerPositionSeconds(),
                     sourceId = capped?.source?.id,
                     audioStreamId = current.selectedAudio.takeIf { capped != null },
                     videoStreamingProfile = capped?.videoStreamingProfile,
@@ -1990,7 +2152,12 @@ class PlaybackViewModel(
 
     fun playDownloadedInstead() {
         streamRequestedForItemId = null
-        loadPlayback(PlaybackOptions(startPositionSeconds = currentPlayerPositionSeconds()))
+        loadPlayback(
+            PlaybackOptions(
+                startPositionSeconds =
+                    interruptedStreamingPosition ?: currentPlayerPositionSeconds()
+            )
+        )
     }
 
     fun tryOtherLocalEngine() {

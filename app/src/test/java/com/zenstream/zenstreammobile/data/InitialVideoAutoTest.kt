@@ -8,6 +8,31 @@ import org.junit.Test
 
 class InitialVideoAutoTest {
     @Test
+    fun mobileVideoAutoOptsInOnlyWhenTheServerAdvertisesAdaptiveHls() {
+        val config =
+            JSONObject("""{"mobileStreamingProfiles":["video-adaptive-v1","audio-96k-v1"]}""")
+        val profiles = parseVideoStreamingProfiles(config)
+        assertEquals(setOf(VIDEO_ADAPTIVE_PROFILE), profiles)
+        assertEquals(VIDEO_ADAPTIVE_PROFILE, mobileVideoProfile(MobileVideoQuality.AUTO, profiles))
+        assertNull(mobileVideoProfile(MobileVideoQuality.AUTO, emptySet()))
+        assertEquals(VIDEO_AUTO_480P, mobileVideoProfile(MobileVideoQuality.P480, profiles))
+        assertEquals(VIDEO_AUTO_720P, mobileVideoProfile(MobileVideoQuality.P720, profiles))
+
+        val response =
+            JSONObject(
+                """{"mobileStreamingProfile":"video-adaptive-v1","mode":"video-transcode","transport":"hls","mimeType":"application/vnd.apple.mpegurl","url":"/adaptive.m3u8","sourceId":"video","source":{"id":"video"}}"""
+            )
+        assertEquals(
+            VIDEO_ADAPTIVE_PROFILE,
+            requireVideoStreamingAcknowledgment(response, VIDEO_ADAPTIVE_PROFILE, "video", null),
+        )
+        response.remove("mobileStreamingProfile")
+        assertThrows(InitialVideoProfileUnavailable::class.java) {
+            requireVideoStreamingAcknowledgment(response, VIDEO_ADAPTIVE_PROFILE, "video", null)
+        }
+    }
+
+    @Test
     fun samplesOnlyOnEnabledAutoOutsideSyncPlay() {
         val metered = VideoNetworkHint(true, true, 2_500)
         assertNull(initialVideoProfile(false, null, false, metered))

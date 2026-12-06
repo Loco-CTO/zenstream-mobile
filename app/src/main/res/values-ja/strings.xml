@@ -786,4 +786,11 @@
     <string name="status_video_playback_failed">動画を再生できませんでした</string>
     <string name="status_session_unavailable">セッションを復元できませんでした</string>
     <string name="status_watchlist_empty">ウォッチリストは空です</string>
+    <string name="wifi_only_streaming">Wi-Fi 接続時のみストリーミング</string>
+    <string name="wifi_only_streaming_description">音楽と動画は Wi-Fi 接続時のみストリーミングします。ダウンロード済みのメディアは再生できます。</string>
+    <string name="wifi_streaming_required">ストリーミングするには Wi-Fi に接続してください。</string>
+    <string name="mobile_music_quality">モバイルデータ通信時の音楽の音質</string>
+    <string name="mobile_video_quality">モバイルデータ通信時の動画の画質</string>
+    <string name="mobile_music_quality_bitrate">%1$d kbps</string>
+    <string name="mobile_video_quality_resolution">最大 %1$dp</string>
 </resources>

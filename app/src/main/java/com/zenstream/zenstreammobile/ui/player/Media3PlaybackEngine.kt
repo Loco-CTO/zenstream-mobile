@@ -40,7 +40,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class Media3PlaybackEngine(
-    private val platformDecoderSelector: MediaCodecSelector = MediaCodecSelector.DEFAULT
+    private val platformDecoderSelector: MediaCodecSelector = MediaCodecSelector.DEFAULT,
+    private val requireStreamingAllowed: () -> Unit = {},
 ) : PlaybackEngine, Media3DecoderControl {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(EngineState(media3 = Media3PlaybackDetails()))
@@ -327,7 +328,8 @@ class Media3PlaybackEngine(
                             androidx.media3.datasource.DataSource.Factory {
                                 OfflineMediaDataSource(
                                     DefaultDataSource.Factory(context.applicationContext)
-                                        .createDataSource()
+                                        .createDataSource(),
+                                    requireStreamingAllowed,
                                 )
                             }
                         )

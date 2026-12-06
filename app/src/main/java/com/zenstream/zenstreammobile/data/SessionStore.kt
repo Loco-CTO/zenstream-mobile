@@ -101,6 +101,9 @@ class SessionStore(
         val checkForUpdatesOnStartup = booleanPreferencesKey("check_for_updates_on_startup")
         val watchHistoryEnabled = booleanPreferencesKey("watch_history_enabled")
         val meteredAudioDataSaver = booleanPreferencesKey("metered_audio_data_saver")
+        val wifiOnlyStreaming = booleanPreferencesKey("wifi_only_streaming")
+        val mobileMusicQuality = stringPreferencesKey("mobile_music_quality")
+        val mobileVideoQuality = stringPreferencesKey("mobile_video_quality")
         val networkAwareVideoStart = booleanPreferencesKey("network_aware_video_start")
         val subtitleStyle = stringPreferencesKey("subtitle_style")
         val librarySorts = stringPreferencesKey("library_sorts")
@@ -179,6 +182,23 @@ class SessionStore(
 
     val checkForUpdatesOnStartup: Flow<Boolean> =
         dataStore.data.map { it[Keys.checkForUpdatesOnStartup] ?: true }.distinctUntilChanged()
+
+    val mobileStreamingSettings: Flow<MobileStreamingSettings> =
+        dataStore.data
+            .map { prefs ->
+                MobileStreamingSettings(
+                    wifiOnly = prefs[Keys.wifiOnlyStreaming] ?: false,
+                    music =
+                        MobileMusicQuality.entries.firstOrNull {
+                            it.name == prefs[Keys.mobileMusicQuality]
+                        } ?: MobileMusicQuality.AUTO,
+                    video =
+                        MobileVideoQuality.entries.firstOrNull {
+                            it.name == prefs[Keys.mobileVideoQuality]
+                        } ?: MobileVideoQuality.AUTO,
+                )
+            }
+            .distinctUntilChanged()
 
     val networkAwareVideoStart: Flow<Boolean> =
         dataStore.data.map { it[Keys.networkAwareVideoStart] ?: false }.distinctUntilChanged()
@@ -458,6 +478,18 @@ class SessionStore(
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) {
         dataStore.edit { it[Keys.checkForUpdatesOnStartup] = enabled }
+    }
+
+    suspend fun saveWifiOnlyStreaming(enabled: Boolean) {
+        dataStore.edit { it[Keys.wifiOnlyStreaming] = enabled }
+    }
+
+    suspend fun saveMobileMusicQuality(quality: MobileMusicQuality) {
+        dataStore.edit { it[Keys.mobileMusicQuality] = quality.name }
+    }
+
+    suspend fun saveMobileVideoQuality(quality: MobileVideoQuality) {
+        dataStore.edit { it[Keys.mobileVideoQuality] = quality.name }
     }
 
     suspend fun saveNetworkAwareVideoStart(enabled: Boolean) {

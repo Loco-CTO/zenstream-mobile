@@ -528,8 +528,10 @@ fun createPlaybackEngine(
     engine: PlayerEngine,
     context: Context,
     mpvPlaybackSettings: MpvPlaybackSettings = MpvPlaybackSettings(),
+    requireStreamingAllowed: () -> Unit = {},
 ): PlaybackEngine =
     when (engine) {
-        PlayerEngine.MEDIA3 -> Media3PlaybackEngine()
+        PlayerEngine.MEDIA3 ->
+            Media3PlaybackEngine(requireStreamingAllowed = requireStreamingAllowed)
         PlayerEngine.MPV -> MpvPlaybackEngine(context, mpvPlaybackSettings)
     }

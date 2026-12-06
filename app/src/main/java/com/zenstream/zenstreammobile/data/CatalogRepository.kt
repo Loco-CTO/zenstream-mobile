@@ -373,6 +373,8 @@ interface SettingsDataSource {
 
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
+    val mobileStreamingSettings: Flow<MobileStreamingSettings>
+
     val meteredAudioDataSaver: Flow<Boolean>
     val networkAwareVideoStart: Flow<Boolean>
     val watchHistoryEnabled: Flow<Boolean>
@@ -400,6 +402,12 @@ interface SettingsDataSource {
     suspend fun saveAutomaticPictureInPicture(enabled: Boolean)
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
+
+    suspend fun saveWifiOnlyStreaming(enabled: Boolean)
+
+    suspend fun saveMobileMusicQuality(quality: MobileMusicQuality)
+
+    suspend fun saveMobileVideoQuality(quality: MobileVideoQuality)
 
     suspend fun saveMeteredAudioDataSaver(enabled: Boolean)
 
@@ -505,6 +513,7 @@ class CatalogRepository(
     override val continueVideoInMiniPlayer: Flow<Boolean> = sessionStore.continueVideoInMiniPlayer
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
+    override val mobileStreamingSettings = sessionStore.mobileStreamingSettings
     override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
     override val networkAwareVideoStart: Flow<Boolean> = sessionStore.networkAwareVideoStart
     override val watchHistoryEnabled: Flow<Boolean> = sessionStore.watchHistoryEnabled
@@ -1662,8 +1671,8 @@ class CatalogRepository(
     internal suspend fun videoStreamingProfiles(session: AuthSession): Set<String> =
         orchestratorApi.fetchVideoStreamingProfiles(session.serverUrl)
 
-    internal suspend fun supportsMeteredAudioDataSaver(session: AuthSession): Boolean =
-        AUDIO_DATA_SAVER_PROFILE in orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
+    internal suspend fun audioStreamingProfiles(session: AuthSession): Set<String> =
+        orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
 
     suspend fun playbackSource(session: AuthSession, itemId: String) =
         authenticatedCatalogRequest(session) { current -> api.playbackSource(current, itemId) }
@@ -1823,6 +1832,15 @@ class CatalogRepository(
 
     override suspend fun saveContinueVideoInMiniPlayer(enabled: Boolean) =
         sessionStore.saveContinueVideoInMiniPlayer(enabled)
+
+    override suspend fun saveWifiOnlyStreaming(enabled: Boolean) =
+        sessionStore.saveWifiOnlyStreaming(enabled)
+
+    override suspend fun saveMobileMusicQuality(quality: MobileMusicQuality) =
+        sessionStore.saveMobileMusicQuality(quality)
+
+    override suspend fun saveMobileVideoQuality(quality: MobileVideoQuality) =
+        sessionStore.saveMobileVideoQuality(quality)
 
     override suspend fun saveMeteredAudioDataSaver(enabled: Boolean) =
         sessionStore.saveMeteredAudioDataSaver(enabled)

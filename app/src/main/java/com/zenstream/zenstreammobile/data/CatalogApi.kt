@@ -1908,6 +1908,15 @@ class CatalogApi(
                                 CatalogException(
                                     it.code,
                                     "ZenStream request failed with ${it.code}",
+                                    serverCode =
+                                        if (path.endsWith("/negotiate")) {
+                                            runCatching {
+                                                    JSONObject(it.peekBody(4096).string())
+                                                        .optJSONObject("detail")
+                                                        ?.optString("code")
+                                                }
+                                                .getOrNull()
+                                        } else null,
                                 )
                             )
                             return
@@ -2643,7 +2652,8 @@ internal fun selectInitialSeason(
         ?: seasons.find { it.indexNumber == 1 }
         ?: seasons.firstOrNull()
 
-class CatalogException(val statusCode: Int, message: String) : Exception(message)
+class CatalogException(val statusCode: Int, message: String, val serverCode: String? = null) :
+    Exception(message)
 
 private fun items(json: JSONObject): List<JSONObject> {
     val array = json.optJSONArray("Items") ?: return emptyList()
@@ -3072,5 +3082,16 @@ internal fun playbackNegotiationBody(
         .put("maxStreamingBitrate", options.maxStreamingBitrate)
         .put("startPositionSeconds", options.startPositionSeconds)
         .put("audioStreamId", options.audioStreamId)
-        .put("audioStreamingProfile", options.audioStreamingProfile)
-        .put("videoStreamingProfile", options.videoStreamingProfile)
+        .put(
+            "audioStreamingProfile",
+            options.audioStreamingProfile.takeUnless { it == AUDIO_LOW_BITRATE_PROFILE },
+        )
+        .put(
+            "videoStreamingProfile",
+            options.videoStreamingProfile.takeUnless { it == VIDEO_ADAPTIVE_PROFILE },
+        )
+        .put(
+            "mobileStreamingProfile",
+            options.audioStreamingProfile.takeIf { it == AUDIO_LOW_BITRATE_PROFILE }
+                ?: options.videoStreamingProfile.takeIf { it == VIDEO_ADAPTIVE_PROFILE },
+        )

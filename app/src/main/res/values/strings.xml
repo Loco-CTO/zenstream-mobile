@@ -803,4 +803,11 @@
     <string name="status_video_playback_failed">Video could not be played</string>
     <string name="status_session_unavailable">Could not restore your session</string>
     <string name="status_watchlist_empty">Your Watchlist is empty</string>
+    <string name="wifi_only_streaming">Wi-Fi-only streaming</string>
+    <string name="wifi_only_streaming_description">Stream music and video only on Wi-Fi. Downloaded media can still play.</string>
+    <string name="wifi_streaming_required">Connect to Wi-Fi to stream.</string>
+    <string name="mobile_music_quality">Music quality on mobile data</string>
+    <string name="mobile_video_quality">Video quality on mobile data</string>
+    <string name="mobile_music_quality_bitrate">%1$d kbps</string>
+    <string name="mobile_video_quality_resolution">Up to %1$dp</string>
 </resources>
