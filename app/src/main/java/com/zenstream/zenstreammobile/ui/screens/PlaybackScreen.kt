@@ -120,6 +120,7 @@ import com.zenstream.zenstreammobile.model.PlaybackSegmentType
 import com.zenstream.zenstreammobile.model.PlaybackTimeDisplayMode
 import com.zenstream.zenstreammobile.model.TrickplayPreview
 import com.zenstream.zenstreammobile.model.mediaItemId
+import com.zenstream.zenstreammobile.ui.DownloadSyncplayPrompt
 import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
@@ -213,7 +214,7 @@ fun PlaybackScreen(
     BackHandler(enabled = !miniPlayer) { navigateBack() }
     val automaticPictureInPicture by
         repository.automaticPictureInPicture.collectAsStateWithLifecycle(initialValue = false)
-    val manager = syncplay.takeUnless { state.local }
+    val manager = syncplay
     val syncplayState by
         (manager?.state?.collectAsStateWithLifecycle()
             ?: remember { mutableStateOf(com.zenstream.zenstreammobile.model.SyncplayUiState()) })
@@ -284,6 +285,10 @@ fun PlaybackScreen(
         syncplayState.active?.timelineRevision,
         syncplayState.active?.playbackState,
         syncplayState.currentMember()?.watchingTogether,
+        syncplayState.connected,
+        syncplayState.recoveryEpoch,
+        state.downloadSyncplayPrompt,
+        state.loading,
         state.itemId,
         playerVisible,
     ) {
@@ -320,7 +325,11 @@ fun PlaybackScreen(
                 member?.watchingTogether == true &&
                     (pauseRoom || !viewing || room?.mediaItemId() == latestState.itemId)
             ) {
-                val effectiveViewing = viewing && latestState.error == null
+                val effectiveViewing =
+                    viewing &&
+                        latestState.error == null &&
+                        latestState.downloadSyncplayPrompt !=
+                            DownloadSyncplayPrompt.StreamConfirmation
                 manager?.reportPresence(
                     viewing = effectiveViewing,
                     loading =
@@ -422,6 +431,7 @@ fun PlaybackScreen(
         state.itemId,
         playerVisible,
         state.error,
+        state.downloadSyncplayPrompt,
     ) {
         val room = syncplayState.active
         if (
@@ -430,8 +440,13 @@ fun PlaybackScreen(
                 syncplayState.currentMember()?.watchingTogether == true
         ) {
             manager?.reportPresence(
-                viewing = state.error == null,
-                loading = state.error == null && syncplayPresenceLoading(state),
+                viewing =
+                    state.error == null &&
+                        state.downloadSyncplayPrompt != DownloadSyncplayPrompt.StreamConfirmation,
+                loading =
+                    state.error == null &&
+                        state.downloadSyncplayPrompt != DownloadSyncplayPrompt.StreamConfirmation &&
+                        syncplayPresenceLoading(state),
                 immediate = true,
             )
         }
@@ -442,6 +457,7 @@ fun PlaybackScreen(
         state.syncplaySettling,
         state.engine.ready,
         state.engine.isBuffering,
+        state.downloadSyncplayPrompt,
     ) {
         val room = syncplayState.active
         if (
@@ -450,14 +466,23 @@ fun PlaybackScreen(
                 syncplayState.currentMember()?.watchingTogether == true
         ) {
             manager?.reportPresence(
-                viewing = state.error == null,
-                loading = state.error == null && syncplayPresenceLoading(state),
+                viewing =
+                    state.error == null &&
+                        state.downloadSyncplayPrompt != DownloadSyncplayPrompt.StreamConfirmation,
+                loading =
+                    state.error == null &&
+                        state.downloadSyncplayPrompt != DownloadSyncplayPrompt.StreamConfirmation &&
+                        syncplayPresenceLoading(state),
             )
         }
     }
 
     val playerView = vm.createView(context.applicationContext)
-    val waitingForSyncplayMembers = syncplayWaitingForMembers(syncplayState.active, state.itemId)
+    val watchingTogether = syncplayState.currentMember()?.watchingTogether == true
+    val canControlPlayback =
+        !watchingTogether || syncplayState.canControl(session?.userId.orEmpty())
+    val waitingForSyncplayMembers =
+        watchingTogether && syncplayWaitingForMembers(syncplayState.active, state.itemId)
     val showPlayerLoading =
         shouldShowPlayerLoading(
             error = state.error,
@@ -485,9 +510,7 @@ fun PlaybackScreen(
         if (miniPlayer) {
             com.zenstream.zenstreammobile.ui.player.MiniVideoControls(
                 playing = state.engine.isPlaying,
-                canControl =
-                    syncplayState.active == null ||
-                        syncplayState.canControl(session?.userId.orEmpty()),
+                canControl = canControlPlayback,
                 positionSeconds = state.engine.positionSeconds,
                 durationSeconds = state.engine.durationSeconds,
                 onToggle = { vm.syncplayToggle(manager) },
@@ -592,7 +615,22 @@ fun PlaybackScreen(
             )
         }
 
-        if (!isInPictureInPictureMode && !miniPlayer && showPlayerLoading) {
+        if (!isInPictureInPictureMode && !miniPlayer) {
+            state.downloadSyncplayPrompt?.let { prompt ->
+                DownloadSyncplayDialog(
+                    prompt = prompt,
+                    onStream = vm::confirmSyncplayStreaming,
+                    onContinueSolo = vm::continueDownloadedSolo,
+                    onClosePlayer = onBack,
+                )
+            }
+        }
+        if (
+            !isInPictureInPictureMode &&
+                !miniPlayer &&
+                showPlayerLoading &&
+                state.downloadSyncplayPrompt == null
+        ) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.Center).testTag("player-loading"),
@@ -778,19 +816,14 @@ fun PlaybackScreen(
                     PlayerMenuButton(
                         LucideR.drawable.lucide_ic_skip_back,
                         stringResourceCompat(R.string.player_previous),
-                        enabled =
-                            state.previousEpisode != null &&
-                                (syncplayState.active == null ||
-                                    syncplayState.canControl(session?.userId.orEmpty())),
+                        enabled = state.previousEpisode != null && canControlPlayback,
                     ) {
                         vm.syncplayPrevious(manager)
                     }
                     PlayerMenuButton(
                         LucideR.drawable.lucide_ic_rewind,
                         stringResourceCompat(R.string.player_seek_back),
-                        enabled =
-                            syncplayState.active == null ||
-                                syncplayState.canControl(session?.userId.orEmpty()),
+                        enabled = canControlPlayback,
                     ) {
                         vm.syncplaySeekBy(manager, -10.0)
                     }
@@ -819,19 +852,14 @@ fun PlaybackScreen(
                     PlayerMenuButton(
                         LucideR.drawable.lucide_ic_fast_forward,
                         stringResourceCompat(R.string.player_seek_forward),
-                        enabled =
-                            syncplayState.active == null ||
-                                syncplayState.canControl(session?.userId.orEmpty()),
+                        enabled = canControlPlayback,
                     ) {
                         vm.syncplaySeekBy(manager, 10.0)
                     }
                     PlayerMenuButton(
                         LucideR.drawable.lucide_ic_skip_forward,
                         stringResourceCompat(R.string.player_next),
-                        enabled =
-                            state.nextEpisode != null &&
-                                (syncplayState.active == null ||
-                                    syncplayState.canControl(session?.userId.orEmpty())),
+                        enabled = state.nextEpisode != null && canControlPlayback,
                     ) {
                         vm.syncplayNext(manager)
                     }

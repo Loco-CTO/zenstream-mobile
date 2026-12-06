@@ -51,6 +51,7 @@ import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.launchPlayback
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
+import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.ui.screens.PlaybackScreen
 import kotlin.math.min
 import kotlinx.coroutines.flow.combine
@@ -105,7 +106,7 @@ internal fun VideoMiniPlayerHost(
             session = currentSession,
             syncplay =
                 currentSession
-                    ?.takeIf { playback.args.offlineProfileId == null }
+                    ?.takeIf { OfflineNetworkPolicy.allowed }
                     ?.let(repository::syncplayManager),
             offlineProfileId = profile?.id,
             offlineOnly = playback.args.offlineProfileId != null,
