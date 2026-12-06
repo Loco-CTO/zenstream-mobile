@@ -709,7 +709,7 @@
     <string name="audio_remove_from_queue">Remove from queue</string>
     <string name="audio_could_not_load_lyrics">Could not load lyrics</string>
     <string name="audio_lyrics_unavailable">Lyrics unavailable</string>
-    <string name="audio_follow_current_line">Follow current line</string>
+    <string name="audio_follow_current_line">Back to current lyric</string>
     <string name="audio_original">Original</string>
     <string name="audio_remuxed">Remuxed</string>
     <string name="audio_transcoded">Transcoded</string>

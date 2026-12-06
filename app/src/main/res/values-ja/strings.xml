@@ -698,7 +698,7 @@
     <string name="audio_remove_from_queue">キューから削除</string>
     <string name="audio_could_not_load_lyrics">歌詞を読み込めませんでした</string>
     <string name="audio_lyrics_unavailable">歌詞を利用できません</string>
-    <string name="audio_follow_current_line">現在の行を追従</string>
+    <string name="audio_follow_current_line">現在の歌詞へ</string>
     <string name="audio_original">オリジナル</string>
     <string name="audio_remuxed">再構成</string>
     <string name="audio_transcoded">トランスコード済み</string>
