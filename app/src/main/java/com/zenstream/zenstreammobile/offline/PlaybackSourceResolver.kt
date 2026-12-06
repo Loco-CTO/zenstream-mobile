@@ -23,12 +23,18 @@ enum class PlaybackSourcePreference {
     STREAM,
 }
 
+data class DownloadPlaybackSourceMatch(val sourceId: String?, val sourceRevision: String?) {
+    fun matches(asset: OfflineAsset): Boolean =
+        sourceId == asset.sourceId && sourceRevision == asset.sourceRevision
+}
+
 enum class LocalPlaybackFailure {
     UNAVAILABLE,
     LOCKED,
     DAMAGED,
     AUTHENTICATION_REQUIRED,
     NETWORK_DISABLED,
+    SYNCPLAY_SOURCE_MISMATCH,
 }
 
 class LocalPlaybackUnavailable(val reason: LocalPlaybackFailure) :
@@ -41,6 +47,8 @@ class LocalPlaybackUnavailable(val reason: LocalPlaybackFailure) :
                 "This download is missing or damaged. Retry the download or explicitly choose streaming."
             LocalPlaybackFailure.AUTHENTICATION_REQUIRED -> "Sign in to stream this item."
             LocalPlaybackFailure.NETWORK_DISABLED -> "Streaming is unavailable in offline mode."
+            LocalPlaybackFailure.SYNCPLAY_SOURCE_MISMATCH ->
+                "This download could not be matched to the SyncPlay room."
         }
     )
 
@@ -198,6 +206,7 @@ class PlaybackSourceResolver(
             { _, value ->
                 value
             },
+        requiredDownloadSource: DownloadPlaybackSourceMatch? = null,
     ): ResolvedPlaybackSource {
         require(itemId.isNotBlank() && options.startPositionSeconds.isFinite())
         val connection = policy()
@@ -214,7 +223,9 @@ class PlaybackSourceResolver(
             val candidates =
                 if (assetId == null) dao.playbackCandidates(profile.id, itemId, 100)
                 else listOfNotNull(dao.asset(profile.id, assetId)?.takeIf { it.item == itemId })
-            for (asset in candidates.filter { it.state == "complete" && !it.locked }) {
+            for (asset in candidates) {
+                if (asset.state != "complete" || asset.locked) continue
+                if (requiredDownloadSource?.matches(asset) == false) continue
                 val lease =
                     try {
                         storage.acquireVerified(profile.id, asset.id)
@@ -258,6 +269,8 @@ class PlaybackSourceResolver(
             }
             if (dao.profile(profile.id)?.locked != false)
                 throw LocalPlaybackUnavailable(LocalPlaybackFailure.LOCKED)
+            if (requiredDownloadSource != null && candidates.isNotEmpty())
+                throw LocalPlaybackUnavailable(LocalPlaybackFailure.SYNCPLAY_SOURCE_MISMATCH)
             if (candidates.isNotEmpty())
                 throw LocalPlaybackUnavailable(
                     if (candidates.all { it.locked }) LocalPlaybackFailure.LOCKED

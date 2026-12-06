@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -154,12 +157,12 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
             }
     }
     removing?.let { selection ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.offline_remove_selection)) },
             text = { Text(stringResource(R.string.offline_remove_download_help, selection.title)) },
             confirmButton = {
-                TextButton(
+                PrimaryDialogButton(
                     onClick = {
                         removing = null
                         perform { runtime.storage.removeSelection(profile.id, selection.id) }
@@ -169,7 +172,9 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
                 }
             },
             dismissButton = {
-                TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) }
+                SecondaryDialogButton(onClick = { removing = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }
@@ -453,7 +458,7 @@ private fun DownloadTransferRow(
         )
     }
     if (removing)
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { removing = false },
             title = { Text(stringResource(R.string.offline_remove_downloaded_item)) },
             text = {
@@ -465,7 +470,7 @@ private fun DownloadTransferRow(
                 )
             },
             confirmButton = {
-                TextButton(
+                PrimaryDialogButton(
                     onClick = {
                         removing = false
                         perform {
@@ -481,7 +486,7 @@ private fun DownloadTransferRow(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { removing = false }) {
+                SecondaryDialogButton(onClick = { removing = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

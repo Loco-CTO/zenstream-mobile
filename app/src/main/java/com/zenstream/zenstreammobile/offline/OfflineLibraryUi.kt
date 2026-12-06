@@ -30,7 +30,9 @@ import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.episodeCardSubtitle
 import com.zenstream.zenstreammobile.ui.components.episodeCardTitle
@@ -1045,11 +1047,13 @@ private fun OfflineMediaActions(
         }
     }
     if (failed)
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { failed = false },
             text = { Text(stringResource(R.string.offline_request_failed)) },
             confirmButton = {
-                TextButton(onClick = { failed = false }) { Text(stringResource(R.string.close)) }
+                PrimaryDialogButton(onClick = { failed = false }) {
+                    Text(stringResource(R.string.close))
+                }
             },
         )
 }

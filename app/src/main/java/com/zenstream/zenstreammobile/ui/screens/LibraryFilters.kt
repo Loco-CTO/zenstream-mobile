@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,6 +58,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.CatalogFilterOptions
 import com.zenstream.zenstreammobile.model.LibraryFilters
 import com.zenstream.zenstreammobile.ui.LibraryUiState
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import java.time.Year
 import kotlinx.coroutines.delay
 
@@ -249,7 +249,7 @@ internal fun LibraryFilterSheet(
         toText = end?.toString().orEmpty()
     }
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {

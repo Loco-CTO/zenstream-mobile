@@ -8,6 +8,9 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
+private const val FIXTURE_ITEM_ID = "item"
+private const val FIXTURE_SOURCE_ID = "source"
+
 class PlaybackSourceResolverTest {
     private class Fixture : AutoCloseable {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -36,8 +39,8 @@ class PlaybackSourceResolverTest {
             PlaybackSourceResolver(catalog, storage, { policy }) { _, _, _ ->
                 requests++
                 PlaybackData(
-                    MediaItem("item", "Remote"),
-                    MediaSource("source", url = "/media"),
+                    MediaItem(FIXTURE_ITEM_ID, "Remote"),
+                    MediaSource(FIXTURE_SOURCE_ID, url = "/media"),
                     emptyList(),
                     emptyList(),
                 )
@@ -51,7 +54,7 @@ class PlaybackSourceResolverTest {
                 listOf(
                     org.json
                         .JSONObject()
-                        .put("id", "item")
+                        .put("id", FIXTURE_ITEM_ID)
                         .put("type", "movie")
                         .put("metadata", org.json.JSONObject().put("title", "Saved"))
                 ),
@@ -62,7 +65,7 @@ class PlaybackSourceResolverTest {
                         profile.id,
                         id,
                         "selection",
-                        "item",
+                        FIXTURE_ITEM_ID,
                         "{}",
                         state = "publishing",
                         assetId = id,
@@ -78,9 +81,9 @@ class PlaybackSourceResolverTest {
                 OfflineAsset(
                     profile.id,
                     id,
-                    "item",
+                    FIXTURE_ITEM_ID,
                     "original",
-                    "source",
+                    FIXTURE_SOURCE_ID,
                     "revision",
                     value.length.toLong(),
                     sha256(storage.staging(profile.id, id)),
@@ -105,7 +108,7 @@ class PlaybackSourceResolverTest {
             fixture.seed()
             fixture.resolver
                 .resolve(
-                    "item",
+                    FIXTURE_ITEM_ID,
                     fixture.session,
                     prepareRemoteOptions = { _, _ ->
                         error("Usable local asset attempted capability lookup")
@@ -124,7 +127,7 @@ class PlaybackSourceResolverTest {
                 )
             fixture.resolver
                 .resolve(
-                    "item",
+                    FIXTURE_ITEM_ID,
                     null,
                     prepareRemoteOptions = { _, _ ->
                         error("Offline playback attempted capability lookup")
@@ -143,7 +146,7 @@ class PlaybackSourceResolverTest {
             var preparedFor: AuthSession? = null
             fixture.resolver
                 .resolve(
-                    "item",
+                    FIXTURE_ITEM_ID,
                     fixture.session,
                     prepareRemoteOptions = { account, options ->
                         preparedFor = account
@@ -157,6 +160,37 @@ class PlaybackSourceResolverTest {
     }
 
     @Test
+    fun syncplayReusesOnlyTheRoomSourceAndRevision() = runBlocking {
+        Fixture().use { fixture ->
+            val download = fixture.seed()
+            val match = DownloadPlaybackSourceMatch(download.sourceId, download.sourceRevision)
+            fixture.resolver
+                .resolve(FIXTURE_ITEM_ID, fixture.session, requiredDownloadSource = match)
+                .use {
+                    assertTrue(it is ResolvedPlaybackSource.Local)
+                }
+            for (unverified in
+                listOf(
+                    match.copy(sourceId = "other"),
+                    match.copy(sourceRevision = "old"),
+                    DownloadPlaybackSourceMatch(null, null),
+                )) {
+                try {
+                    fixture.resolver.resolve(
+                        FIXTURE_ITEM_ID,
+                        fixture.session,
+                        requiredDownloadSource = unverified,
+                    )
+                    fail("SyncPlay accepted an unverified download")
+                } catch (failure: LocalPlaybackUnavailable) {
+                    assertEquals(LocalPlaybackFailure.SYNCPLAY_SOURCE_MISMATCH, failure.reason)
+                }
+            }
+            assertEquals(0, fixture.requests)
+        }
+    }
+
+    @Test
     fun missingAndSameLengthCorruptFilesNeverFallBackToStreaming() = runBlocking {
         Fixture().use { fixture ->
             val asset = fixture.seed()
@@ -164,7 +198,7 @@ class PlaybackSourceResolverTest {
             file.writeText("evil")
             assertTrue(file.setLastModified(file.lastModified() + 2000))
             try {
-                fixture.resolver.resolve("item", fixture.session)
+                fixture.resolver.resolve(FIXTURE_ITEM_ID, fixture.session)
                 fail("Corrupt media was accepted")
             } catch (failure: LocalPlaybackUnavailable) {
                 assertEquals(LocalPlaybackFailure.DAMAGED, failure.reason)
@@ -176,7 +210,7 @@ class PlaybackSourceResolverTest {
             val asset = fixture.seed()
             assertTrue(fixture.storage.paths.resolve(asset.relativePath).delete())
             try {
-                fixture.resolver.resolve("item", fixture.session)
+                fixture.resolver.resolve(FIXTURE_ITEM_ID, fixture.session)
                 fail("Missing media was accepted")
             } catch (failure: LocalPlaybackUnavailable) {
                 assertEquals(LocalPlaybackFailure.DAMAGED, failure.reason)
@@ -193,7 +227,11 @@ class PlaybackSourceResolverTest {
             Fixture().use { fixture ->
                 fixture.seed()
                 fixture.resolver
-                    .resolve("item", fixture.session, preference = PlaybackSourcePreference.STREAM)
+                    .resolve(
+                        FIXTURE_ITEM_ID,
+                        fixture.session,
+                        preference = PlaybackSourcePreference.STREAM,
+                    )
                     .use {
                         assertTrue(it is ResolvedPlaybackSource.Remote)
                         assertEquals("https://example.invalid/media", it.uri)
@@ -202,7 +240,7 @@ class PlaybackSourceResolverTest {
                 fixture.policy = fixture.policy.copy(mode = ConnectionMode.OFFLINE)
                 try {
                     fixture.resolver.resolve(
-                        "item",
+                        FIXTURE_ITEM_ID,
                         fixture.session,
                         preference = PlaybackSourcePreference.STREAM,
                     )
@@ -229,14 +267,14 @@ class PlaybackSourceResolverTest {
                     )
                 )
             try {
-                fixture.resolver.resolve("item", fixture.session)
+                fixture.resolver.resolve(FIXTURE_ITEM_ID, fixture.session)
                 fail("Cross-profile media path was accepted")
             } catch (failure: LocalPlaybackUnavailable) {
                 assertEquals(LocalPlaybackFailure.DAMAGED, failure.reason)
             }
             fixture.db.offline().putProfile(fixture.profile.copy(locked = true))
             try {
-                fixture.resolver.resolve("item", null)
+                fixture.resolver.resolve(FIXTURE_ITEM_ID, null)
                 fail("Locked profile played")
             } catch (failure: LocalPlaybackUnavailable) {
                 assertEquals(LocalPlaybackFailure.LOCKED, failure.reason)
@@ -251,7 +289,7 @@ class PlaybackSourceResolverTest {
             fixture.seed()
             try {
                 fixture.resolver.resolve(
-                    "item",
+                    FIXTURE_ITEM_ID,
                     fixture.session.copy(userId = "other"),
                     preference = PlaybackSourcePreference.DOWNLOAD_ONLY,
                 )
