@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,7 +57,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -76,6 +76,7 @@ import com.zenstream.zenstreammobile.data.avatarSourceInfo
 import com.zenstream.zenstreammobile.data.clampAvatarPan
 import com.zenstream.zenstreammobile.data.clampAvatarZoom
 import com.zenstream.zenstreammobile.model.AuthSession
+import com.zenstream.zenstreammobile.ui.components.AppDialog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -198,7 +199,7 @@ fun AvatarEditorDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties =
             DialogProperties(
@@ -208,7 +209,7 @@ fun AvatarEditorDialog(
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Color(0xFF0B0B0D),
+            color = MaterialTheme.colorScheme.background,
         ) {
             Column(Modifier.fillMaxSize()) {
                 TopAppBar(
@@ -364,7 +365,7 @@ fun AvatarEditorDialog(
                             editorError?.let { message ->
                                 Text(
                                     message,
-                                    color = Color(0xFFFF8A80),
+                                    color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.padding(horizontal = 20.dp),
                                 )
                             }
@@ -383,7 +384,7 @@ fun AvatarEditorDialog(
                             } else {
                                 Text(
                                     sourceError.orEmpty(),
-                                    color = Color(0xFFFF8A80),
+                                    color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.padding(horizontal = 20.dp),
                                 )
                             }
@@ -393,7 +394,7 @@ fun AvatarEditorDialog(
                         ?.let {
                             Text(
                                 it,
-                                color = Color(0xFFFF8A80),
+                                color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(horizontal = 20.dp),
                             )
                         }
@@ -427,7 +428,7 @@ private fun AvatarPickCard(
                 .fillMaxWidth()
                 .aspectRatio(1.2f)
                 .clickable(enabled = enabled, onClick = onPick),
-        color = Color(0xFF16161A),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(
@@ -581,7 +582,7 @@ private fun AvatarZoomPanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = Color(0xFF17151B),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(22.dp),
     ) {
         Column(

@@ -33,12 +33,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,7 +44,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,7 +76,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -125,8 +121,11 @@ import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.SyncplayTimelineScheduler
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.SheetHeading
+import com.zenstream.zenstreammobile.ui.components.SheetOption
 import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
@@ -1929,8 +1928,6 @@ private fun DebugRow(@androidx.annotation.StringRes label: Int, value: String) {
 
 private val playbackSpeedOptions = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
 
-private val PlayerSheetSurface = Color(0xFF1B1B1F)
-
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun PlayerBottomSheet(
@@ -1968,169 +1965,90 @@ internal fun PlayerBottomSheet(
             PlayerSheet.Quality -> LucideR.drawable.lucide_ic_settings
         }
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState =
             rememberModalBottomSheetState(skipPartiallyExpanded = sheet == PlayerSheet.Subtitles),
-        containerColor = Color.Transparent,
-        contentColor = Color.White,
+        sheetMaxWidth = 520.dp,
         scrimColor = Color.Black.copy(alpha = .72f),
-        dragHandle = null,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Surface(
-                modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = PlayerSheetSurface,
-                contentColor = Color.White,
-            ) {
-                Column(
-                    modifier =
-                        Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = .36f))
-                    }
-                    Row(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp)
-                                .semantics { heading() },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(icon),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
+            SheetHeading(title, icon)
+            when (sheet) {
+                PlayerSheet.Audio ->
+                    audio.forEach { stream ->
+                        SheetOption(
+                            label = streamTitle(stream, R.string.player_audio_track_format),
+                            selected = selectedAudio == stream.index,
+                            onClick = { onAudio(stream) },
                         )
+                    }
+
+                PlayerSheet.Subtitles -> {
+                    SheetOption(
+                        label = stringResourceCompat(R.string.subtitles_off),
+                        selected = selectedSubtitle == null,
+                        onClick = { onSubtitle(null) },
+                    )
+                    subtitles.forEach { stream ->
+                        SheetOption(
+                            label =
+                                streamTitle(
+                                    stream,
+                                    R.string.player_subtitle_track_format,
+                                ),
+                            selected = selectedSubtitle == stream.index,
+                            onClick = { onSubtitle(stream.index) },
+                        )
+                    }
+                }
+
+                PlayerSheet.Speed ->
+                    playbackSpeedOptions.forEach { value ->
+                        SheetOption(
+                            label = playbackSpeedLabel(value),
+                            selected = speed == value,
+                            onClick = { onSpeed(value) },
+                        )
+                    }
+
+                PlayerSheet.Quality -> {
+                    qualities.forEach { value ->
+                        SheetOption(
+                            label =
+                                when {
+                                    value == 0 && initialVideoProfile == VIDEO_AUTO_480P ->
+                                        stringResourceCompat(R.string.network_aware_video_auto_480p)
+                                    value == 0 && initialVideoProfile == VIDEO_AUTO_720P ->
+                                        stringResourceCompat(R.string.network_aware_video_auto_720p)
+                                    else -> playbackQualityLabel(value)
+                                },
+                            selected = selectedQuality == value,
+                            onClick = { onQuality(value) },
+                        )
+                    }
+                    if (decoderPreference != null) {
                         Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
+                            stringResourceCompat(R.string.player_video_decoder),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.titleSmall,
                         )
-                    }
-
-                    when (sheet) {
-                        PlayerSheet.Audio ->
-                            audio.forEach { stream ->
-                                PlayerOptionRow(
-                                    label = streamTitle(stream, R.string.player_audio_track_format),
-                                    selected = selectedAudio == stream.index,
-                                    onClick = { onAudio(stream) },
-                                )
-                            }
-
-                        PlayerSheet.Subtitles -> {
-                            PlayerOptionRow(
-                                label = stringResourceCompat(R.string.subtitles_off),
-                                selected = selectedSubtitle == null,
-                                onClick = { onSubtitle(null) },
+                        VideoDecoderPreference.entries.forEach { preference ->
+                            SheetOption(
+                                label = videoDecoderLabel(preference),
+                                selected = decoderPreference == preference,
+                                onClick = { onVideoDecoder(preference) },
                             )
-                            subtitles.forEach { stream ->
-                                PlayerOptionRow(
-                                    label =
-                                        streamTitle(
-                                            stream,
-                                            R.string.player_subtitle_track_format,
-                                        ),
-                                    selected = selectedSubtitle == stream.index,
-                                    onClick = { onSubtitle(stream.index) },
-                                )
-                            }
-                        }
-
-                        PlayerSheet.Speed ->
-                            playbackSpeedOptions.forEach { value ->
-                                PlayerOptionRow(
-                                    label = playbackSpeedLabel(value),
-                                    selected = speed == value,
-                                    onClick = { onSpeed(value) },
-                                )
-                            }
-
-                        PlayerSheet.Quality -> {
-                            qualities.forEach { value ->
-                                PlayerOptionRow(
-                                    label =
-                                        when {
-                                            value == 0 && initialVideoProfile == VIDEO_AUTO_480P ->
-                                                stringResourceCompat(
-                                                    R.string.network_aware_video_auto_480p
-                                                )
-                                            value == 0 && initialVideoProfile == VIDEO_AUTO_720P ->
-                                                stringResourceCompat(
-                                                    R.string.network_aware_video_auto_720p
-                                                )
-                                            else -> playbackQualityLabel(value)
-                                        },
-                                    selected = selectedQuality == value,
-                                    onClick = { onQuality(value) },
-                                )
-                            }
-                            if (decoderPreference != null) {
-                                Text(
-                                    stringResourceCompat(R.string.player_video_decoder),
-                                    modifier =
-                                        Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                VideoDecoderPreference.entries.forEach { preference ->
-                                    PlayerOptionRow(
-                                        label = videoDecoderLabel(preference),
-                                        selected = decoderPreference == preference,
-                                        onClick = { onVideoDecoder(preference) },
-                                    )
-                                }
-                            }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PlayerOptionRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .selectable(
-                    selected = selected,
-                    onClick = onClick,
-                    role = Role.RadioButton,
-                )
-                .semantics(mergeDescendants = true) {}
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Icon(
-                painter = painterResource(LucideR.drawable.lucide_ic_check),
-                contentDescription = stringResourceCompat(R.string.player_selected_option),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
         }
     }
 }
