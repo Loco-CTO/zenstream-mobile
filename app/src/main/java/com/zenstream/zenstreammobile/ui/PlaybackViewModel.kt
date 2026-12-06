@@ -249,6 +249,7 @@ private data class PlaybackProgressSnapshot(
 )
 
 private const val PLAYBACK_TAG = "ZenStreamPlayback"
+private const val SYNCPLAY_MEDIA_ACTION = "media"
 private const val TRICKPLAY_MANIFEST_ATTEMPTS = 12
 private const val TRICKPLAY_MANIFEST_RETRY_MILLIS = 1_000L
 
@@ -1550,7 +1551,7 @@ class PlaybackViewModel(
                     manager.command(
                         action =
                             when {
-                                room.itemId == null -> "media"
+                                room.itemId == null -> SYNCPLAY_MEDIA_ACTION
                                 _uiState.value.engine.isPlaying -> "pause"
                                 else -> "play"
                             },
@@ -1607,7 +1608,7 @@ class PlaybackViewModel(
         ) {
             if (!manager.state.value.canControl(session?.userId.orEmpty())) return
             viewModelScope.launch {
-                runSyncplayAction { manager.command("media", 0.0, true, target.id) }
+                runSyncplayAction { manager.command(SYNCPLAY_MEDIA_ACTION, 0.0, true, target.id) }
             }
         } else transitionTo(target)
     }
@@ -1652,23 +1653,26 @@ class PlaybackViewModel(
             return
         }
         if (_uiState.value.loading || _uiState.value.playback?.item?.id != itemId) return
-        val local = resolvedSource as? ResolvedPlaybackSource.Local
-        if (local != null) {
-            if (!room.downloadSourceMatch().matches(local.asset)) {
-                requireSyncplayStreamingConsent()
-                return
-            }
-            if (downloadRoomId != room.id) {
-                downloadRoomId = room.id
-                _uiState.value.playback?.item?.let { loadEpisodeNeighbors(playbackGeneration, it) }
-            }
-            val roomState = syncplay?.state?.value ?: return
-            updateDownloadSyncplayConnection(roomState)
-            if (
-                _uiState.value.downloadSyncplayPrompt != null || disconnectedAtRecoveryEpoch != null
-            )
-                return
+        if (!prepareSyncplayDownload(room)) return
+        applySyncplayTimeline(room, serverNow)
+    }
+
+    private fun prepareSyncplayDownload(room: SyncplayGroup): Boolean {
+        val local = resolvedSource as? ResolvedPlaybackSource.Local ?: return true
+        if (!room.downloadSourceMatch().matches(local.asset)) {
+            requireSyncplayStreamingConsent()
+            return false
         }
+        if (downloadRoomId != room.id) {
+            downloadRoomId = room.id
+            _uiState.value.playback?.item?.let { loadEpisodeNeighbors(playbackGeneration, it) }
+        }
+        val roomState = syncplay?.state?.value ?: return false
+        updateDownloadSyncplayConnection(roomState)
+        return _uiState.value.downloadSyncplayPrompt == null && disconnectedAtRecoveryEpoch == null
+    }
+
+    private fun applySyncplayTimeline(room: SyncplayGroup, serverNow: Double) {
         val timeline = syncplayTimelineTarget(room, serverNow)
         val position = timeline.positionSeconds
         val current = currentPlayerPositionSeconds()
@@ -2021,7 +2025,7 @@ class PlaybackViewModel(
         ) {
             if (manager.state.value.active?.hostUserId != session?.userId.orEmpty()) return
             viewModelScope.launch {
-                runSyncplayAction { manager.command("media", 0.0, true, target.id) }
+                runSyncplayAction { manager.command(SYNCPLAY_MEDIA_ACTION, 0.0, true, target.id) }
             }
         } else {
             transitionTo(target)
