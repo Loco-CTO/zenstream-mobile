@@ -27,7 +27,11 @@ for method in configuredDecodersAreActuallyRegistered media3ThenMpv mpvThenMedia
   fi
 done
 
-if ! ./gradlew :app:connectedDebugAndroidTest \
+suite_task=:app:connectedDebugAndroidTest
+if [[ "${ORG_GRADLE_PROJECT_zenstreamDeviceCoverage:-false}" == true ]]; then
+  suite_task=:app:createDebugAndroidTestCoverageReport
+fi
+if ! ./gradlew "$suite_task" \
   -Pandroid.testInstrumentationRunnerArguments.notClass="$native_contract,$session_journey,$cold_seed"; then
   status=1
 fi
