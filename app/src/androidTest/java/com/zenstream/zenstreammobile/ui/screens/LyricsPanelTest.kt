@@ -147,16 +147,20 @@ class LyricsPanelTest {
     }
 
     @Test
-    fun swipePausesFollowingUntilRequested() {
-        showLyrics()
+    fun swipeOverlaysReturnWithoutResizingTheLyricsList() {
+        var seekCount = 0
+        showLyrics(onSeek = { seekCount++ })
         val firstLineTop = lineTop("Line 1")
         val followLabel =
             InstrumentationRegistry.getInstrumentation()
                 .targetContext
                 .getString(R.string.audio_follow_current_line)
         val followButton = compose.onNodeWithText(followLabel)
-        compose.onNode(hasScrollAction()).performTouchInput { swipeUp(durationMillis = 500L) }
+        val list = compose.onNode(hasScrollAction())
+        val listBounds = list.getUnclippedBoundsInRoot()
+        list.performTouchInput { swipeUp(durationMillis = 500L) }
         followButton.assertIsDisplayed()
+        assertEquals(listBounds, list.getUnclippedBoundsInRoot())
 
         seekTo(19)
         followButton.assertIsDisplayed()
@@ -165,9 +169,11 @@ class LyricsPanelTest {
         followButton.performClick()
         awaitLineAtTop("Line 19", firstLineTop.value)
         followButton.assertDoesNotExist()
+        assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+        compose.runOnIdle { assertEquals(0, seekCount) }
     }
 
-    private fun showLyrics() {
+    private fun showLyrics(onSeek: (Long) -> Unit = {}) {
         val lyrics = AudioLyrics(source = "test", timed = true, lines = lines)
         compose.setContent {
             ZenStreamTheme {
@@ -183,7 +189,7 @@ class LyricsPanelTest {
                         positionUpdatedAtElapsedRealtime = 1L,
                         isPlaying = false,
                         accent = Color.Magenta,
-                        onSeek = {},
+                        onSeek = onSeek,
                         onRetry = {},
                     )
                 }

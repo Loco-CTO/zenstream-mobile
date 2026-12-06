@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -2038,25 +2039,22 @@ internal fun LyricsPanel(
                     }
                 }
             }
-            Column(modifier.fillMaxSize()) {
-                if (!followCurrentLine && lyrics.timed) {
-                    TextButton(
-                        onClick = { followCurrentLine = true },
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                        colors = ButtonDefaults.textButtonColors(contentColor = accent),
-                    ) {
-                        Text(stringResource(R.string.audio_follow_current_line))
-                    }
-                }
+            Box(modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
                     modifier =
-                        Modifier.weight(1f)
-                            .fillMaxWidth()
+                        Modifier.fillMaxSize()
                             .then(
                                 if (lyrics.timed) Modifier.nestedScroll(manualScroll) else Modifier
                             ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    // Keep the last lyric scrollable above the overlay in either follow state.
+                    contentPadding =
+                        PaddingValues(
+                            start = 14.dp,
+                            top = 12.dp,
+                            end = 14.dp,
+                            bottom = if (lyrics.timed) 64.dp else 12.dp,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     itemsIndexed(lyrics.lines, key = { index, _ -> "lyric-$index" }) { index, line
@@ -2088,6 +2086,31 @@ internal fun LyricsPanel(
                                         }
                                     },
                         )
+                    }
+                }
+                if (!followCurrentLine && lyrics.timed && lyrics.lines.isNotEmpty()) {
+                    Button(
+                        onClick = { followCurrentLine = true },
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                .heightIn(min = 48.dp),
+                        shape = CircleShape,
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.inverseSurface,
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            painterResource(LucideR.drawable.lucide_ic_locate_fixed),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.audio_follow_current_line))
                     }
                 }
             }
