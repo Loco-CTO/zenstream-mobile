@@ -161,6 +161,9 @@ jobs:
 
   instrumentation:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     env:
       GRADLE_OPTS: -Dorg.gradle.caching=true
 
@@ -207,6 +210,8 @@ jobs:
 
       - name: Run connected instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ORG_GRADLE_PROJECT_zenstreamDeviceCoverage: ${{ !inputs.skip_coverage_upload }}
         with:
           api-level: '37.0'
           target: google_apis
@@ -228,3 +233,11 @@ jobs:
             app/build/reports/androidTests/connected/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Install DeepSource CLI
+        if: ${{ !inputs.skip_coverage_upload }}
+        run: curl -fsSL https://cli.deepsource.com/install | BINDIR=./bin sh
+
+      - name: Upload emulator Kotlin coverage
+        if: ${{ !inputs.skip_coverage_upload }}
+        run: ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/coverage/androidTest/debug/connected/report.xml --use-oidc

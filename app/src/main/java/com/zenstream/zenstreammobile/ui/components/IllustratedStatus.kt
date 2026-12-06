@@ -4,7 +4,7 @@ import android.net.ConnectivityManager
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -55,14 +55,14 @@ internal fun IllustratedStatus(
     actions: (@Composable () -> Unit)? = null,
 ) {
     val offline = art == StatusArt.ServerUnavailable && noActiveNetwork()
-    val titleColor = if (player) Color.White else MaterialTheme.colorScheme.onSurface
-    val detailColor =
-        if (player) Color.White.copy(alpha = .8f) else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val scrollState = rememberScrollState()
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        // In a lazy list, the parent supplies scrolling and measures this item unbounded.
+        val scrollModifier =
+            if (constraints.hasBoundedHeight) Modifier.verticalScroll(scrollState) else Modifier
         Column(
             modifier =
-                Modifier.verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = if (player) 8.dp else 16.dp),
+                scrollModifier.padding(horizontal = 20.dp, vertical = if (player) 8.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -71,29 +71,41 @@ internal fun IllustratedStatus(
                 Modifier.width(if (player) 100.dp else 196.dp)
                     .heightIn(max = if (player) 74.dp else 144.dp),
             )
-            Text(
-                if (offline) stringResource(R.string.status_offline_title) else title,
-                color = titleColor,
-                style =
-                    if (player) MaterialTheme.typography.titleMedium
-                    else MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
+            IllustratedStatusMessage(
+                title = if (offline) stringResource(R.string.status_offline_title) else title,
+                detail =
+                    if (offline) stringResource(R.string.status_offline_hint)
+                    else detail?.takeUnless { it == title },
+                player = player,
             )
-            val description = if (offline) stringResource(R.string.status_offline_hint) else detail
-            if (!description.isNullOrBlank() && (offline || description != title)) {
-                Text(
-                    description,
-                    color = detailColor,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
             if (onRetry != null) {
                 Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
             }
             actions?.invoke()
         }
+    }
+}
+
+@Composable
+private fun IllustratedStatusMessage(title: String, detail: String?, player: Boolean) {
+    Text(
+        title,
+        color = if (player) Color.White else MaterialTheme.colorScheme.onSurface,
+        style =
+            if (player) MaterialTheme.typography.titleMedium
+            else MaterialTheme.typography.titleLarge,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
+    )
+    if (!detail.isNullOrBlank()) {
+        Text(
+            detail,
+            color =
+                if (player) Color.White.copy(alpha = .8f)
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

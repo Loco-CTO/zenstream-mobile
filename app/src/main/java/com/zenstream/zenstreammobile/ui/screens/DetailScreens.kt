@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +70,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1124,6 +1126,12 @@ private fun EpisodeSection(
     }
 }
 
+private val SeasonSheetGraphite = Color(0xFF242424)
+private val SeasonSheetSelection = Color(0xFF494949)
+private val SeasonSheetForeground = Color(0xFFF7F7F7)
+private val SeasonSheetSecondary = Color(0xFFB8B8B8)
+private val SeasonSheetHandle = Color(0xFF747474)
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun SeasonPicker(
@@ -1182,9 +1190,11 @@ private fun SeasonPicker(
         if (expanded) {
             ModalBottomSheet(
                 onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                containerColor = SeasonSheetGraphite,
+                contentColor = SeasonSheetForeground,
+                tonalElevation = 0.dp,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = SeasonSheetHandle) },
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().testTag("season_drawer_list"),
@@ -1216,24 +1226,15 @@ private fun SeasonPicker(
                             )
                         Surface(
                             modifier =
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
-                                    enabled = !loading && !actionBusy
-                                ) {
-                                    expanded = false
-                                    onSelectSeason(season.id)
-                                },
-                            color =
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = .16f)
-                                } else {
-                                    Color.Transparent
-                                },
-                            contentColor =
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = !loading && !actionBusy) {
+                                        expanded = false
+                                        onSelectSeason(season.id)
+                                    }
+                                    .semantics { this.selected = isSelected },
+                            color = if (isSelected) SeasonSheetSelection else Color.Transparent,
+                            contentColor = SeasonSheetForeground,
                             shape = MaterialTheme.shapes.small,
                         ) {
                             Row(
@@ -1250,9 +1251,17 @@ private fun SeasonPicker(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.Medium else null,
                                     modifier = Modifier.weight(1f),
                                 )
-                                DownloadedBadge(season.id)
+                                MaterialTheme(
+                                    colorScheme =
+                                        MaterialTheme.colorScheme.copy(
+                                            primary = SeasonSheetSecondary
+                                        )
+                                ) {
+                                    DownloadedBadge(season.id)
+                                }
                                 IconButton(
                                     onClick = { onToggleSeasonPlayed(season.id) },
                                     enabled = !loading && !actionBusy,
@@ -1265,11 +1274,8 @@ private fun SeasonPicker(
                                         painter = painterResource(LucideR.drawable.lucide_ic_check),
                                         contentDescription = null,
                                         tint =
-                                            if (season.played) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            if (season.played) SeasonSheetForeground
+                                            else SeasonSheetSecondary,
                                     )
                                 }
                                 IconButton(
@@ -1284,11 +1290,8 @@ private fun SeasonPicker(
                                         painter = painterResource(LucideR.drawable.lucide_ic_heart),
                                         contentDescription = null,
                                         tint =
-                                            if (season.favorite) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            if (season.favorite) SeasonSheetForeground
+                                            else SeasonSheetSecondary,
                                     )
                                 }
                             }
