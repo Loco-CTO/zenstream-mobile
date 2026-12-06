@@ -29,8 +29,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -92,6 +89,10 @@ import com.zenstream.zenstreammobile.model.PlaylistSummary
 import com.zenstream.zenstreammobile.model.appendPlaylistPage
 import com.zenstream.zenstreammobile.model.playlistStartIndex
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
+import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
+import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
@@ -193,17 +194,9 @@ private fun PlaylistPickerDialog(
         refresh()
     }
 
-    ModalBottomSheet(
+    GraphiteModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = Color.Black.copy(alpha = 0.58f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
-            )
-        },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -424,7 +417,7 @@ fun PlaylistEditorDialog(
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var description by remember(title, initialDescription) { mutableStateOf(initialDescription) }
     var isPrivate by remember(title, initialPrivate) { mutableStateOf(initialPrivate) }
-    AlertDialog(
+    GraphiteAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -456,7 +449,7 @@ fun PlaylistEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            GraphitePrimaryDialogButton(
                 onClick = {
                     onSave(name.trim(), description.trim().takeIf(String::isNotEmpty), isPrivate)
                 },
@@ -466,7 +459,9 @@ fun PlaylistEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
         },
     )
 }

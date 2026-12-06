@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +97,9 @@ import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.DetailViewModel
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
 import com.zenstream.zenstreammobile.ui.components.ExpandableDescription
+import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.GraphiteSheetHeading
+import com.zenstream.zenstreammobile.ui.components.GraphiteSheetOption
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaCard
 import com.zenstream.zenstreammobile.ui.components.StatusArt
@@ -517,22 +521,24 @@ private fun DetailTrackChoices(
                 DetailTrackPicker.SubtitleDownloader -> R.string.bazarr_subtitles
             }
         )
-    ModalBottomSheet(
-        onDismissRequest = { picker = null },
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
+    GraphiteModalBottomSheet(onDismissRequest = { picker = null }) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (currentPicker == DetailTrackPicker.SubtitleDownloader) Modifier
+                        else Modifier.verticalScroll(rememberScrollState())
+                    )
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
+            GraphiteSheetHeading(
                 title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier =
-                    Modifier.padding(horizontal = 4.dp, vertical = 4.dp).semantics { heading() },
+                when (currentPicker) {
+                    DetailTrackPicker.Audio -> LucideR.drawable.lucide_ic_audio_lines
+                    DetailTrackPicker.Subtitles -> LucideR.drawable.lucide_ic_captions
+                    DetailTrackPicker.SubtitleDownloader -> LucideR.drawable.lucide_ic_search
+                },
             )
             when (currentPicker) {
                 DetailTrackPicker.SubtitleDownloader ->
@@ -546,7 +552,7 @@ private fun DetailTrackChoices(
                     )
 
                 DetailTrackPicker.Subtitles -> {
-                    DetailTrackOption(
+                    GraphiteSheetOption(
                         label = stringResource(R.string.subtitles_off),
                         selected = selection.subtitleStreamIndex == null,
                         onClick = {
@@ -555,9 +561,9 @@ private fun DetailTrackChoices(
                         },
                     )
                     if (subtitleDownloaderAvailable) {
-                        DetailTrackOption(
+                        GraphiteSheetOption(
                             label = stringResource(R.string.bazarr_find_subtitles),
-                            selected = false,
+                            selected = null,
                             icon = LucideR.drawable.lucide_ic_search,
                             iconContentDescription =
                                 stringResource(R.string.bazarr_search_subtitles_description),
@@ -565,7 +571,7 @@ private fun DetailTrackChoices(
                         )
                     }
                     subtitles.forEach { stream ->
-                        DetailTrackOption(
+                        GraphiteSheetOption(
                             label = detailTrackLabel(stream),
                             selected = selection.subtitleStreamIndex == stream.index,
                             onClick = {
@@ -578,7 +584,7 @@ private fun DetailTrackChoices(
 
                 DetailTrackPicker.Audio ->
                     audio.forEach { stream ->
-                        DetailTrackOption(
+                        GraphiteSheetOption(
                             label = detailTrackLabel(stream),
                             selected = selection.audioStreamId == stream.index,
                             onClick = {
@@ -691,44 +697,6 @@ private fun DetailTrackPickerRow(label: String, value: String, onClick: () -> Un
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun DetailTrackOption(
-    label: String,
-    selected: Boolean,
-    icon: Int? = null,
-    iconContentDescription: String? = null,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier =
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).semantics {
-                role = Role.Button
-            },
-        color =
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .16f)
-            else Color.Transparent,
-        contentColor =
-            if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            icon?.let {
-                Icon(
-                    painter = painterResource(it),
-                    contentDescription = iconContentDescription,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -1180,12 +1148,7 @@ private fun SeasonPicker(
             }
         }
         if (expanded) {
-            ModalBottomSheet(
-                onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
+            GraphiteModalBottomSheet(onDismissRequest = { expanded = false }) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().testTag("season_drawer_list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -1216,24 +1179,17 @@ private fun SeasonPicker(
                             )
                         Surface(
                             modifier =
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
-                                    enabled = !loading && !actionBusy
-                                ) {
-                                    expanded = false
-                                    onSelectSeason(season.id)
-                                },
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = !loading && !actionBusy) {
+                                        expanded = false
+                                        onSelectSeason(season.id)
+                                    }
+                                    .semantics { this.selected = isSelected },
                             color =
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = .16f)
-                                } else {
-                                    Color.Transparent
-                                },
-                            contentColor =
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             shape = MaterialTheme.shapes.small,
                         ) {
                             Row(
@@ -1250,9 +1206,17 @@ private fun SeasonPicker(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.Medium else null,
                                     modifier = Modifier.weight(1f),
                                 )
-                                DownloadedBadge(season.id)
+                                MaterialTheme(
+                                    colorScheme =
+                                        MaterialTheme.colorScheme.copy(
+                                            primary = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                ) {
+                                    DownloadedBadge(season.id)
+                                }
                                 IconButton(
                                     onClick = { onToggleSeasonPlayed(season.id) },
                                     enabled = !loading && !actionBusy,
@@ -1265,11 +1229,8 @@ private fun SeasonPicker(
                                         painter = painterResource(LucideR.drawable.lucide_ic_check),
                                         contentDescription = null,
                                         tint =
-                                            if (season.played) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            if (season.played) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 IconButton(
@@ -1284,11 +1245,8 @@ private fun SeasonPicker(
                                         painter = painterResource(LucideR.drawable.lucide_ic_heart),
                                         contentDescription = null,
                                         tint =
-                                            if (season.favorite) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            if (season.favorite) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }

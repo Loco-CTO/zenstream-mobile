@@ -11,10 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
+import com.zenstream.zenstreammobile.ui.components.GraphiteDialog
+import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -210,12 +213,12 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
     }
 
     deleting?.let { id ->
-        AlertDialog(
+        GraphiteAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.offline_playlist_delete)) },
             text = { Text(stringResource(R.string.offline_playlist_delete_help)) },
             confirmButton = {
-                TextButton(
+                GraphitePrimaryDialogButton(
                     onClick = {
                         scope.launch {
                             try {
@@ -234,7 +237,7 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleting = null }) {
+                GraphiteSecondaryDialogButton(onClick = { deleting = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -533,7 +536,7 @@ private fun ColumnScope.OfflinePlaylistDetail(
     }
 
     if (addTracks)
-        Dialog(onDismissRequest = { addTracks = false }) {
+        GraphiteDialog(onDismissRequest = { addTracks = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 OfflinePlaylistTrackPicker(
                     runtime = runtime,
@@ -782,7 +785,7 @@ private fun PlaylistDetailsDialog(
 ) {
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var description by remember(title, initialDescription) { mutableStateOf(initialDescription) }
-    AlertDialog(
+    GraphiteAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -804,12 +807,17 @@ private fun PlaylistDetailsDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, description) }) {
+            GraphitePrimaryDialogButton(
+                enabled = name.isNotBlank(),
+                onClick = { onSave(name, description) },
+            ) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
         },
     )
 }

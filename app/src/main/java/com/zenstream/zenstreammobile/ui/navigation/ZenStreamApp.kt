@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -114,6 +113,10 @@ import com.zenstream.zenstreammobile.ui.AppUiState
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.AppViewModel
 import com.zenstream.zenstreammobile.ui.NotificationsViewModel
+import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
+import com.zenstream.zenstreammobile.ui.components.GraphiteOverlayTheme
+import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
@@ -345,19 +348,23 @@ fun ZenStreamApp(
 
     if (!shouldGateServerAccess || canUseActiveServer) {
         appState.serverSwitchRequest?.let { request ->
-            AlertDialog(
+            GraphiteAlertDialog(
                 onDismissRequest = appViewModel::cancelNativeAppServerSwitch,
                 title = { Text(stringResource(R.string.native_app_switch_title)) },
                 text = {
                     Text(stringResource(R.string.native_app_switch_message, request.serverUrl))
                 },
                 confirmButton = {
-                    TextButton(onClick = appViewModel::confirmNativeAppServerSwitch) {
+                    GraphitePrimaryDialogButton(
+                        onClick = appViewModel::confirmNativeAppServerSwitch
+                    ) {
                         Text(stringResource(R.string.native_app_switch_confirm))
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = appViewModel::cancelNativeAppServerSwitch) {
+                    GraphiteSecondaryDialogButton(
+                        onClick = appViewModel::cancelNativeAppServerSwitch
+                    ) {
                         Text(stringResource(R.string.cancel))
                     }
                 },
@@ -378,17 +385,17 @@ private fun LocalNetworkPermissionDialog(
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    AlertDialog(
+    GraphiteAlertDialog(
         onDismissRequest = {},
         title = { Text(stringResource(R.string.local_network_permission_required_title)) },
         text = { Text(stringResource(R.string.local_network_permission_required_message)) },
         confirmButton = {
-            TextButton(onClick = onRequestPermission) {
+            GraphitePrimaryDialogButton(onClick = onRequestPermission) {
                 Text(stringResource(R.string.local_network_permission_allow))
             }
         },
         dismissButton = {
-            TextButton(onClick = onOpenSettings) {
+            GraphiteSecondaryDialogButton(onClick = onOpenSettings) {
                 Text(stringResource(R.string.local_network_permission_open_settings))
             }
         },
@@ -409,17 +416,17 @@ internal fun UpdateAvailableDialog(
     onDismiss: () -> Unit,
     onOpenRelease: () -> Unit,
 ) {
-    AlertDialog(
+    GraphiteAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.update_available_title)) },
         text = { Text(stringResource(R.string.update_available_message, update.version)) },
         confirmButton = {
-            TextButton(onClick = onOpenRelease) {
+            GraphitePrimaryDialogButton(onClick = onOpenRelease) {
                 Text(stringResource(R.string.update_open_release))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            GraphiteSecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.update_not_now))
             }
         },
@@ -729,23 +736,28 @@ private fun MainScaffold(
                                     dismissOnClickOutside = false,
                                 ),
                         ) {
-                            SearchOverlayScreen(
-                                repository = repository,
-                                session = session,
-                                currentRoute = mainRoute,
-                                onDestinationClick = { route ->
-                                    if (
-                                        shouldResetMyPageNavigationOnReselection(mainRoute, route)
-                                    ) {
-                                        myPageNavigationResetKey += 1
-                                    }
-                                    navigateToMainDestination(navController, route)
-                                },
-                                onDismiss = { navController.popBackStack() },
-                                onItemClick = { item ->
-                                    navigateToMedia(navController, item)
-                                },
-                            )
+                            GraphiteOverlayTheme {
+                                SearchOverlayScreen(
+                                    repository = repository,
+                                    session = session,
+                                    currentRoute = mainRoute,
+                                    onDestinationClick = { route ->
+                                        if (
+                                            shouldResetMyPageNavigationOnReselection(
+                                                mainRoute,
+                                                route,
+                                            )
+                                        ) {
+                                            myPageNavigationResetKey += 1
+                                        }
+                                        navigateToMainDestination(navController, route)
+                                    },
+                                    onDismiss = { navController.popBackStack() },
+                                    onItemClick = { item ->
+                                        navigateToMedia(navController, item)
+                                    },
+                                )
+                            }
                         }
                         composable(LIBRARY) {
                             MainTabChromeScaffold(topBar = { tabTopBar(LIBRARY) }) { tabPadding ->

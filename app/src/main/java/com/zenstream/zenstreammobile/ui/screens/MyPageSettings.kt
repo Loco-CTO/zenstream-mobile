@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -52,6 +51,9 @@ import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.model.SubtitleStyle
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.SettingsUiState
+import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
+import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
 
 internal enum class MyPageSettingsSection {
     Appearance,
@@ -453,12 +455,12 @@ internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Un
         )
     }
     if (logoutConfirmationOpen)
-        AlertDialog(
+        GraphiteAlertDialog(
             onDismissRequest = { logoutConfirmationOpen = false },
             title = { Text(stringResource(R.string.logout)) },
             text = { Text(stringResource(R.string.logout_download_policy_description)) },
             confirmButton = {
-                TextButton(
+                GraphitePrimaryDialogButton(
                     onClick = {
                         logoutConfirmationOpen = false
                         onLogout(false)
@@ -468,7 +470,7 @@ internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Un
                 }
             },
             dismissButton = {
-                TextButton(
+                GraphiteSecondaryDialogButton(
                     onClick = {
                         logoutConfirmationOpen = false
                         onLogout(true)
@@ -1043,7 +1045,7 @@ internal fun ClearWatchHistoryDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    GraphiteAlertDialog(
         onDismissRequest = { if (!clearing) onDismiss() },
         title = { Text(stringResource(R.string.clear_watch_history_title)) },
         text = {
@@ -1059,17 +1061,15 @@ internal fun ClearWatchHistoryDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            GraphitePrimaryDialogButton(
                 onClick = onConfirm,
                 enabled = !clearing,
-                colors =
-                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 Text(stringResource(R.string.clear_watch_history_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !clearing) {
+            GraphiteSecondaryDialogButton(onClick = onDismiss, enabled = !clearing) {
                 Text(stringResource(R.string.cancel))
             }
         },

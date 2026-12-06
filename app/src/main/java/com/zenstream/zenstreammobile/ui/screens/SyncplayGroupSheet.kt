@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -22,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,10 +51,9 @@ import com.zenstream.zenstreammobile.model.SyncplayGroup
 import com.zenstream.zenstreammobile.model.SyncplayMember
 import com.zenstream.zenstreammobile.model.SyncplayUiState
 import com.zenstream.zenstreammobile.model.mediaItemId
+import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
 import kotlinx.coroutines.launch
-
-private val SyncplayPlayerSheetSurface = Color(0xFF1B1B1F)
 
 @Composable
 fun SyncplayGroupMenu(
@@ -145,19 +141,9 @@ internal fun SyncplayGroupSheet(
     onLeave: () -> Unit,
     session: AuthSession? = null,
 ) {
-    val surfaceColor =
-        if (playerContext) SyncplayPlayerSheetSurface else MaterialTheme.colorScheme.surfaceVariant
-    val contentColor = if (playerContext) Color.White else MaterialTheme.colorScheme.onSurface
-
-    ModalBottomSheet(
+    GraphiteModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = surfaceColor,
-        contentColor = contentColor,
         scrimColor = Color.Black.copy(alpha = if (playerContext) .72f else .52f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = contentColor.copy(alpha = .36f))
-        },
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
