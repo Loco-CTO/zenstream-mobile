@@ -76,7 +76,7 @@ import com.zenstream.zenstreammobile.data.avatarSourceInfo
 import com.zenstream.zenstreammobile.data.clampAvatarPan
 import com.zenstream.zenstreammobile.data.clampAvatarZoom
 import com.zenstream.zenstreammobile.model.AuthSession
-import com.zenstream.zenstreammobile.ui.components.GraphiteDialog
+import com.zenstream.zenstreammobile.ui.components.AppDialog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -199,7 +199,7 @@ fun AvatarEditorDialog(
         }
     }
 
-    GraphiteDialog(
+    AppDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties =
             DialogProperties(

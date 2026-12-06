@@ -22,9 +22,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.zenstream.zenstreammobile.R
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 
 @StringRes
 internal fun downloadBatteryInstructions(manufacturer: String, brand: String): Int {
@@ -70,7 +70,7 @@ internal fun rememberDownloadBatteryGate(): () -> Boolean {
         if (show && downloadBatteryExempt(context)) show = false
     }
     if (show) {
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { show = false },
             properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
             title = { Text(stringResource(R.string.download_battery_title)) },
@@ -83,12 +83,12 @@ internal fun rememberDownloadBatteryGate(): () -> Boolean {
                 }
             },
             confirmButton = {
-                GraphitePrimaryDialogButton(onClick = { openDownloadBatterySettings(context) }) {
+                PrimaryDialogButton(onClick = { openDownloadBatterySettings(context) }) {
                     Text(stringResource(R.string.download_battery_settings))
                 }
             },
             dismissButton = {
-                GraphiteSecondaryDialogButton(onClick = { show = false }) {
+                SecondaryDialogButton(onClick = { show = false }) {
                     Text(stringResource(R.string.download_battery_not_now))
                 }
             },

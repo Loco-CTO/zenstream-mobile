@@ -51,9 +51,9 @@ import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.model.SubtitleStyle
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.SettingsUiState
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 
 internal enum class MyPageSettingsSection {
     Appearance,
@@ -455,12 +455,12 @@ internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Un
         )
     }
     if (logoutConfirmationOpen)
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { logoutConfirmationOpen = false },
             title = { Text(stringResource(R.string.logout)) },
             text = { Text(stringResource(R.string.logout_download_policy_description)) },
             confirmButton = {
-                GraphitePrimaryDialogButton(
+                PrimaryDialogButton(
                     onClick = {
                         logoutConfirmationOpen = false
                         onLogout(false)
@@ -470,7 +470,7 @@ internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Un
                 }
             },
             dismissButton = {
-                GraphiteSecondaryDialogButton(
+                SecondaryDialogButton(
                     onClick = {
                         logoutConfirmationOpen = false
                         onLogout(true)
@@ -1045,7 +1045,7 @@ internal fun ClearWatchHistoryDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!clearing) onDismiss() },
         title = { Text(stringResource(R.string.clear_watch_history_title)) },
         text = {
@@ -1061,7 +1061,7 @@ internal fun ClearWatchHistoryDialog(
             }
         },
         confirmButton = {
-            GraphitePrimaryDialogButton(
+            PrimaryDialogButton(
                 onClick = onConfirm,
                 enabled = !clearing,
             ) {
@@ -1069,7 +1069,7 @@ internal fun ClearWatchHistoryDialog(
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss, enabled = !clearing) {
+            SecondaryDialogButton(onClick = onDismiss, enabled = !clearing) {
                 Text(stringResource(R.string.cancel))
             }
         },

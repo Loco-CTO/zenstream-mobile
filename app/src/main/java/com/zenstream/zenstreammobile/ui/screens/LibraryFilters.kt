@@ -58,7 +58,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.CatalogFilterOptions
 import com.zenstream.zenstreammobile.model.LibraryFilters
 import com.zenstream.zenstreammobile.ui.LibraryUiState
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import java.time.Year
 import kotlinx.coroutines.delay
 
@@ -249,7 +249,7 @@ internal fun LibraryFilterSheet(
         toText = end?.toString().orEmpty()
     }
 
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {

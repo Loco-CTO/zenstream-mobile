@@ -5,9 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.ui.DownloadSyncplayPrompt
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 
 @Composable
 internal fun DownloadSyncplayDialog(
@@ -26,7 +26,7 @@ internal fun DownloadSyncplayDialog(
             DownloadSyncplayPrompt.RoomEnded ->
                 R.string.syncplay_download_ended_title to R.string.syncplay_download_ended_message
         }
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = {
             if (prompt == DownloadSyncplayPrompt.Reconnecting) onClosePlayer()
         },
@@ -36,14 +36,14 @@ internal fun DownloadSyncplayDialog(
             when (prompt) {
                 DownloadSyncplayPrompt.StreamConfirmation -> {
                     {
-                        GraphitePrimaryDialogButton(onClick = onStream) {
+                        PrimaryDialogButton(onClick = onStream) {
                             Text(stringResource(R.string.syncplay_download_stream_confirm))
                         }
                     }
                 }
                 DownloadSyncplayPrompt.RoomEnded -> {
                     {
-                        GraphitePrimaryDialogButton(onClick = onContinueSolo) {
+                        PrimaryDialogButton(onClick = onContinueSolo) {
                             Text(stringResource(R.string.syncplay_download_continue_solo))
                         }
                     }
@@ -53,7 +53,7 @@ internal fun DownloadSyncplayDialog(
         dismissButton =
             if (prompt == DownloadSyncplayPrompt.StreamConfirmation) {
                 {
-                    GraphiteSecondaryDialogButton(onClick = onContinueSolo) {
+                    SecondaryDialogButton(onClick = onContinueSolo) {
                         Text(stringResource(R.string.syncplay_download_stop_watching))
                     }
                 }

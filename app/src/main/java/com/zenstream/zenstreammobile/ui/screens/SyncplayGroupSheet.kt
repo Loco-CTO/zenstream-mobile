@@ -51,7 +51,7 @@ import com.zenstream.zenstreammobile.model.SyncplayGroup
 import com.zenstream.zenstreammobile.model.SyncplayMember
 import com.zenstream.zenstreammobile.model.SyncplayUiState
 import com.zenstream.zenstreammobile.model.mediaItemId
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
 import kotlinx.coroutines.launch
 
@@ -141,7 +141,7 @@ internal fun SyncplayGroupSheet(
     onLeave: () -> Unit,
     session: AuthSession? = null,
 ) {
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         scrimColor = Color.Black.copy(alpha = if (playerContext) .72f else .52f),
     ) {

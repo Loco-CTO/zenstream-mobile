@@ -121,11 +121,11 @@ import com.zenstream.zenstreammobile.ui.PlaybackUiError
 import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.SyncplayTimelineScheduler
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
-import com.zenstream.zenstreammobile.ui.components.GraphiteSheetHeading
-import com.zenstream.zenstreammobile.ui.components.GraphiteSheetOption
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.SheetHeading
+import com.zenstream.zenstreammobile.ui.components.SheetOption
 import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
@@ -1965,7 +1965,7 @@ internal fun PlayerBottomSheet(
             PlayerSheet.Quality -> LucideR.drawable.lucide_ic_settings
         }
 
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState =
             rememberModalBottomSheetState(skipPartiallyExpanded = sheet == PlayerSheet.Subtitles),
@@ -1979,11 +1979,11 @@ internal fun PlayerBottomSheet(
                     .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            GraphiteSheetHeading(title, icon)
+            SheetHeading(title, icon)
             when (sheet) {
                 PlayerSheet.Audio ->
                     audio.forEach { stream ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label = streamTitle(stream, R.string.player_audio_track_format),
                             selected = selectedAudio == stream.index,
                             onClick = { onAudio(stream) },
@@ -1991,13 +1991,13 @@ internal fun PlayerBottomSheet(
                     }
 
                 PlayerSheet.Subtitles -> {
-                    GraphiteSheetOption(
+                    SheetOption(
                         label = stringResourceCompat(R.string.subtitles_off),
                         selected = selectedSubtitle == null,
                         onClick = { onSubtitle(null) },
                     )
                     subtitles.forEach { stream ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label =
                                 streamTitle(
                                     stream,
@@ -2011,7 +2011,7 @@ internal fun PlayerBottomSheet(
 
                 PlayerSheet.Speed ->
                     playbackSpeedOptions.forEach { value ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label = playbackSpeedLabel(value),
                             selected = speed == value,
                             onClick = { onSpeed(value) },
@@ -2020,7 +2020,7 @@ internal fun PlayerBottomSheet(
 
                 PlayerSheet.Quality -> {
                     qualities.forEach { value ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label =
                                 when {
                                     value == 0 && initialVideoProfile == VIDEO_AUTO_480P ->
@@ -2040,7 +2040,7 @@ internal fun PlayerBottomSheet(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         VideoDecoderPreference.entries.forEach { preference ->
-                            GraphiteSheetOption(
+                            SheetOption(
                                 label = videoDecoderLabel(preference),
                                 selected = decoderPreference == preference,
                                 onClick = { onVideoDecoder(preference) },

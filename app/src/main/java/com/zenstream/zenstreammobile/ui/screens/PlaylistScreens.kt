@@ -89,13 +89,13 @@ import com.zenstream.zenstreammobile.model.PlaylistSummary
 import com.zenstream.zenstreammobile.model.appendPlaylistPage
 import com.zenstream.zenstreammobile.model.playlistStartIndex
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
 import com.zenstream.zenstreammobile.ui.components.progressPercent
@@ -194,7 +194,7 @@ private fun PlaylistPickerDialog(
         refresh()
     }
 
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         scrimColor = Color.Black.copy(alpha = 0.58f),
     ) {
@@ -417,7 +417,7 @@ fun PlaylistEditorDialog(
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var description by remember(title, initialDescription) { mutableStateOf(initialDescription) }
     var isPrivate by remember(title, initialPrivate) { mutableStateOf(initialPrivate) }
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -449,7 +449,7 @@ fun PlaylistEditorDialog(
             }
         },
         confirmButton = {
-            GraphitePrimaryDialogButton(
+            PrimaryDialogButton(
                 onClick = {
                     onSave(name.trim(), description.trim().takeIf(String::isNotEmpty), isPrivate)
                 },
@@ -459,7 +459,7 @@ fun PlaylistEditorDialog(
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+            SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },

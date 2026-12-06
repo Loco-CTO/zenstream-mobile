@@ -23,12 +23,12 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppDialog
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.CardBadgeSurface
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -121,15 +121,15 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
         }
     }
     if (confirm && status != null)
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { if (!busy) confirm = false },
             title = { Text(stringResource(R.string.offline_delete_item, spec.title)) },
             text = { Text(stringResource(R.string.offline_delete_item_help)) },
             confirmButton = {
-                GraphitePrimaryDialogButton(
+                PrimaryDialogButton(
                     enabled = !busy,
                     onClick = {
-                        val profile = connection.profile ?: return@GraphitePrimaryDialogButton
+                        val profile = connection.profile ?: return@PrimaryDialogButton
                         busy = true
                         scope.launch {
                             try {
@@ -149,17 +149,17 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
                 }
             },
             dismissButton = {
-                GraphiteSecondaryDialogButton(enabled = !busy, onClick = { confirm = false }) {
+                SecondaryDialogButton(enabled = !busy, onClick = { confirm = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
         )
     if (failed)
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { failed = false },
             text = { Text(stringResource(R.string.offline_request_failed)) },
             confirmButton = {
-                GraphitePrimaryDialogButton(onClick = { failed = false }) {
+                PrimaryDialogButton(onClick = { failed = false }) {
                     Text(stringResource(R.string.close))
                 }
             },
@@ -358,7 +358,7 @@ fun OfflineDownloadHost(
             )
         }
         if (open && runtime != null) {
-            GraphiteDialog(
+            AppDialog(
                 onDismissRequest = { open = false },
                 properties =
                     DialogProperties(
@@ -378,7 +378,7 @@ fun OfflineDownloadHost(
         }
         localMusic?.let { (profile, item) ->
             if (runtime != null)
-                GraphiteDialog(
+                AppDialog(
                     onDismissRequest = { localMusic = null },
                     properties =
                         DialogProperties(
@@ -478,7 +478,7 @@ private fun DownloadSelectionSheet(
                 }
             },
         )
-    GraphiteModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
+    AppModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(max = 640.dp)

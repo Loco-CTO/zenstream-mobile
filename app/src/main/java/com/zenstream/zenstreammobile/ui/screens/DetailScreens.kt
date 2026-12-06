@@ -95,13 +95,13 @@ import com.zenstream.zenstreammobile.model.MediaStream
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.DetailViewModel
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
 import com.zenstream.zenstreammobile.ui.components.ExpandableDescription
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
-import com.zenstream.zenstreammobile.ui.components.GraphiteSheetHeading
-import com.zenstream.zenstreammobile.ui.components.GraphiteSheetOption
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaCard
+import com.zenstream.zenstreammobile.ui.components.SheetHeading
+import com.zenstream.zenstreammobile.ui.components.SheetOption
 import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.components.progressPercent
@@ -521,7 +521,7 @@ private fun DetailTrackChoices(
                 DetailTrackPicker.SubtitleDownloader -> R.string.bazarr_subtitles
             }
         )
-    GraphiteModalBottomSheet(onDismissRequest = { picker = null }) {
+    AppModalBottomSheet(onDismissRequest = { picker = null }) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -532,7 +532,7 @@ private fun DetailTrackChoices(
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            GraphiteSheetHeading(
+            SheetHeading(
                 title,
                 when (currentPicker) {
                     DetailTrackPicker.Audio -> LucideR.drawable.lucide_ic_audio_lines
@@ -552,7 +552,7 @@ private fun DetailTrackChoices(
                     )
 
                 DetailTrackPicker.Subtitles -> {
-                    GraphiteSheetOption(
+                    SheetOption(
                         label = stringResource(R.string.subtitles_off),
                         selected = selection.subtitleStreamIndex == null,
                         onClick = {
@@ -561,7 +561,7 @@ private fun DetailTrackChoices(
                         },
                     )
                     if (subtitleDownloaderAvailable) {
-                        GraphiteSheetOption(
+                        SheetOption(
                             label = stringResource(R.string.bazarr_find_subtitles),
                             selected = null,
                             icon = LucideR.drawable.lucide_ic_search,
@@ -571,7 +571,7 @@ private fun DetailTrackChoices(
                         )
                     }
                     subtitles.forEach { stream ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label = detailTrackLabel(stream),
                             selected = selection.subtitleStreamIndex == stream.index,
                             onClick = {
@@ -584,7 +584,7 @@ private fun DetailTrackChoices(
 
                 DetailTrackPicker.Audio ->
                     audio.forEach { stream ->
-                        GraphiteSheetOption(
+                        SheetOption(
                             label = detailTrackLabel(stream),
                             selected = selection.audioStreamId == stream.index,
                             onClick = {
@@ -1148,7 +1148,7 @@ private fun SeasonPicker(
             }
         }
         if (expanded) {
-            GraphiteModalBottomSheet(onDismissRequest = { expanded = false }) {
+            AppModalBottomSheet(onDismissRequest = { expanded = false }) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().testTag("season_drawer_list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),

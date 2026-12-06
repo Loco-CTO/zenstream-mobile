@@ -14,11 +14,11 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteDialogActions
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppDialog
+import com.zenstream.zenstreammobile.ui.components.DialogActions
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -214,12 +214,12 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
     }
 
     deleting?.let { id ->
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.offline_playlist_delete)) },
             text = { Text(stringResource(R.string.offline_playlist_delete_help)) },
             confirmButton = {
-                GraphitePrimaryDialogButton(
+                PrimaryDialogButton(
                     onClick = {
                         scope.launch {
                             try {
@@ -238,7 +238,7 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
                 }
             },
             dismissButton = {
-                GraphiteSecondaryDialogButton(onClick = { deleting = null }) {
+                SecondaryDialogButton(onClick = { deleting = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -537,7 +537,7 @@ private fun ColumnScope.OfflinePlaylistDetail(
     }
 
     if (addTracks)
-        GraphiteDialog(onDismissRequest = { addTracks = false }) {
+        AppDialog(onDismissRequest = { addTracks = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 OfflinePlaylistTrackPicker(
                     runtime = runtime,
@@ -750,11 +750,11 @@ private fun OfflinePlaylistTrackPicker(
                 Text(stringResource(R.string.offline_next_page))
             }
         }
-        GraphiteDialogActions {
-            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+        DialogActions {
+            SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
-            GraphitePrimaryDialogButton(
+            PrimaryDialogButton(
                 enabled = !groupsMode && selected.isNotEmpty() && !busy,
                 onClick = {
                     busy = true
@@ -788,7 +788,7 @@ private fun PlaylistDetailsDialog(
 ) {
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var description by remember(title, initialDescription) { mutableStateOf(initialDescription) }
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -810,7 +810,7 @@ private fun PlaylistDetailsDialog(
             }
         },
         confirmButton = {
-            GraphitePrimaryDialogButton(
+            PrimaryDialogButton(
                 enabled = name.isNotBlank(),
                 onClick = { onSave(name, description) },
             ) {
@@ -818,7 +818,7 @@ private fun PlaylistDetailsDialog(
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+            SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },

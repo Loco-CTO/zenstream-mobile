@@ -113,11 +113,11 @@ import com.zenstream.zenstreammobile.ui.AppUiState
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.AppViewModel
 import com.zenstream.zenstreammobile.ui.NotificationsViewModel
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteOverlayTheme
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppOverlayTheme
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
@@ -348,23 +348,19 @@ fun ZenStreamApp(
 
     if (!shouldGateServerAccess || canUseActiveServer) {
         appState.serverSwitchRequest?.let { request ->
-            GraphiteAlertDialog(
+            AppAlertDialog(
                 onDismissRequest = appViewModel::cancelNativeAppServerSwitch,
                 title = { Text(stringResource(R.string.native_app_switch_title)) },
                 text = {
                     Text(stringResource(R.string.native_app_switch_message, request.serverUrl))
                 },
                 confirmButton = {
-                    GraphitePrimaryDialogButton(
-                        onClick = appViewModel::confirmNativeAppServerSwitch
-                    ) {
+                    PrimaryDialogButton(onClick = appViewModel::confirmNativeAppServerSwitch) {
                         Text(stringResource(R.string.native_app_switch_confirm))
                     }
                 },
                 dismissButton = {
-                    GraphiteSecondaryDialogButton(
-                        onClick = appViewModel::cancelNativeAppServerSwitch
-                    ) {
+                    SecondaryDialogButton(onClick = appViewModel::cancelNativeAppServerSwitch) {
                         Text(stringResource(R.string.cancel))
                     }
                 },
@@ -385,17 +381,17 @@ private fun LocalNetworkPermissionDialog(
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = {},
         title = { Text(stringResource(R.string.local_network_permission_required_title)) },
         text = { Text(stringResource(R.string.local_network_permission_required_message)) },
         confirmButton = {
-            GraphitePrimaryDialogButton(onClick = onRequestPermission) {
+            PrimaryDialogButton(onClick = onRequestPermission) {
                 Text(stringResource(R.string.local_network_permission_allow))
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onOpenSettings) {
+            SecondaryDialogButton(onClick = onOpenSettings) {
                 Text(stringResource(R.string.local_network_permission_open_settings))
             }
         },
@@ -416,17 +412,17 @@ internal fun UpdateAvailableDialog(
     onDismiss: () -> Unit,
     onOpenRelease: () -> Unit,
 ) {
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.update_available_title)) },
         text = { Text(stringResource(R.string.update_available_message, update.version)) },
         confirmButton = {
-            GraphitePrimaryDialogButton(onClick = onOpenRelease) {
+            PrimaryDialogButton(onClick = onOpenRelease) {
                 Text(stringResource(R.string.update_open_release))
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+            SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.update_not_now))
             }
         },
@@ -736,7 +732,7 @@ private fun MainScaffold(
                                     dismissOnClickOutside = false,
                                 ),
                         ) {
-                            GraphiteOverlayTheme {
+                            AppOverlayTheme {
                                 SearchOverlayScreen(
                                     repository = repository,
                                     session = session,

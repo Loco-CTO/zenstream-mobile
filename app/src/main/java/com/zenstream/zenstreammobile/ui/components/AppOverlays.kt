@@ -49,38 +49,38 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.R as LucideR
 
-private val Graphite = Color(0xFF242424)
+private val OverlaySurface = Color(0xFF242424)
 private val Selection = Color(0xFF494949)
 private val Foreground = Color(0xFFF7F7F7)
 private val Secondary = Color(0xFFB8B8B8)
 private val Handle = Color(0xFF747474)
 
-private val GraphiteColors =
+private val OverlayColors =
     darkColorScheme(
         primary = Foreground,
-        onPrimary = Graphite,
+        onPrimary = OverlaySurface,
         primaryContainer = Selection,
         onPrimaryContainer = Foreground,
         inversePrimary = Selection,
         secondary = Secondary,
-        onSecondary = Graphite,
+        onSecondary = OverlaySurface,
         secondaryContainer = Selection,
         onSecondaryContainer = Foreground,
         tertiary = Secondary,
-        onTertiary = Graphite,
+        onTertiary = OverlaySurface,
         tertiaryContainer = Selection,
         onTertiaryContainer = Foreground,
         background = Color(0xFF181818),
         onBackground = Foreground,
-        surface = Graphite,
+        surface = OverlaySurface,
         onSurface = Foreground,
         surfaceVariant = Color(0xFF303030),
         onSurfaceVariant = Secondary,
-        surfaceTint = Graphite,
+        surfaceTint = OverlaySurface,
         inverseSurface = Foreground,
-        inverseOnSurface = Graphite,
+        inverseOnSurface = OverlaySurface,
         error = Foreground,
-        onError = Graphite,
+        onError = OverlaySurface,
         errorContainer = Selection,
         onErrorContainer = Foreground,
         outline = Handle,
@@ -90,30 +90,30 @@ private val GraphiteColors =
         surfaceDim = Color(0xFF181818),
         surfaceContainerLowest = Color(0xFF181818),
         surfaceContainerLow = Color(0xFF202020),
-        surfaceContainer = Graphite,
+        surfaceContainer = OverlaySurface,
         surfaceContainerHigh = Color(0xFF303030),
         surfaceContainerHighest = Selection,
     )
 
 @Composable
-internal fun GraphiteOverlayTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = GraphiteColors, content = content)
+internal fun AppOverlayTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = OverlayColors, content = content)
 }
 
 @Composable
-internal fun GraphiteDialog(
+internal fun AppDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        GraphiteOverlayTheme(content)
+        AppOverlayTheme(content)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GraphiteAlertDialog(
+internal fun AppAlertDialog(
     onDismissRequest: () -> Unit,
     confirmButton: (@Composable () -> Unit)? = null,
     dismissButton: (@Composable () -> Unit)? = null,
@@ -121,7 +121,7 @@ internal fun GraphiteAlertDialog(
     text: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
-    GraphiteOverlayTheme {
+    AppOverlayTheme {
         BasicAlertDialog(onDismissRequest = onDismissRequest, properties = properties) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,7 +150,7 @@ internal fun GraphiteAlertDialog(
                         }
                     }
                     if (confirmButton != null || dismissButton != null) {
-                        GraphiteDialogActions {
+                        DialogActions {
                             dismissButton?.invoke()
                             confirmButton?.invoke()
                         }
@@ -163,7 +163,7 @@ internal fun GraphiteAlertDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun GraphiteDialogActions(content: @Composable () -> Unit) {
+internal fun DialogActions(content: @Composable () -> Unit) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -174,7 +174,7 @@ internal fun GraphiteDialogActions(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun GraphitePrimaryDialogButton(
+internal fun PrimaryDialogButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
@@ -188,7 +188,7 @@ internal fun GraphitePrimaryDialogButton(
 }
 
 @Composable
-internal fun GraphiteSecondaryDialogButton(
+internal fun SecondaryDialogButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
@@ -207,14 +207,14 @@ internal fun GraphiteSecondaryDialogButton(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GraphiteModalBottomSheet(
+internal fun AppModalBottomSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(),
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
     scrimColor: Color = Color.Black.copy(alpha = .58f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GraphiteOverlayTheme {
+    AppOverlayTheme {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
@@ -231,7 +231,7 @@ internal fun GraphiteModalBottomSheet(
 }
 
 @Composable
-internal fun GraphiteSheetHeading(title: String, icon: Int) {
+internal fun SheetHeading(title: String, icon: Int) {
     Row(
         modifier =
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp).semantics {
@@ -246,7 +246,7 @@ internal fun GraphiteSheetHeading(title: String, icon: Int) {
 }
 
 @Composable
-internal fun GraphiteSheetOption(
+internal fun SheetOption(
     label: String,
     selected: Boolean?,
     icon: Int? = null,

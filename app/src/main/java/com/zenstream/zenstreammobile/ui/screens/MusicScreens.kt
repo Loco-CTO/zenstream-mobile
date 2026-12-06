@@ -67,11 +67,11 @@ import com.zenstream.zenstreammobile.model.MusicAlbumData
 import com.zenstream.zenstreammobile.model.MusicArtistData
 import com.zenstream.zenstreammobile.ui.MusicAlbumViewModel
 import com.zenstream.zenstreammobile.ui.MusicArtistViewModel
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.ArtworkPalette
 import com.zenstream.zenstreammobile.ui.components.AudioCard
 import com.zenstream.zenstreammobile.ui.components.AudioTrackRow
 import com.zenstream.zenstreammobile.ui.components.ExpandableDescription
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MusicArtistCard
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
@@ -1054,7 +1054,7 @@ private fun MusicDetailActionSheet(
     onGoToArtist: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = .58f),
     ) {

@@ -9,9 +9,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zenstream.zenstreammobile.R
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -92,7 +92,7 @@ internal fun UpdateDownloadAction(
         )
     }
     if (open)
-        GraphiteAlertDialog(
+        AppAlertDialog(
             onDismissRequest = { if (!busy) open = false },
             title = { Text(title) },
             text = {
@@ -193,7 +193,7 @@ internal fun UpdateDownloadAction(
                                     it.asset.quality in it.availableProfiles(it.source)
                             }
                     } == true
-                GraphitePrimaryDialogButton(
+                PrimaryDialogButton(
                     enabled = !busy && eligible,
                     onClick = {
                         busy = true
@@ -236,7 +236,7 @@ internal fun UpdateDownloadAction(
                 }
             },
             dismissButton = {
-                GraphiteSecondaryDialogButton(enabled = !busy, onClick = { open = false }) {
+                SecondaryDialogButton(enabled = !busy, onClick = { open = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

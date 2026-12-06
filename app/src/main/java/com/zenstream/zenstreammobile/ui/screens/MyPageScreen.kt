@@ -69,10 +69,10 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.HomeLayoutViewModel
 import com.zenstream.zenstreammobile.ui.SettingsViewModel
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import kotlinx.coroutines.launch
@@ -666,7 +666,7 @@ internal fun AvatarActionSheet(
     onUpload: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    GraphiteModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismiss,
         scrimColor = Color.Black.copy(alpha = .72f),
     ) {
@@ -719,12 +719,12 @@ internal fun AvatarDeleteConfirmationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
         title = { Text(stringResource(R.string.avatar_delete_confirmation_title)) },
         text = { Text(stringResource(R.string.avatar_delete_confirmation_message)) },
         confirmButton = {
-            GraphitePrimaryDialogButton(
+            PrimaryDialogButton(
                 onClick = onConfirm,
                 enabled = !deleting,
             ) {
@@ -739,7 +739,7 @@ internal fun AvatarDeleteConfirmationDialog(
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss, enabled = !deleting) {
+            SecondaryDialogButton(onClick = onDismiss, enabled = !deleting) {
                 Text(stringResource(R.string.cancel))
             }
         },

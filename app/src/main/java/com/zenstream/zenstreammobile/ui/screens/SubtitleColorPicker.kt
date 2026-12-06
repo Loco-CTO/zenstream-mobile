@@ -37,8 +37,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zenstream.zenstreammobile.R
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import kotlin.math.roundToInt
 
 internal data class RgbColor(val red: Int, val green: Int, val blue: Int) {
@@ -178,7 +178,7 @@ private fun SubtitleColorPickerDialog(
         onChange(rgb.toHex())
     }
 
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.subtitle_color_picker_title, label)) },
         text = {
@@ -228,7 +228,7 @@ private fun SubtitleColorPickerDialog(
             }
         },
         confirmButton = {
-            GraphitePrimaryDialogButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
+            PrimaryDialogButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
         },
     )
 }

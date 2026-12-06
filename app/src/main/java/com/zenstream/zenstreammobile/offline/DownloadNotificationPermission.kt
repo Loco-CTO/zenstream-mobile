@@ -25,9 +25,9 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.zenstream.zenstreammobile.R
-import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
-import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 
 /** One startup introduction; blocked transfers use the same controller for explicit recovery. */
 @Composable
@@ -179,7 +179,7 @@ internal fun NotificationPermissionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    GraphiteAlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -201,7 +201,7 @@ internal fun NotificationPermissionDialog(
             )
         },
         confirmButton = {
-            GraphitePrimaryDialogButton(onClick = onConfirm) {
+            PrimaryDialogButton(onClick = onConfirm) {
                 Text(
                     stringResource(
                         if (canRequest) R.string.notification_permission_allow
@@ -211,7 +211,7 @@ internal fun NotificationPermissionDialog(
             }
         },
         dismissButton = {
-            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+            SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.notification_permission_not_now))
             }
         },

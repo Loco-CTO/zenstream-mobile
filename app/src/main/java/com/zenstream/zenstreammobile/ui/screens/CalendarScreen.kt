@@ -65,7 +65,7 @@ import com.zenstream.zenstreammobile.model.CalendarEvent
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.CalendarUiState
 import com.zenstream.zenstreammobile.ui.CalendarViewModel
-import com.zenstream.zenstreammobile.ui.components.GraphiteModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import java.time.LocalDate
@@ -482,7 +482,7 @@ private fun CalendarEventSheet(
             episodeFallback = stringResource(R.string.calendar_episode),
         )
     val position = calendarEpisodePosition(event)
-    GraphiteModalBottomSheet(onDismissRequest = onDismiss) {
+    AppModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
