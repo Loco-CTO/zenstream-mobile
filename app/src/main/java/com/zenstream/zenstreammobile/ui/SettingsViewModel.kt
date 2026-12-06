@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
+import com.zenstream.zenstreammobile.data.MobileStreamingSettings
+import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SettingsDataSource
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
@@ -33,6 +36,7 @@ data class SettingsUiState(
     val continueVideoInMiniPlayer: Boolean = true,
     val automaticPictureInPicture: Boolean = true,
     val checkForUpdatesOnStartup: Boolean = true,
+    val mobileStreamingSettings: MobileStreamingSettings = MobileStreamingSettings(),
     val meteredAudioDataSaver: Boolean = false,
     val networkAwareVideoStart: Boolean = false,
     val watchHistoryEnabled: Boolean = true,
@@ -120,6 +124,11 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
         viewModelScope.launch {
             repository.checkForUpdatesOnStartup.collectLatest { enabled ->
                 _uiState.value = _uiState.value.copy(checkForUpdatesOnStartup = enabled)
+            }
+        }
+        viewModelScope.launch {
+            repository.mobileStreamingSettings.collectLatest {
+                _uiState.value = _uiState.value.copy(mobileStreamingSettings = it)
             }
         }
         viewModelScope.launch {
@@ -221,6 +230,18 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
 
     fun setNetworkAwareVideoStart(enabled: Boolean) {
         viewModelScope.launch { repository.saveNetworkAwareVideoStart(enabled) }
+    }
+
+    fun setWifiOnlyStreaming(enabled: Boolean) {
+        viewModelScope.launch { repository.saveWifiOnlyStreaming(enabled) }
+    }
+
+    fun setMobileMusicQuality(quality: MobileMusicQuality) {
+        viewModelScope.launch { repository.saveMobileMusicQuality(quality) }
+    }
+
+    fun setMobileVideoQuality(quality: MobileVideoQuality) {
+        viewModelScope.launch { repository.saveMobileVideoQuality(quality) }
     }
 
     fun setMeteredAudioDataSaver(enabled: Boolean) {

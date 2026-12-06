@@ -3,7 +3,12 @@ package com.zenstream.zenstreammobile.data
 import org.json.JSONObject
 
 internal const val AUDIO_DATA_SAVER_PROFILE = "data-saver-v1"
-private const val DATA_SAVER_BITRATE = 128_000
+internal const val AUDIO_LOW_BITRATE_PROFILE = "audio-96k-v1"
+private val audioTargetBitrates =
+    mapOf(
+        AUDIO_DATA_SAVER_PROFILE to 128_000,
+        AUDIO_LOW_BITRATE_PROFILE to 96_000,
+    )
 
 internal class AudioDataSaverUnavailable(cause: Throwable? = null) :
     IllegalStateException("Audio Data Saver is unavailable", cause)
@@ -14,16 +19,21 @@ internal data class AudioStreamingAcknowledgment(
     val targetBitrate: Int?,
 )
 
-internal fun parseAudioStreamingProfiles(config: JSONObject): Set<String> {
-    val profiles = config.optJSONArray("audioStreamingProfiles") ?: return emptySet()
-    return (0 until profiles.length()).mapNotNull { profiles.opt(it) as? String }.toSet()
-}
+internal fun parseAudioStreamingProfiles(config: JSONObject): Set<String> =
+    streamingProfiles(config, "audioStreamingProfiles") +
+        streamingProfiles(config, "mobileStreamingProfiles").filter {
+            it == AUDIO_LOW_BITRATE_PROFILE
+        }
 
 internal fun requireAudioStreamingAcknowledgment(
     json: JSONObject,
     requested: String,
 ): AudioStreamingAcknowledgment {
-    val profile = json.opt("audioStreamingProfile") as? String
+    val limit = audioTargetBitrates[requested] ?: throw AudioDataSaverUnavailable()
+    val profileKey =
+        if (requested == AUDIO_LOW_BITRATE_PROFILE) "mobileStreamingProfile"
+        else "audioStreamingProfile"
+    val profile = json.opt(profileKey) as? String
     val transport = json.opt("transport") as? String
     val mode = json.opt("mode") as? String
     val url = json.opt("url") as? String
@@ -52,7 +62,7 @@ internal fun requireAudioStreamingAcknowledgment(
         profile != requested ||
             !safeTransport ||
             url.isNullOrBlank() ||
-            (rawTarget != null && (target == null || target !in 1..DATA_SAVER_BITRATE))
+            (rawTarget != null && (target == null || target !in 1..limit))
     ) {
         throw AudioDataSaverUnavailable()
     }

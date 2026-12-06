@@ -4,6 +4,14 @@ import org.json.JSONObject
 
 internal const val VIDEO_AUTO_480P = "video-480p-v1"
 internal const val VIDEO_AUTO_720P = "video-720p-v1"
+internal const val VIDEO_ADAPTIVE_PROFILE = "video-adaptive-v1"
+
+internal fun mobileVideoProfile(quality: MobileVideoQuality, advertised: Set<String>): String? =
+    when (quality) {
+        MobileVideoQuality.P480 -> VIDEO_AUTO_480P
+        MobileVideoQuality.P720 -> VIDEO_AUTO_720P
+        MobileVideoQuality.AUTO -> VIDEO_ADAPTIVE_PROFILE.takeIf { it in advertised }
+    }
 
 internal data class VideoNetworkHint(
     val validated: Boolean,
@@ -36,8 +44,12 @@ internal fun initialVideoProfile(
 internal class InitialVideoProfileUnavailable(cause: Throwable? = null) :
     IllegalStateException("Network-aware video start is unavailable", cause)
 
-internal fun parseVideoStreamingProfiles(config: JSONObject): Set<String> {
-    val profiles = config.optJSONArray("videoStreamingProfiles") ?: return emptySet()
+internal fun parseVideoStreamingProfiles(config: JSONObject): Set<String> =
+    streamingProfiles(config, "videoStreamingProfiles") +
+        streamingProfiles(config, "mobileStreamingProfiles").filter { it == VIDEO_ADAPTIVE_PROFILE }
+
+internal fun streamingProfiles(config: JSONObject, key: String): Set<String> {
+    val profiles = config.optJSONArray(key) ?: return emptySet()
     return (0 until profiles.length()).mapNotNull { profiles.opt(it) as? String }.toSet()
 }
 
@@ -51,8 +63,11 @@ internal fun requireVideoStreamingAcknowledgment(
     val responseSource = json.opt("sourceId") as? String
     val payloadSource = (json.optJSONObject("source")?.opt("id") as? String)
     val responseAudio = json.opt("audioStreamId") as? Int
+    val profileKey =
+        if (requested == VIDEO_ADAPTIVE_PROFILE) "mobileStreamingProfile"
+        else "videoStreamingProfile"
     if (
-        json.opt("videoStreamingProfile") != requested ||
+        json.opt(profileKey) != requested ||
             json.opt("transport") != "hls" ||
             json.opt("mode") != "video-transcode" ||
             (json.opt("url") as? String).isNullOrBlank() ||

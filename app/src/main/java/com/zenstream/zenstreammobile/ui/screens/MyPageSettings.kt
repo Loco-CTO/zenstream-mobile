@@ -44,6 +44,8 @@ import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.BuildConfig
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
+import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackLanguageOption
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
@@ -226,6 +228,9 @@ internal fun MyPageSettingsContent(
     onAutoplayNextEpisodeChange: (Boolean) -> Unit,
     onContinueVideoInMiniPlayerChange: (Boolean) -> Unit = {},
     onAutomaticPictureInPictureChange: (Boolean) -> Unit,
+    onWifiOnlyStreamingChange: (Boolean) -> Unit = {},
+    onMobileMusicQualityChange: (MobileMusicQuality) -> Unit = {},
+    onMobileVideoQualityChange: (MobileVideoQuality) -> Unit = {},
     onMeteredAudioDataSaverChange: (Boolean) -> Unit = {},
     onNetworkAwareVideoStartChange: (Boolean) -> Unit = {},
     onCheckForUpdatesOnStartupChange: (Boolean) -> Unit,
@@ -317,6 +322,41 @@ internal fun MyPageSettingsContent(
                     Spacer(Modifier.height(8.dp))
                     MpvVideoScalerSelector(state.mpvVideoScaler, onMpvVideoScalerChange)
                 }
+                Spacer(Modifier.height(16.dp))
+                SettingSwitchRow(
+                    title = stringResource(R.string.wifi_only_streaming),
+                    supporting = stringResource(R.string.wifi_only_streaming_description),
+                    checked = state.mobileStreamingSettings.wifiOnly,
+                    onCheckedChange = onWifiOnlyStreamingChange,
+                )
+                Spacer(Modifier.height(16.dp))
+                MobileQualitySelector(
+                    title = stringResource(R.string.mobile_music_quality),
+                    selected = state.mobileStreamingSettings.music,
+                    options =
+                        mapOf(
+                            MobileMusicQuality.AUTO to stringResource(R.string.player_quality_auto),
+                            MobileMusicQuality.AAC_96 to
+                                stringResource(R.string.mobile_music_quality_bitrate, 96),
+                            MobileMusicQuality.AAC_128 to
+                                stringResource(R.string.mobile_music_quality_bitrate, 128),
+                        ),
+                    onChange = onMobileMusicQualityChange,
+                )
+                Spacer(Modifier.height(16.dp))
+                MobileQualitySelector(
+                    title = stringResource(R.string.mobile_video_quality),
+                    selected = state.mobileStreamingSettings.video,
+                    options =
+                        mapOf(
+                            MobileVideoQuality.AUTO to stringResource(R.string.player_quality_auto),
+                            MobileVideoQuality.P480 to
+                                stringResource(R.string.mobile_video_quality_resolution, 480),
+                            MobileVideoQuality.P720 to
+                                stringResource(R.string.mobile_video_quality_resolution, 720),
+                        ),
+                    onChange = onMobileVideoQualityChange,
+                )
                 Spacer(Modifier.height(16.dp))
                 SettingSwitchRow(
                     title = stringResource(R.string.network_aware_video_start),
@@ -648,6 +688,32 @@ internal fun PlaybackLanguageSelector(
                 onClick = {
                     onChange("off")
                     expanded = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> MobileQualitySelector(
+    title: String,
+    selected: T,
+    options: Map<T, String>,
+    onChange: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    SettingChoiceRow(
+        title = title,
+        supporting = options.getValue(selected),
+        onClick = { expanded = true },
+    )
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        options.forEach { (option, label) ->
+            DropdownMenuItem(
+                text = { Text(label) },
+                onClick = {
+                    expanded = false
+                    onChange(option)
                 },
             )
         }
