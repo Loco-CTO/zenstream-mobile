@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -155,13 +156,18 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun DownloadedBadge(itemId: String, modifier: Modifier = Modifier) {
+internal fun DownloadedBadge(
+    itemId: String,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
     val status = LocalDownloadStatuses.current?.get(itemId) ?: return
     CardBadgeSurface(modifier) {
         DownloadStatusIcon(
             LucideR.drawable.lucide_ic_download,
             stringResource(status.label),
             modifier = Modifier.padding(5.dp),
+            tint = tint,
         )
     }
 }
@@ -172,12 +178,13 @@ private fun DownloadStatusIcon(
     description: String,
     modifier: Modifier = Modifier,
     size: Dp = 16.dp,
+    tint: Color = MaterialTheme.colorScheme.primary,
 ) {
     Icon(
         painterResource(icon),
         description,
         modifier = modifier.size(size),
-        tint = MaterialTheme.colorScheme.primary,
+        tint = tint,
     )
 }
 
