@@ -14,6 +14,7 @@
     <string name="offline_mode_label">オフラインモード</string>
     <string name="offline_unreachable_label">サーバーに接続できません</string>
     <string name="offline_on_device">このデバイス</string>
+    <string name="offline_no_downloads_title">ダウンロードはまだありません</string>
     <string name="offline_no_matches">検索に一致するダウンロードはありません。</string>
     <string name="offline_season_number">シーズン %1$d</string>
     <string name="offline_load_more">さらに表示</string>
