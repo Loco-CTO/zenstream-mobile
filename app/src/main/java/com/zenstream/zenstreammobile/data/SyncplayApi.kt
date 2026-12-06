@@ -307,6 +307,7 @@ private fun JSONArray?.toMembers(): List<SyncplayMember> =
                     value.optBoolean("loading"),
                     value.optInt("readyGeneration", -1),
                     value.optString("role"),
+                    value.opt("disconnected") as? Boolean,
                 )
             }
         }

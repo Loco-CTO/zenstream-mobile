@@ -592,6 +592,29 @@ fun PlaybackScreen(
             )
         }
 
+        if (!isInPictureInPictureMode && !miniPlayer) {
+            SyncplayStatusBanner(
+                room =
+                    syncplayState.active?.takeIf {
+                        it.itemId == state.itemId &&
+                            syncplayState.currentMember()?.watchingTogether != false
+                    },
+                interrupted = syncplayState.connectionInterrupted,
+                canControl = syncplayState.canControl(session?.userId.orEmpty()),
+                waitingForMembers = waitingForSyncplayMembers,
+                ended =
+                    syncplayState.active == null && syncplayState.endedPlaybackItem == state.itemId,
+                onContinueSolo = {
+                    manager?.dismissEndedPlayback()
+                    if (!state.engine.isPlaying) vm.togglePlay()
+                },
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(start = 12.dp, end = 12.dp, top = 66.dp)
+                        .zIndex(20f),
+            )
+        }
+
         if (!isInPictureInPictureMode && !miniPlayer && showPlayerLoading) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
