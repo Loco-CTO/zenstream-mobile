@@ -49,6 +49,7 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.NotificationItem
 import com.zenstream.zenstreammobile.ui.NotificationsViewModel
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import java.time.OffsetDateTime
@@ -180,14 +181,11 @@ private fun NotificationErrorState(
     message: Int,
     onRetry: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(stringResource(message), color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-    }
+    IllustratedStatus(
+        title = stringResource(message),
+        modifier = Modifier.fillMaxSize().padding(padding),
+        onRetry = onRetry,
+    )
 }
 
 @Composable

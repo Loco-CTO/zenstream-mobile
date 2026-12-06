@@ -11,6 +11,7 @@
     <string name="offline_mode_label">Offline mode</string>
     <string name="offline_unreachable_label">Server unavailable</string>
     <string name="offline_on_device">On this device</string>
+    <string name="offline_no_downloads_title">No downloads yet</string>
     <string name="offline_no_matches">No downloads match your search.</string>
     <string name="offline_season_number">Season %1$d</string>
     <string name="offline_load_more">Load more</string>
@@ -795,4 +796,10 @@
     <string name="network_aware_video_start_standard_once">Use standard Auto once</string>
     <string name="network_aware_video_auto_480p">Auto (up to 480p)</string>
     <string name="network_aware_video_auto_720p">Auto (up to 720p)</string>
+    <string name="status_offline_title">You’re offline</string>
+    <string name="status_offline_hint">Check your internet connection and try again.</string>
+    <string name="status_title_not_found">Title not found</string>
+    <string name="status_video_playback_failed">Video could not be played</string>
+    <string name="status_session_unavailable">Could not restore your session</string>
+    <string name="status_watchlist_empty">Your Watchlist is empty</string>
 </resources>

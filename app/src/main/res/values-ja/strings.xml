@@ -778,4 +778,10 @@
     <string name="network_aware_video_start_standard_once">今回だけ通常の自動設定を使用</string>
     <string name="network_aware_video_auto_480p">自動（最大 480p）</string>
     <string name="network_aware_video_auto_720p">自動（最大 720p）</string>
+    <string name="status_offline_title">オフラインです</string>
+    <string name="status_offline_hint">インターネット接続を確認して、もう一度お試しください。</string>
+    <string name="status_title_not_found">タイトルが見つかりません</string>
+    <string name="status_video_playback_failed">動画を再生できませんでした</string>
+    <string name="status_session_unavailable">セッションを復元できませんでした</string>
+    <string name="status_watchlist_empty">ウォッチリストは空です</string>
 </resources>

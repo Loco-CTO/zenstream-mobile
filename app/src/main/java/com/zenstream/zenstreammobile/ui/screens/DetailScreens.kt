@@ -96,7 +96,9 @@ import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.DetailViewModel
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
 import com.zenstream.zenstreammobile.ui.components.ExpandableDescription
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaCard
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.components.progressPercent
 import com.zenstream.zenstreammobile.ui.detailPlaybackTarget
@@ -137,8 +139,10 @@ fun DetailScreen(
             state.error && state.data == null ->
                 ErrorState(
                     PaddingValues(),
-                    R.string.detail_load_failed,
+                    if (state.notFound) R.string.status_title_not_found
+                    else R.string.detail_load_failed,
                     vm::load,
+                    if (state.notFound) StatusArt.NotFound else StatusArt.ServerUnavailable,
                 )
 
             state.data != null ->
@@ -1455,25 +1459,16 @@ private fun CenterLoading(padding: PaddingValues) {
 }
 
 @Composable
-private fun ErrorState(padding: PaddingValues, message: Int, onRetry: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            stringResource(message),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) {
-            Icon(
-                painterResource(LucideR.drawable.lucide_ic_refresh_cw),
-                stringResource(R.string.retry),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.retry))
-        }
-    }
+private fun ErrorState(
+    padding: PaddingValues,
+    message: Int,
+    onRetry: () -> Unit,
+    art: StatusArt,
+) {
+    IllustratedStatus(
+        title = stringResource(message),
+        modifier = Modifier.fillMaxSize().padding(padding),
+        onRetry = onRetry,
+        art = art,
+    )
 }

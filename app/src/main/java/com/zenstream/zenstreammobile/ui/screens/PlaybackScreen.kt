@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -124,6 +125,8 @@ import com.zenstream.zenstreammobile.ui.PlaybackUiState
 import com.zenstream.zenstreammobile.ui.PlaybackViewModel
 import com.zenstream.zenstreammobile.ui.SyncplayTimelineScheduler
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.StatusArt
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
 import com.zenstream.zenstreammobile.ui.components.rememberToastHostState
@@ -597,41 +600,47 @@ fun PlaybackScreen(
         }
         val playbackError = state.error
         if (!isInPictureInPictureMode && !miniPlayer && playbackError != null && !state.loading) {
-            Column(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    playbackError.displayText(),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                )
-                Button(onClick = onBack) { Text(stringResourceCompat(R.string.back)) }
-                if (state.local) {
-                    Button(onClick = vm::tryOtherLocalEngine) {
-                        Text(stringResourceCompat(R.string.offline_video_other_engine))
-                    }
-                    Text(
-                        stringResourceCompat(R.string.offline_video_compatible_help),
-                        color = Color.White,
-                    )
-                }
-                if (state.canStream && state.initialVideoProfileUnavailable) {
-                    Button(onClick = vm::useStandardAutoOnce) {
-                        Text(stringResourceCompat(R.string.network_aware_video_start_standard_once))
-                    }
-                }
-                if (state.canStream)
-                    Button(onClick = vm::streamInstead) {
+            IllustratedStatus(
+                title = stringResourceCompat(R.string.status_video_playback_failed),
+                detail = playbackError.displayText(),
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(top = 60.dp, bottom = 44.dp)
+                        .zIndex(16f)
+                        .background(Color.Black.copy(alpha = .86f)),
+                art = StatusArt.PlaybackFailed,
+                player = true,
+                actions = {
+                    if (state.local) {
+                        Button(onClick = vm::tryOtherLocalEngine) {
+                            Text(stringResourceCompat(R.string.offline_video_other_engine))
+                        }
                         Text(
-                            stringResourceCompat(
-                                if (state.local) R.string.offline_video_stream
-                                else R.string.retry_streaming
-                            )
+                            stringResourceCompat(R.string.offline_video_compatible_help),
+                            color = Color.White,
                         )
                     }
-            }
+                    if (state.canStream && state.initialVideoProfileUnavailable) {
+                        Button(onClick = vm::useStandardAutoOnce) {
+                            Text(
+                                stringResourceCompat(
+                                    R.string.network_aware_video_start_standard_once
+                                )
+                            )
+                        }
+                    }
+                    if (state.canStream)
+                        Button(onClick = vm::streamInstead) {
+                            Text(
+                                stringResourceCompat(
+                                    if (state.local) R.string.offline_video_stream
+                                    else R.string.retry_streaming
+                                )
+                            )
+                        }
+                    TextButton(onClick = onBack) { Text(stringResourceCompat(R.string.back)) }
+                },
+            )
         }
 
         if (!isInPictureInPictureMode && !miniPlayer && (controlsVisible || controlsLocked)) {

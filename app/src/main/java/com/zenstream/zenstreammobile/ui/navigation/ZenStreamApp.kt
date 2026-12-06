@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -115,6 +114,7 @@ import com.zenstream.zenstreammobile.ui.AppUiState
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.AppViewModel
 import com.zenstream.zenstreammobile.ui.NotificationsViewModel
+import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
 import com.zenstream.zenstreammobile.ui.components.ToastHost
 import com.zenstream.zenstreammobile.ui.components.UserAvatar
@@ -439,17 +439,12 @@ private fun AuthRestoreUnavailableScreen(
     onRetry: () -> Unit,
     onUseSignIn: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                stringResource(R.string.auth_restore_unavailable),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.size(12.dp))
-            Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+    IllustratedStatus(
+        title = stringResource(R.string.status_session_unavailable),
+        detail = stringResource(R.string.auth_restore_unavailable),
+        modifier = Modifier.fillMaxSize(),
+        onRetry = onRetry,
+        actions = {
             com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.let { downloads ->
                 TextButton(onClick = downloads.openDownloads) {
                     Text(stringResource(R.string.offline_downloads))
@@ -458,8 +453,8 @@ private fun AuthRestoreUnavailableScreen(
             TextButton(onClick = onUseSignIn) {
                 Text(stringResource(R.string.auth_use_sign_in))
             }
-        }
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
