@@ -3,6 +3,20 @@ name: Version and Release
 on:
   workflow_dispatch:
     inputs:
+      release_action:
+        description: Prepare a stable or RC draft, or publish a reviewed draft
+        required: true
+        type: choice
+        default: prepare-stable
+        options:
+          - prepare-stable
+          - prepare-rc
+          - publish-draft
+      rc_number:
+        description: Positive RC number for a new prepare-rc run
+        required: false
+        type: string
+        default: '1'
       bump:
         description: Version component to bump
         required: true
@@ -13,7 +27,7 @@ on:
           - minor
           - major
       retry_version:
-        description: Candidate or published release version to retry without bumping
+        description: Existing tag to retry, or the tag to publish with publish-draft
         required: false
         type: string
 
@@ -42,9 +56,17 @@ jobs:
           ref: main
           fetch-depth: 0
 
+      - name: Test release candidate and workflow guards
+        run: |
+          bash scripts/release-candidate.test.sh
+          bash scripts/release-draft.test.sh
+          python3 scripts/release-workflow.test.py
+
       - name: Prepare or reuse release candidate
         id: prepare
         env:
+          RELEASE_ACTION: ${{ inputs.release_action }}
+          RC_NUMBER: ${{ inputs.rc_number }}
           BUMP: ${{ inputs.bump }}
           RETRY_VERSION: ${{ inputs.retry_version }}
           GH_TOKEN: ${{ github.token }}
@@ -52,15 +74,25 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/release-candidate.sh
+          source scripts/release-draft.sh
+          if [[ "$RELEASE_ACTION" == publish-draft && -z "$RETRY_VERSION" ]]; then
+            echo "Enter the draft tag in retry_version to publish it." >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_ACTION" == prepare-rc && -z "$RETRY_VERSION" && ! "$RC_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "rc_number must be a positive integer." >&2
+            exit 1
+          fi
           git fetch origin main
 
           if [[ -n "$RETRY_VERSION" ]]; then
-            version="${RETRY_VERSION#v}"
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "retry_version must be a semantic version such as 1.6.4 or v1.6.4." >&2
+            tag="v${RETRY_VERSION#v}"
+            version="$(release_version_from_tag "$tag")"
+            if { [[ "$RELEASE_ACTION" == prepare-stable ]] && is_release_candidate_tag "$tag"; } ||
+               { [[ "$RELEASE_ACTION" == prepare-rc ]] && ! is_release_candidate_tag "$tag"; }; then
+              echo "The retry tag must match the selected release action." >&2
               exit 1
-            }
-            tag="v$version"
+            fi
             candidate_ref="refs/heads/release-candidate/$tag"
             tag_ref="refs/tags/$tag"
             candidate_ref_sha="$(remote_ref_sha "$candidate_ref")"
@@ -69,14 +101,19 @@ jobs:
               candidate_ref_present=true
             fi
             published=false
-            if gh release view "$tag" --json isDraft --jq '.isDraft' >"$RUNNER_TEMP/release-is-draft" 2>/dev/null; then
-              if [[ "$(cat "$RUNNER_TEMP/release-is-draft")" == "false" ]]; then
-                published=true
-              fi
+            if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+              [[ "$draft" == true ]] || published=true
+            elif [[ "$RELEASE_ACTION" == publish-draft ]]; then
+              echo "No GitHub draft found for $tag. Prepare it before publishing." >&2
+              exit 1
+            fi
+            if [[ "$published" == true && "$RELEASE_ACTION" != publish-draft ]]; then
+              echo "Release $tag is already public. Use publish-draft to retry finalization." >&2
+              exit 1
             fi
             sha="$(resolve_retry_candidate "$candidate_ref" "$tag_ref" "$published")"
             if [[ -n "$candidate_ref_sha" ]]; then
-              git fetch origin "$candidate_ref:refs/remotes/origin/release-candidate/$version"
+              git fetch origin "$candidate_ref:refs/remotes/origin/release-candidate/$tag"
             else
               git fetch origin "$tag_ref:refs/tags/$tag"
             fi
@@ -129,14 +166,17 @@ jobs:
               exit 1
             fi
             tag="v$version"
+            if [[ "$RELEASE_ACTION" == prepare-rc ]]; then
+              tag="$tag-rc.$RC_NUMBER"
+            fi
             candidate_ref="refs/heads/release-candidate/$tag"
             tag_ref="refs/tags/$tag"
             [[ -z "$(remote_ref_sha "$candidate_ref")" ]] || {
-              echo "Candidate $candidate_ref already exists; retry it with retry_version=$version." >&2
+              echo "Candidate $candidate_ref already exists; retry it with retry_version=$tag." >&2
               exit 1
             }
             [[ -z "$(remote_tag_commit_sha "$tag_ref")" ]] || {
-              echo "Release tag $tag already exists; retry it with retry_version=$version." >&2
+              echo "Release tag $tag already exists; retry it with retry_version=$tag." >&2
               exit 1
             }
             sed -i -E "s/^version=.*/version=$version/" version.properties
@@ -165,19 +205,16 @@ jobs:
           echo "candidate_ref_present=$candidate_ref_present" >> "$GITHUB_OUTPUT"
           echo "base_main=$base_main" >> "$GITHUB_OUTPUT"
 
-      - name: Test release candidate and workflow guards
-        run: |
-          bash scripts/release-candidate.test.sh
-          python3 scripts/release-workflow.test.py
-
   validate:
     needs: candidate
+    if: inputs.release_action != 'publish-draft'
     uses: ./.github/workflows/ci.yml
     with:
       candidate_sha: ${{ needs.candidate.outputs.sha }}
       skip_coverage_upload: true
 
-  publish:
+  prepare-draft:
+    name: Prepare editable release draft
     needs: [candidate, validate]
     runs-on: ubuntu-latest
     steps:
@@ -204,13 +241,16 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
           CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_REF_PRESENT: ${{ needs.candidate.outputs.candidate_ref_present }}
           BASE_MAIN: ${{ needs.candidate.outputs.base_main }}
           APK_ARTIFACT_ID: ${{ needs.validate.outputs.release_apk_artifact_id }}
         run: |
           source scripts/release-candidate.sh
           assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
-          assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+          if [[ "$TAG" != *-rc.* ]]; then
+            assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+          fi
           [[ "$APK_ARTIFACT_ID" =~ ^[0-9]+$ ]]
 
       - name: Download the exact APK from Android CI
@@ -238,6 +278,7 @@ jobs:
 
       - name: Sign the validated APK with the release key
         env:
+          TAG: ${{ needs.candidate.outputs.tag }}
           VERSION: ${{ needs.candidate.outputs.version }}
           ANDROID_RELEASE_STORE_FILE: ${{ runner.temp }}/zenstream-release.jks
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -247,7 +288,7 @@ jobs:
         run: |
           set -euo pipefail
           input="$RUNNER_TEMP/candidate-apk/app-release.apk"
-          apk="$RUNNER_TEMP/zenstream-mobile-v$VERSION.apk"
+          apk="$RUNNER_TEMP/zenstream-mobile-$TAG.apk"
           apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           "$apksigner" sign --in "$input" --out "$apk" \
             --ks "$ANDROID_RELEASE_STORE_FILE" \
@@ -262,10 +303,10 @@ jobs:
 
       - name: Prepare decoder corresponding source
         env:
-          VERSION: ${{ needs.candidate.outputs.version }}
+          TAG: ${{ needs.candidate.outputs.tag }}
         run: |
           set -euo pipefail
-          sources="$RUNNER_TEMP/zenstream-mobile-v$VERSION-media3-source.tar.gz"
+          sources="$RUNNER_TEMP/zenstream-mobile-$TAG-media3-source.tar.gz"
           python3 third_party/media3-nextlib/rebuild.py --sources-only --output "$sources"
           echo "MEDIA3_SOURCE_NAME=$(basename "$sources")" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP" && sha256sum "$(basename "$sources")" >> SHA256SUMS.txt)
@@ -288,46 +329,34 @@ jobs:
           profile: pixel_6
           script: bash scripts/smoke-release-apk.sh "$APK_PATH"
 
-      - name: Ensure the release tag references the verified candidate
-        env:
-          TAG: ${{ needs.candidate.outputs.tag }}
-          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
-        run: |
-          set -euo pipefail
-          source scripts/release-candidate.sh
-          tag_ref="refs/tags/$TAG"
-          tag_sha="$(remote_tag_commit_sha "$tag_ref")"
-          if [[ -z "$tag_sha" ]]; then
-            git push origin "$CANDIDATE_SHA:$tag_ref"
-            tag_sha="$(remote_tag_commit_sha "$tag_ref")"
-          fi
-          [[ "$tag_sha" == "$CANDIDATE_SHA" ]] || {
-            echo "Release tag $TAG points to ${tag_sha:-<missing>}, not candidate $CANDIDATE_SHA." >&2
-            exit 1
-          }
+      - name: Check out release workflow helpers
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .release-workflow
+          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Create or reuse draft GitHub release
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
         run: |
           set -euo pipefail
           source scripts/release-candidate.sh
-          if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes
-          fi
-          [[ "$(remote_tag_commit_sha "refs/tags/$TAG")" == "$CANDIDATE_SHA" ]] || {
-            echo "Release tag $TAG does not point to candidate $CANDIDATE_SHA." >&2
-            exit 1
-          }
+          source .release-workflow/scripts/release-draft.sh
+          create_release_draft "$TAG" "$CANDIDATE_SHA"
 
       - name: Upload and verify signed release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.candidate.outputs.tag }}
-          APK_PATH: ${{ runner.temp }}/zenstream-mobile-v${{ needs.candidate.outputs.version }}.apk
-          APK_NAME: zenstream-mobile-v${{ needs.candidate.outputs.version }}.apk
+          APK_PATH: ${{ runner.temp }}/zenstream-mobile-${{ needs.candidate.outputs.tag }}.apk
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+          APK_NAME: zenstream-mobile-${{ needs.candidate.outputs.tag }}.apk
         shell: bash
         run: |
           set -euo pipefail
@@ -342,11 +371,13 @@ jobs:
           cmp "$RUNNER_TEMP/$MEDIA3_SOURCE_NAME" "$RUNNER_TEMP/release-assets/$MEDIA3_SOURCE_NAME"
           cmp "$RUNNER_TEMP/SHA256SUMS.txt" "$RUNNER_TEMP/release-assets/SHA256SUMS.txt"
           (cd "$RUNNER_TEMP/release-assets" && sha256sum --check SHA256SUMS.txt)
-          gh release edit "$TAG" --draft=false
-          test "$(gh release view "$TAG" --json isDraft --jq '.isDraft')" = false
+          source .release-workflow/scripts/release-draft.sh
+          seal_release_draft "$TAG" "$CANDIDATE_SHA" "$APK_PATH" "$RUNNER_TEMP/$MEDIA3_SOURCE_NAME" "$RUNNER_TEMP/SHA256SUMS.txt"
 
   promote:
-    needs: [candidate, publish]
+    needs: candidate
+    if: inputs.release_action == 'publish-draft'
+    name: Publish reviewed draft
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact release candidate
@@ -355,7 +386,49 @@ jobs:
           ref: ${{ needs.candidate.outputs.sha }}
           fetch-depth: 0
 
+      - name: Check out release workflow helpers
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .release-workflow
+          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Verify staged release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          source scripts/release-candidate.sh
+          source .release-workflow/scripts/release-draft.sh
+          release_draft_state "$TAG" "$CANDIDATE_SHA"
+          directory="$(mktemp -d)"
+          verify_release_draft_assets "$TAG" "$CANDIDATE_SHA" "$directory" 3 \
+            "zenstream-mobile-$TAG.apk" "zenstream-mobile-$TAG-media3-source.tar.gz" SHA256SUMS.txt
+
+      - name: Publish reviewed GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+          CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          CANDIDATE_REF_PRESENT: ${{ needs.candidate.outputs.candidate_ref_present }}
+          BASE_MAIN: ${{ needs.candidate.outputs.base_main }}
+        run: |
+          set -euo pipefail
+          source scripts/release-candidate.sh
+          source .release-workflow/scripts/release-draft.sh
+          assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
+          if ! is_release_candidate_tag "$TAG"; then
+            assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+          fi
+          publish_release_draft "$TAG" "$CANDIDATE_SHA"
+
       - name: Promote main with compare-and-swap
+        if: ${{ !contains(needs.candidate.outputs.tag, '-rc.') }}
         env:
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
           CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
@@ -366,4 +439,11 @@ jobs:
           assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
           assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
           promote_ref refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+
+      - name: Clean up the verified candidate ref
+        env:
+          CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+        run: |
+          source scripts/release-candidate.sh
           delete_candidate_ref "$CANDIDATE_REF" "$CANDIDATE_SHA"
