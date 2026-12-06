@@ -1628,6 +1628,8 @@ class CatalogRepository(
             { _, value ->
                 value
             },
+        requiredDownloadSource: com.zenstream.zenstreammobile.offline.DownloadPlaybackSourceMatch? =
+            null,
     ): com.zenstream.zenstreammobile.offline.ResolvedPlaybackSource {
         if (offline != null && com.zenstream.zenstreammobile.offline.OfflineRuntime.ENABLED)
             return offline.playbackSources.resolve(
@@ -1638,6 +1640,7 @@ class CatalogRepository(
                 profileId,
                 assetId,
                 prepareRemoteOptions,
+                requiredDownloadSource,
             )
         if (
             preference ==

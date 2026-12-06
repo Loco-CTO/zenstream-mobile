@@ -803,4 +803,13 @@
     <string name="status_video_playback_failed">Video could not be played</string>
     <string name="status_session_unavailable">Could not restore your session</string>
     <string name="status_watchlist_empty">Your Watchlist is empty</string>
+    <string name="syncplay_download_stream_title">Stream to watch together?</string>
+    <string name="syncplay_download_stream_message">This download could not be matched to the room’s video. Streaming may use mobile data.</string>
+    <string name="syncplay_download_stream_confirm">Stream and join</string>
+    <string name="syncplay_download_stop_watching">Stop watching together</string>
+    <string name="syncplay_download_reconnect_title">Reconnecting to SyncPlay</string>
+    <string name="syncplay_download_reconnect_message">Your video is paused. It will sync to the room when you reconnect.</string>
+    <string name="syncplay_download_ended_title">SyncPlay room ended</string>
+    <string name="syncplay_download_ended_message">You can keep watching your download on your own.</string>
+    <string name="syncplay_download_continue_solo">Continue solo</string>
 </resources>

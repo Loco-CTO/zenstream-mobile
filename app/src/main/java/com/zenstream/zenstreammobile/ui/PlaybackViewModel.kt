@@ -36,9 +36,13 @@ import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.model.SubtitleCue
 import com.zenstream.zenstreammobile.model.SubtitleStyle
 import com.zenstream.zenstreammobile.model.SyncplayGroup
+import com.zenstream.zenstreammobile.model.SyncplayUiState
 import com.zenstream.zenstreammobile.model.TrickplayManifest
 import com.zenstream.zenstreammobile.model.ViewerCommand
 import com.zenstream.zenstreammobile.model.ViewerCommandAck
+import com.zenstream.zenstreammobile.offline.DownloadPlaybackSourceMatch
+import com.zenstream.zenstreammobile.offline.LocalPlaybackFailure
+import com.zenstream.zenstreammobile.offline.LocalPlaybackUnavailable
 import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
 import com.zenstream.zenstreammobile.offline.PlaybackSourcePreference
 import com.zenstream.zenstreammobile.offline.ResolvedPlaybackSource
@@ -74,6 +78,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+enum class DownloadSyncplayPrompt {
+    StreamConfirmation,
+    Reconnecting,
+    RoomEnded,
+}
+
+private fun SyncplayGroup.downloadSourceMatch() =
+    DownloadPlaybackSourceMatch(mediaSourceId, mediaSourceRevision)
+
 data class PlaybackUiState(
     val loading: Boolean = true,
     val local: Boolean = false,
@@ -105,6 +118,7 @@ data class PlaybackUiState(
     val nextUpDismissed: Boolean = false,
     val closeRequested: Boolean = false,
     val syncplaySettling: Boolean = false,
+    val downloadSyncplayPrompt: DownloadSyncplayPrompt? = null,
 ) {
     val activeCues: List<SubtitleCue>
         get() = activeCuesAt(engine.positionSeconds)
@@ -287,6 +301,8 @@ class PlaybackViewModel(
     private var pendingCompletionGeneration: Long? = null
     private var transitionInProgress = false
     private var syncplayTimelineKey: String? = null
+    private var downloadRoomId: String? = null
+    private var disconnectedAtRecoveryEpoch: Long? = null
     private var playbackPreference: PlaybackPreference? = null
     private val handledViewerCommands = mutableSetOf<String>()
     private val viewerCommandAcks = mutableListOf<ViewerCommandAck>()
@@ -303,6 +319,9 @@ class PlaybackViewModel(
 
     init {
         subtitleSelectionInitialized = hasInitialSubtitleSelection
+        syncplay?.let { manager ->
+            viewModelScope.launch { manager.state.collect { updateDownloadSyncplayConnection(it) } }
+        }
         viewModelScope.launch {
             val engineType = repository.playerEngine.first()
             mpvPlaybackSettings =
@@ -422,9 +441,18 @@ class PlaybackViewModel(
                                     canStream = false,
                                 )
                         } else {
+                            if (!OfflineNetworkPolicy.allowed) {
+                                downloadRoomId = null
+                                disconnectedAtRecoveryEpoch = null
+                                syncplayTimelineKey = null
+                            }
                             _uiState.value =
                                 _uiState.value.copy(
-                                    canStream = session != null && OfflineNetworkPolicy.allowed
+                                    canStream = session != null && OfflineNetworkPolicy.allowed,
+                                    downloadSyncplayPrompt =
+                                        _uiState.value.downloadSyncplayPrompt.takeIf {
+                                            OfflineNetworkPolicy.allowed
+                                        },
                                 )
                         }
                     }
@@ -469,7 +497,9 @@ class PlaybackViewModel(
                             state.media3?.playWhenReady == false &&
                             !_uiState.value.loading,
                 )
-                val manager = syncplay.takeUnless { _uiState.value.local }
+                val manager = syncplay.takeIf {
+                    OfflineNetworkPolicy.allowed && _uiState.value.downloadSyncplayPrompt == null
+                }
                 val room = manager?.state?.value?.active
                 settleSyncplayTimelineIfReady(room, state, manager?.serverNow() ?: 0.0)
                 if (state.error != null) {
@@ -684,11 +714,12 @@ class PlaybackViewModel(
     }
 
     private fun syncplayShouldAutoplayFor(itemId: String): Boolean =
-        syncplayShouldAutoplay(
-            syncplay?.state?.value?.active,
-            syncplay?.state?.value?.participantId.orEmpty(),
-            itemId,
-        )
+        !OfflineNetworkPolicy.allowed ||
+            syncplayShouldAutoplay(
+                syncplay?.state?.value?.active,
+                syncplay?.state?.value?.participantId.orEmpty(),
+                itemId,
+            )
 
     private suspend fun resolvePreferredVideoAudio(
         account: AuthSession,
@@ -767,6 +798,7 @@ class PlaybackViewModel(
         options: PlaybackOptions = PlaybackOptions(),
         playWhenReadyOverride: Boolean? = null,
         allowInitialVideoAuto: Boolean = false,
+        requireDownload: Boolean = false,
     ) {
         policyStopped = false
         val loadGeneration = ++playbackGeneration
@@ -797,8 +829,16 @@ class PlaybackViewModel(
                     }
                     .coerceAtLeast(0.0)
             val cap = options.maxStreamingBitrate ?: manualQualityBitrate
+            val roomState = syncplay?.state?.value
+            val room =
+                roomState?.active?.takeIf {
+                    OfflineNetworkPolicy.allowed &&
+                        roomState.currentMember()?.watchingTogether == true &&
+                        it.itemId == currentItemId
+                }
             val requestOptions =
                 options.copy(
+                    sourceId = room?.mediaSourceId ?: options.sourceId,
                     engine = _uiState.value.engineType,
                     maxStreamingBitrate = cap,
                     videoStreamingProfile = options.videoStreamingProfile.takeIf { cap == null },
@@ -817,7 +857,7 @@ class PlaybackViewModel(
                                 playbackSourcePreference(
                                     streamRequestedForItemId = streamRequestedForItemId,
                                     currentItemId = currentItemId,
-                                    offlineOnly = offlineOnly,
+                                    offlineOnly = requireDownload || (offlineOnly && room == null),
                                     hasSession = session != null,
                                 ),
                             profileId = offlineProfileId,
@@ -834,10 +874,20 @@ class PlaybackViewModel(
                                 }
                                 attemptedOptions
                             },
+                            requiredDownloadSource = room?.downloadSourceMatch(),
                         )
                     }
                     .getOrElse {
                         if (it is CancellationException) throw it
+                        if (
+                            loadGeneration == playbackGeneration &&
+                                it is LocalPlaybackUnavailable &&
+                                it.reason == LocalPlaybackFailure.SYNCPLAY_SOURCE_MISMATCH
+                        ) {
+                            transitionInProgress = false
+                            requireSyncplayStreamingConsent()
+                            return@launch
+                        }
                         Log.e(
                             PLAYBACK_TAG,
                             "playback negotiation failed item=$currentItemId error=${it.message}",
@@ -867,6 +917,13 @@ class PlaybackViewModel(
                 return@launch
             }
             val local = resolved as? ResolvedPlaybackSource.Local
+            if (local != null && room != null) {
+                downloadRoomId = room.id
+                updateDownloadSyncplayConnection(syncplay.state.value)
+            } else {
+                downloadRoomId = null
+                disconnectedAtRecoveryEpoch = null
+            }
             val data = local?.videoData() ?: resolved.data
             val outgoingSource = resolvedSource
             resolvedSource = resolved
@@ -953,7 +1010,8 @@ class PlaybackViewModel(
                 streamUrl,
                 localStartSeconds,
                 playbackMimeType(playbackData, streamUrl),
-                playWhenReadyOverride ?: syncplayShouldAutoplayFor(currentItemId),
+                _uiState.value.downloadSyncplayPrompt == null &&
+                    (playWhenReadyOverride ?: syncplayShouldAutoplayFor(currentItemId)),
             )
             if (local != null)
                 playbackEngine?.selectAudioTrack(
@@ -974,6 +1032,10 @@ class PlaybackViewModel(
                 )
                 loadEpisodeNeighbors(loadGeneration, playbackData.item)
             } else {
+                if (room != null) {
+                    loadEpisodeNeighbors(loadGeneration, playbackData.item)
+                    return@launch
+                }
                 episodeNeighborsJob?.cancel()
                 val navigation =
                     runCatching {
@@ -1472,20 +1534,29 @@ class PlaybackViewModel(
     }
 
     fun syncplayToggle(manager: SyncplayManager?) {
-        if (manager == null || _uiState.value.local) {
+        if (_uiState.value.downloadSyncplayPrompt != null) return
+        if (manager == null || !OfflineNetworkPolicy.allowed) {
             togglePlay()
             return
         }
-        val room = manager.state.value.active
+        val room =
+            manager.state.value.active.takeIf {
+                manager.state.value.currentMember()?.watchingTogether == true
+            }
         if (room != null) {
             if (!manager.state.value.canControl(session?.userId.orEmpty())) return
             viewModelScope.launch {
                 runSyncplayAction {
                     manager.command(
-                        if (_uiState.value.engine.isPlaying) "pause" else "play",
-                        currentPlayerPositionSeconds(),
-                        !_uiState.value.engine.isPlaying,
-                        currentItemId,
+                        action =
+                            when {
+                                room.itemId == null -> "media"
+                                _uiState.value.engine.isPlaying -> "pause"
+                                else -> "play"
+                            },
+                        position = currentPlayerPositionSeconds(),
+                        playing = room.itemId == null || !_uiState.value.engine.isPlaying,
+                        itemId = currentItemId,
                     )
                 }
             }
@@ -1496,11 +1567,15 @@ class PlaybackViewModel(
         syncplaySeekTo(manager, currentPlayerPositionSeconds() + deltaSeconds)
 
     fun syncplaySeekTo(manager: SyncplayManager?, positionSeconds: Double) {
-        if (manager == null || _uiState.value.local) {
+        if (_uiState.value.downloadSyncplayPrompt != null) return
+        if (manager == null || !OfflineNetworkPolicy.allowed) {
             seekTo(positionSeconds)
             return
         }
-        val room = manager.state.value.active
+        val room =
+            manager.state.value.active.takeIf {
+                manager.state.value.currentMember()?.watchingTogether == true
+            }
         val target = positionSeconds.coerceAtLeast(0.0)
         if (room != null) {
             if (!manager.state.value.canControl(session?.userId.orEmpty())) return
@@ -1521,11 +1596,15 @@ class PlaybackViewModel(
 
     private fun syncplayEpisode(manager: SyncplayManager?, target: MediaItem?) {
         if (target == null) return
-        if (manager == null || _uiState.value.local) {
+        if (_uiState.value.downloadSyncplayPrompt != null) return
+        if (manager == null || !OfflineNetworkPolicy.allowed) {
             transitionTo(target)
             return
         }
-        if (manager.state.value.active != null) {
+        if (
+            manager.state.value.active != null &&
+                manager.state.value.currentMember()?.watchingTogether == true
+        ) {
             if (!manager.state.value.canControl(session?.userId.orEmpty())) return
             viewModelScope.launch {
                 runSyncplayAction { manager.command("media", 0.0, true, target.id) }
@@ -1555,8 +1634,14 @@ class PlaybackViewModel(
     }
 
     fun applySyncplayRoom(room: SyncplayGroup, serverNow: Double) {
-        if (_uiState.value.local || offlineOnly) return
+        if (!OfflineNetworkPolicy.allowed) return
         val itemId = room.itemId ?: return
+        val prompt = _uiState.value.downloadSyncplayPrompt
+        if (prompt != null) {
+            if (prompt != DownloadSyncplayPrompt.StreamConfirmation || itemId == currentItemId)
+                return
+            _uiState.value = _uiState.value.copy(downloadSyncplayPrompt = null)
+        }
         Log.d(
             PLAYBACK_TAG,
             "Syncplay apply id=${room.id} revision=${room.revision} timeline=${room.timelineRevision} state=${room.playbackState} item=$itemId",
@@ -1566,10 +1651,28 @@ class PlaybackViewModel(
             transitionToSyncplay(itemId, room.anchorPosition)
             return
         }
+        if (_uiState.value.loading || _uiState.value.playback?.item?.id != itemId) return
+        val local = resolvedSource as? ResolvedPlaybackSource.Local
+        if (local != null) {
+            if (!room.downloadSourceMatch().matches(local.asset)) {
+                requireSyncplayStreamingConsent()
+                return
+            }
+            if (downloadRoomId != room.id) {
+                downloadRoomId = room.id
+                _uiState.value.playback?.item?.let { loadEpisodeNeighbors(playbackGeneration, it) }
+            }
+            val roomState = syncplay?.state?.value ?: return
+            updateDownloadSyncplayConnection(roomState)
+            if (
+                _uiState.value.downloadSyncplayPrompt != null || disconnectedAtRecoveryEpoch != null
+            )
+                return
+        }
         val timeline = syncplayTimelineTarget(room, serverNow)
         val position = timeline.positionSeconds
         val current = currentPlayerPositionSeconds()
-        val timelineKey = "${room.mediaGeneration}:${room.timelineRevision}"
+        val timelineKey = "${room.id}:${room.mediaGeneration}:${room.timelineRevision}"
         val newTimeline = syncplayTimelineKey != timelineKey
         if (newTimeline) {
             syncplayTimelineKey = timelineKey
@@ -1581,9 +1684,90 @@ class PlaybackViewModel(
         settleSyncplayTimelineIfReady(room, _uiState.value.engine, serverNow)
     }
 
+    private fun updateDownloadSyncplayConnection(state: SyncplayUiState) {
+        val watchedRoom = downloadRoomId ?: return
+        if (!OfflineNetworkPolicy.allowed) return
+        if (state.active?.id != watchedRoom) {
+            downloadRoomId = null
+            disconnectedAtRecoveryEpoch = null
+            playbackEngine?.pause()
+            _uiState.value =
+                _uiState.value.copy(
+                    downloadSyncplayPrompt = DownloadSyncplayPrompt.RoomEnded,
+                    syncplaySettling = false,
+                )
+        } else if (!state.connected && disconnectedAtRecoveryEpoch == null) {
+            disconnectedAtRecoveryEpoch = state.recoveryEpoch
+            playbackEngine?.pause()
+            if (_uiState.value.downloadSyncplayPrompt == null)
+                _uiState.value =
+                    _uiState.value.copy(
+                        downloadSyncplayPrompt = DownloadSyncplayPrompt.Reconnecting
+                    )
+        } else if (
+            state.connected && disconnectedAtRecoveryEpoch?.let { state.recoveryEpoch > it } == true
+        ) {
+            disconnectedAtRecoveryEpoch = null
+            syncplayTimelineKey = null
+            if (_uiState.value.downloadSyncplayPrompt == DownloadSyncplayPrompt.Reconnecting)
+                _uiState.value = _uiState.value.copy(downloadSyncplayPrompt = null)
+        }
+    }
+
+    private fun requireSyncplayStreamingConsent() {
+        downloadRoomId = syncplay?.state?.value?.active?.id
+        playbackEngine?.pause()
+        _uiState.value =
+            _uiState.value.copy(
+                loading = false,
+                error = null,
+                syncplaySettling = false,
+                downloadSyncplayPrompt = DownloadSyncplayPrompt.StreamConfirmation,
+            )
+        syncplay?.reportPresence(viewing = false, loading = false, immediate = true)
+    }
+
+    fun confirmSyncplayStreaming() {
+        if (
+            _uiState.value.downloadSyncplayPrompt != DownloadSyncplayPrompt.StreamConfirmation ||
+                !OfflineNetworkPolicy.allowed
+        )
+            return
+        _uiState.value = _uiState.value.copy(downloadSyncplayPrompt = null)
+        syncplayTimelineKey = null
+        streamRequestedForItemId = currentItemId
+        val position =
+            syncplay?.state?.value?.active?.anchorPosition ?: currentPlayerPositionSeconds()
+        loadPlayback(
+            PlaybackOptions(startPositionSeconds = position),
+            playWhenReadyOverride = false,
+        )
+    }
+
+    fun continueDownloadedSolo() {
+        val prompt = _uiState.value.downloadSyncplayPrompt ?: return
+        viewModelScope.launch {
+            if (prompt == DownloadSyncplayPrompt.StreamConfirmation) {
+                val manager = syncplay ?: return@launch
+                if (runSyncplayAction { manager.setWatchingTogether(false) } == null) return@launch
+            }
+            downloadRoomId = null
+            disconnectedAtRecoveryEpoch = null
+            syncplayTimelineKey = null
+            _uiState.value = _uiState.value.copy(downloadSyncplayPrompt = null)
+            if (_uiState.value.playback?.item?.id == currentItemId) {
+                playbackEngine?.play()
+            } else {
+                streamRequestedForItemId = null
+                loadPlayback(requireDownload = true)
+            }
+        }
+    }
+
     private fun transitionToSyncplay(itemId: String, position: Double) {
         if (transitionInProgress || itemId == currentItemId) return
         transitionInProgress = true
+        playbackEngine?.pause()
         viewModelScope.launch {
             val outgoing = _uiState.value.playback
             invalidateActivePlaybackLoad()
@@ -1830,7 +2014,11 @@ class PlaybackViewModel(
         val target = nextEpisode ?: return
         pendingCompletionGeneration = null
         val manager = syncplay
-        if (!_uiState.value.local && manager?.state?.value?.active != null) {
+        if (
+            manager?.state?.value?.active != null &&
+                manager.state.value.currentMember()?.watchingTogether == true &&
+                OfflineNetworkPolicy.allowed
+        ) {
             if (manager.state.value.active?.hostUserId != session?.userId.orEmpty()) return
             viewModelScope.launch {
                 runSyncplayAction { manager.command("media", 0.0, true, target.id) }
@@ -2008,7 +2196,12 @@ class PlaybackViewModel(
             )
         val data = _uiState.value.playback ?: return
         configurePlaybackSource(data, source)
-        playbackEngine?.prepare(source.uri, position, source.data.mimeType, true)
+        playbackEngine?.prepare(
+            source.uri,
+            position,
+            source.data.mimeType,
+            syncplayShouldAutoplayFor(currentItemId),
+        )
         playbackEngine?.selectAudioTrack(
             data.audioTracks
                 .indexOfFirst { it.index == _uiState.value.selectedAudio }

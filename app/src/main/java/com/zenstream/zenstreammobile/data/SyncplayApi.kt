@@ -286,6 +286,8 @@ fun parseSyncplayGroup(value: JSONObject): SyncplayGroup =
             value.optDouble("hostDisconnectedAt", Double.NaN).takeIf { it.isFinite() },
         updatedAt = value.optDouble("updatedAt"),
         members = value.optJSONArray("members").toMembers(),
+        mediaSourceId = playableSyncplayItemId(value.optString("mediaSourceId")),
+        mediaSourceRevision = playableSyncplayItemId(value.optString("mediaSourceRevision")),
     )
 
 internal fun JSONArray?.toGroups(): List<SyncplayGroup> =

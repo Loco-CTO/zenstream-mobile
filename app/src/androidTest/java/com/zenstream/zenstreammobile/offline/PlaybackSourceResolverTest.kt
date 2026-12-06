@@ -157,6 +157,35 @@ class PlaybackSourceResolverTest {
     }
 
     @Test
+    fun syncplayReusesOnlyTheRoomSourceAndRevision() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.seed()
+            val match = DownloadPlaybackSourceMatch("source", "revision")
+            fixture.resolver.resolve("item", fixture.session, requiredDownloadSource = match).use {
+                assertTrue(it is ResolvedPlaybackSource.Local)
+            }
+            for (unverified in
+                listOf(
+                    match.copy(sourceId = "other"),
+                    match.copy(sourceRevision = "old"),
+                    DownloadPlaybackSourceMatch(null, null),
+                )) {
+                try {
+                    fixture.resolver.resolve(
+                        "item",
+                        fixture.session,
+                        requiredDownloadSource = unverified,
+                    )
+                    fail("SyncPlay accepted an unverified download")
+                } catch (failure: LocalPlaybackUnavailable) {
+                    assertEquals(LocalPlaybackFailure.SYNCPLAY_SOURCE_MISMATCH, failure.reason)
+                }
+            }
+            assertEquals(0, fixture.requests)
+        }
+    }
+
+    @Test
     fun missingAndSameLengthCorruptFilesNeverFallBackToStreaming() = runBlocking {
         Fixture().use { fixture ->
             val asset = fixture.seed()
