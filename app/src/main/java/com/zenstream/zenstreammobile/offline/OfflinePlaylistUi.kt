@@ -11,10 +11,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
+import com.zenstream.zenstreammobile.ui.components.AppDialog
+import com.zenstream.zenstreammobile.ui.components.DialogActions
+import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -210,12 +214,12 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
     }
 
     deleting?.let { id ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.offline_playlist_delete)) },
             text = { Text(stringResource(R.string.offline_playlist_delete_help)) },
             confirmButton = {
-                TextButton(
+                PrimaryDialogButton(
                     onClick = {
                         scope.launch {
                             try {
@@ -234,7 +238,7 @@ internal fun ColumnScope.OfflinePlaylistsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleting = null }) {
+                SecondaryDialogButton(onClick = { deleting = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -533,7 +537,7 @@ private fun ColumnScope.OfflinePlaylistDetail(
     }
 
     if (addTracks)
-        Dialog(onDismissRequest = { addTracks = false }) {
+        AppDialog(onDismissRequest = { addTracks = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 OfflinePlaylistTrackPicker(
                     runtime = runtime,
@@ -746,9 +750,11 @@ private fun OfflinePlaylistTrackPicker(
                 Text(stringResource(R.string.offline_next_page))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-            FilledTonalButton(
+        DialogActions {
+            SecondaryDialogButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+            PrimaryDialogButton(
                 enabled = !groupsMode && selected.isNotEmpty() && !busy,
                 onClick = {
                     busy = true
@@ -782,7 +788,7 @@ private fun PlaylistDetailsDialog(
 ) {
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var description by remember(title, initialDescription) { mutableStateOf(initialDescription) }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -804,12 +810,17 @@ private fun PlaylistDetailsDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, description) }) {
+            PrimaryDialogButton(
+                enabled = name.isNotBlank(),
+                onClick = { onSave(name, description) },
+            ) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            SecondaryDialogButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
         },
     )
 }
