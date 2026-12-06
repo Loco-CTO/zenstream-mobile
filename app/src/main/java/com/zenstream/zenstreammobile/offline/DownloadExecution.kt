@@ -103,7 +103,6 @@ object DownloadExecution {
     }
 
     fun scheduleMediaUpdates(context: Context, profile: String, replace: Boolean = false) {
-        if (hasForegroundTransfer(profile)) return
         val runtime = OfflineRuntime.get(context)
         val work =
             OneTimeWorkRequestBuilder<OfflineMediaUpdateWorker>()
@@ -370,26 +369,17 @@ object DownloadExecution {
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
                 else connectivity.isActiveNetworkMetered
             if (!runtime.connection.allowMetered.value && metered) return
-            val pending =
-                if (updatesOnly)
-                    runtime.database.offline().mediaUpdateTransfers(profileId).count {
-                        it.state in
-                            setOf(
-                                "queued",
-                                "resolving",
-                                "preparing",
-                                "transferring",
-                                "verifying",
-                                "publishing",
-                            )
-                    }
-                else runtime.database.offline().pendingWorkCount(profileId)
-            if (pending == 0) return
             val dao = runtime.database.offline()
+            val background = if (updatesOnly) dao.backgroundTransferQueue(profileId) else null
+            val pending = background?.count ?: dao.pendingWorkCount(profileId)
+            if (pending == 0) return
             val next =
-                if (dao.pendingSelectionWorkCount(profileId) > 0) 0L
-                else if (dao.preparingCount(profileId) >= 2) dao.nextPreparationAttempt(profileId)
-                else dao.nextTransferAttempt(profileId)
+                when {
+                    background != null -> background.nextAttempt
+                    dao.pendingSelectionWorkCount(profileId) > 0 -> 0L
+                    dao.preparingCount(profileId) >= 2 -> dao.nextPreparationAttempt(profileId)
+                    else -> dao.nextTransferAttempt(profileId)
+                }
             if (next > System.currentTimeMillis()) {
                 delay((next - System.currentTimeMillis()).coerceIn(1000L, 30000L))
                 continue
@@ -591,12 +581,12 @@ class OfflineReconcileWorker(context: Context, params: WorkerParameters) :
     }
 }
 
-/** Scheduled replacements use WorkManager, never a user-initiated job from the background. */
+/** Scheduled additions and replacements use WorkManager. */
 class OfflineMediaUpdateWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val profile = inputData.getString(DownloadExecution.PROFILE) ?: return Result.failure()
-        if (DownloadExecution.hasForegroundTransfer(profile)) return Result.success()
+        if (DownloadExecution.hasForegroundTransfer(profile)) return Result.retry()
         val runtime = OfflineRuntime.get(applicationContext)
         if (runtime.connection.state.first { it.initialized }.mode == ConnectionMode.OFFLINE)
             return Result.success()

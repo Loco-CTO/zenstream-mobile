@@ -7,6 +7,13 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+private const val BACKGROUND_TRANSFER =
+    "(options LIKE '%\"replacesAssetId\"%' OR options LIKE '%\"collectionSelectionId\"%')"
+private const val ACTIVE_TRANSFER =
+    "state IN ('queued','resolving','preparing','transferring','verifying','publishing')"
+private const val RUNNABLE_SELECTION =
+    "EXISTS(SELECT 1 FROM offline_selections s WHERE s.profile=offline_transfers.profile AND s.id=offline_transfers.selection AND s.state IN ('queued','downloading','complete','partial'))"
+
 @Dao
 interface OfflineDao {
     @Upsert suspend fun putAudioQueue(value: OfflineAudioQueue)
@@ -183,6 +190,26 @@ interface OfflineDao {
         "SELECT * FROM offline_selections WHERE profile=:profile AND state='enumerating' LIMIT 20"
     )
     suspend fun pendingSelections(profile: String): List<OfflineSelection>
+
+    @Query(
+        "SELECT s.* FROM offline_selections s LEFT JOIN offline_catalog c ON c.profile=s.profile AND c.id=s.rootId WHERE s.profile=:profile AND s.state IN ('queued','downloading','complete') AND (s.kind='playlist' OR c.type IN ('series','season','artist','release','collection'))"
+    )
+    suspend fun collectionSelections(profile: String): List<OfflineSelection>
+
+    @Query(
+        "WITH RECURSIVE roots(id) AS (SELECT :root UNION SELECT c.id FROM offline_catalog c JOIN roots r ON c.parentId=r.id WHERE c.profile=:profile) SELECT s.* FROM offline_selections s WHERE s.profile=:profile AND s.rootId IN (SELECT id FROM roots)"
+    )
+    suspend fun selectionsUnder(profile: String, root: String): List<OfflineSelection>
+
+    @Query(
+        "SELECT COALESCE(MAX(ordinal)+1,0) FROM offline_members WHERE profile=:profile AND selection=:selection"
+    )
+    suspend fun nextMemberOrdinal(profile: String, selection: String): Int
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM offline_transfers WHERE profile=:profile AND INSTR(options, '\"collectionSelectionId\":\"'||:snapshot||'\"')>0)"
+    )
+    suspend fun hasCollectionSnapshotTransfers(profile: String, snapshot: String): Boolean
 
     @Upsert suspend fun putMembers(values: List<OfflineMember>)
 
@@ -409,9 +436,37 @@ interface OfflineDao {
     suspend fun notificationItems(profile: String, now: Long): List<DownloadNotificationItem>
 
     @Query(
-        "SELECT * FROM offline_transfers WHERE profile=:profile AND state IN ('queued','resolving','preparing','transferring','verifying','publishing') AND nextAttemptMs<=:now AND (assetId IS NOT NULL OR (SELECT COUNT(*) FROM offline_transfers p WHERE p.profile=:profile AND p.state='preparing')<2) AND EXISTS(SELECT 1 FROM offline_selections s WHERE s.profile=offline_transfers.profile AND s.id=offline_transfers.selection AND s.state IN ('queued','downloading','complete','partial')) ORDER BY priority DESC,id LIMIT :limit"
+        "SELECT * FROM offline_transfers WHERE profile=:profile AND " +
+            ACTIVE_TRANSFER +
+            " AND (:backgroundOnly=0 OR " +
+            BACKGROUND_TRANSFER +
+            ") AND nextAttemptMs<=:now" +
+            " AND (assetId IS NOT NULL OR (SELECT COUNT(*) FROM offline_transfers WHERE profile=:profile AND state='preparing' AND (:backgroundOnly=0 OR " +
+            BACKGROUND_TRANSFER +
+            "))<2)" +
+            " AND " +
+            RUNNABLE_SELECTION +
+            " ORDER BY priority DESC,id LIMIT :limit"
     )
-    suspend fun pendingTransfers(profile: String, now: Long, limit: Int): List<OfflineTransfer>
+    suspend fun pendingTransfers(
+        profile: String,
+        now: Long,
+        limit: Int,
+        backgroundOnly: Boolean = false,
+    ): List<OfflineTransfer>
+
+    @Query(
+        "SELECT COUNT(*) AS count,COALESCE(MIN(nextAttemptMs),0) AS nextAttempt FROM offline_transfers WHERE profile=:profile AND " +
+            ACTIVE_TRANSFER +
+            " AND " +
+            BACKGROUND_TRANSFER +
+            " AND " +
+            RUNNABLE_SELECTION +
+            " AND (assetId IS NOT NULL OR (SELECT COUNT(*) FROM offline_transfers WHERE profile=:profile AND state='preparing' AND " +
+            BACKGROUND_TRANSFER +
+            ")<2)"
+    )
+    suspend fun backgroundTransferQueue(profile: String): BackgroundTransferQueue
 
     @Query(
         "SELECT COALESCE(SUM(reserved),0) FROM offline_transfers WHERE state NOT IN ('complete','cancelled','failed')"
@@ -719,7 +774,13 @@ interface OfflineDao {
             JOIN offline_selections s ON s.profile=m.profile AND s.id=m.selection
             WHERE m.profile=:profile
         )
-        SELECT id, MIN(isContainer) AS isContainer FROM statuses GROUP BY id"""
+        SELECT id, MIN(isContainer) AS isContainer, (MIN(isContainer)=1 AND EXISTS(
+            SELECT 1 FROM offline_selections s JOIN offline_members m
+                ON m.profile=s.profile AND m.selection=s.id
+            WHERE s.profile=:profile AND s.rootId=statuses.id
+                AND s.state IN ('queued','downloading','complete','partial')
+                AND NOT EXISTS(SELECT 1 FROM downloaded d WHERE d.id=m.item)
+        )) AS isPartial FROM statuses GROUP BY id"""
     )
     fun observeDownloadStatuses(
         profile: String,
@@ -912,7 +973,13 @@ interface OfflineDao {
     suspend fun nextTransferAttempt(profile: String): Long
 }
 
-data class OfflineDownloadStatus(val id: String, val isContainer: Boolean)
+data class BackgroundTransferQueue(val count: Int, val nextAttempt: Long)
+
+data class OfflineDownloadStatus(
+    val id: String,
+    val isContainer: Boolean,
+    val isPartial: Boolean = false,
+)
 
 data class OfflineAvailability(val total: Int, val downloaded: Int, val newSourceAvailable: Int = 0)
 

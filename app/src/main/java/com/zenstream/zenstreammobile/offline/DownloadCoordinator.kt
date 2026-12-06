@@ -119,22 +119,15 @@ class DownloadCoordinator(
             throw RepresentationChanged()
         cleanupMediaUpdates(session, profileId)
         if (updatesOnly) {
-            val updates =
-                dao.mediaUpdateTransfers(profileId)
-                    .filter {
-                        it.state in
-                            setOf(
-                                "queued",
-                                "resolving",
-                                "preparing",
-                                "transferring",
-                                "verifying",
-                                "publishing",
-                            ) && it.nextAttemptMs <= System.currentTimeMillis()
-                    }
-                    .take(2)
-            for (update in updates) process(session, profile, update)
-            return@withLock updates.isNotEmpty()
+            val pending =
+                dao.pendingTransfers(
+                    profileId,
+                    System.currentTimeMillis(),
+                    2,
+                    backgroundOnly = true,
+                )
+            for (transfer in pending) process(session, profile, transfer)
+            return@withLock pending.isNotEmpty()
         }
         for (selection in dao.cleanupSelections(profileId)) {
             try {
@@ -485,7 +478,7 @@ class DownloadCoordinator(
         var options =
             JSONObject(requireNotNull(dao.transfer(transfer.profile, transfer.id)).options)
         val replacing = options.optString("replacesAssetId").isNotBlank()
-        var selectionId = transfer.selection
+        var selectionId = options.optString(COLLECTION_SELECTION_ID, transfer.selection)
         if (replacing) {
             selectionId = options.optString("updateSelectionId")
             if (selectionId.isBlank()) {

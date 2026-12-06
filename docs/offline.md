@@ -24,6 +24,8 @@ Downloads keeps an All filter and adds one filter for each library that has down
 
 ## Automatic maintenance and media updates
 
+Downloading a series, season, artist, album, collection, or playlist keeps that selection subscribed to new members. Maintenance checks collection membership after authenticated startup, on reconnect, when viewing a saved collection or Downloads, and during periodic work. Checks become eligible after fifteen minutes. New members use the original download quality and the existing download network policy. A collection with known missing members shows a partial download badge. Removing a saved collection stops following it.
+
 When a music download has no embedded or sidecar lyrics, ZenStream asks the server for NetEase lyrics if the provider is enabled. A match is saved with the download for offline use. Background attachment refresh preserves saved NetEase lyrics until embedded or sidecar lyrics become available.
 
 Subtitles, lyrics, artwork, chapters, and presentation metadata refresh automatically. Periodic maintenance runs approximately every six hours, with additional checks on reconnect, authenticated startup, opening Downloads, and local playback. Foreground checks become eligible after fifteen minutes. Android scheduling may defer background work; explicit Offline mode prevents network access.
