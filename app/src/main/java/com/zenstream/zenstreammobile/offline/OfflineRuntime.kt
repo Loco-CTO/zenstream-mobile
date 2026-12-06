@@ -77,6 +77,15 @@ class OfflineRuntime private constructor(context: Context) {
             }
             network.offlineRequest(session, path, method, body)
         }
+    private val collectionRefresh =
+        OfflineCollectionRefresh(
+            catalog,
+            request = { session, path, method, body ->
+                requireCurrentSession(session)
+                OfflineNetworkPolicy.requireNetwork()
+                network.offlineRequest(session, path, method, body)
+            },
+        )
     val downloads =
         DownloadCoordinator(
             catalog,
@@ -644,10 +653,13 @@ class OfflineRuntime private constructor(context: Context) {
         }
         connection.saveMaintenanceCursor("$id:orphan-bucket", (bucket + 8) % 256)
         accountSync.reconcile(profile.id, session)
+        val moreCollections = collectionRefresh.refresh(profile.id, session)
+        if (database.offline().backgroundTransferQueue(profile.id).count > 0)
+            DownloadExecution.scheduleMediaUpdates(appContext, profile.id)
         val more =
             metadataRefresh.refresh(profile.id, session, sessionStore.metadataLanguage.first())
-        if (more) DownloadExecution.scheduleMaintenanceContinuation(appContext)
-        else
+        if (moreCollections || more) DownloadExecution.scheduleMaintenanceContinuation(appContext)
+        if (!more)
             database.offline().nextMetadataRetry(profile.id)?.let {
                 DownloadExecution.scheduleMaintenanceRetry(appContext, profile.id, it)
             }
@@ -682,11 +694,7 @@ class OfflineRuntime private constructor(context: Context) {
             if (database.offline().outdatedAssets(profile.id, 1).isNotEmpty())
                 DownloadExecution.scheduleMaintenanceContinuation(appContext)
         }
-        if (
-            database.offline().mediaUpdateTransfers(profile.id).any {
-                it.state in setOf("queued", "preparing", "transferring", "verifying", "publishing")
-            }
-        )
+        if (database.offline().backgroundTransferQueue(profile.id).count > 0)
             DownloadExecution.scheduleMediaUpdates(appContext, profile.id)
     }
 

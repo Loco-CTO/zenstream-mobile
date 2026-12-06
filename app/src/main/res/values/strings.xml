@@ -112,7 +112,8 @@
     <string name="offline_server_unavailable">Server unavailable · saved media remains available</string>
     <string name="offline_size_estimate">Estimated size: %1$s</string>
     <string name="offline_size_unknown">Size unknown</string>
-    <string name="offline_snapshot_help">This saves a snapshot. New episodes or playlist entries are downloaded only when you choose Download missing members.</string>
+    <string name="offline_collection_sync_help">New items are downloaded automatically when ZenStream checks this collection.</string>
+    <string name="offline_partial_collection">Some items are not downloaded</string>
     <string name="offline_storage_help">At least 1 GiB stays free. Limits include media across saved profiles. Removing a selection keeps files used by other selections.</string>
     <string name="offline_storage_used">Saved media: %1$s</string>
     <string name="offline_subtitle_languages">Subtitle languages (ISO codes, comma separated)</string>
