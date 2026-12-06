@@ -148,6 +148,7 @@ internal class AudioSessionPlayer(
             .setCurrentMediaItemIndex(currentIndex)
             .setContentPositionMs(state.positionMillis.coerceAtLeast(0L))
             .setPlaybackState(playbackState)
+            .setPlayerError(delegateState.playerError.takeIf { playbackState == Player.STATE_IDLE })
             .setIsLoading(isLoading || delegateState.isLoading)
             .setPlayWhenReady(
                 if (hasQueue) desiredPlayWhenReady() else delegateState.playWhenReady,

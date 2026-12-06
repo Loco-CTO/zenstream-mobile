@@ -1658,6 +1658,7 @@ fun LibraryScreen(
         state.totalRecordCount,
         state.loading,
         state.loadingMore,
+        state.loadMoreError,
     ) {
         snapshotFlowLastVisibleIndex(gridState).collect { lastVisible ->
             if (
@@ -1665,7 +1666,8 @@ fun LibraryScreen(
                     lastVisible >= state.items.size - 4 &&
                     state.items.size < state.totalRecordCount &&
                     !state.loading &&
-                    !state.loadingMore
+                    !state.loadingMore &&
+                    !state.loadMoreError
             ) {
                 vm.loadMore()
             }
