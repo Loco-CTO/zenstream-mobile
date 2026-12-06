@@ -111,7 +111,7 @@ internal fun GraphiteDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GraphiteAlertDialog(
     onDismissRequest: () -> Unit,
@@ -150,11 +150,7 @@ internal fun GraphiteAlertDialog(
                         }
                     }
                     if (confirmButton != null || dismissButton != null) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
+                        GraphiteDialogActions {
                             dismissButton?.invoke()
                             confirmButton?.invoke()
                         }
@@ -162,6 +158,18 @@ internal fun GraphiteAlertDialog(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GraphiteDialogActions(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        content()
     }
 }
 

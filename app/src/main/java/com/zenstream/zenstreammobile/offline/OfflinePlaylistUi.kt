@@ -16,6 +16,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.ui.components.GraphiteAlertDialog
 import com.zenstream.zenstreammobile.ui.components.GraphiteDialog
+import com.zenstream.zenstreammobile.ui.components.GraphiteDialogActions
 import com.zenstream.zenstreammobile.ui.components.GraphitePrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.GraphiteSecondaryDialogButton
 import kotlinx.coroutines.CancellationException
@@ -749,9 +750,11 @@ private fun OfflinePlaylistTrackPicker(
                 Text(stringResource(R.string.offline_next_page))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-            FilledTonalButton(
+        GraphiteDialogActions {
+            GraphiteSecondaryDialogButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+            GraphitePrimaryDialogButton(
                 enabled = !groupsMode && selected.isNotEmpty() && !busy,
                 onClick = {
                     busy = true
