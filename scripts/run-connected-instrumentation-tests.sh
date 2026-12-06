@@ -28,7 +28,7 @@ for method in configuredDecodersAreActuallyRegistered media3ThenMpv mpvThenMedia
 done
 
 suite_task=:app:connectedDebugAndroidTest
-if [[ "${ORG_GRADLE_PROJECT_zenstreamDeviceCoverage:-false}" == true ]]; then
+if [ "${ORG_GRADLE_PROJECT_zenstreamDeviceCoverage:-false}" = true ]; then
   suite_task=:app:createDebugAndroidTestCoverageReport
 fi
 if ! ./gradlew "$suite_task" \
