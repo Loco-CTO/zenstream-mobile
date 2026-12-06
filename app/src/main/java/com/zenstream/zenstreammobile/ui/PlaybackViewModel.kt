@@ -598,29 +598,35 @@ class PlaybackViewModel(
                         else -> playbackEngineUiError(state.error, state.media3?.terminalReason)
                     },
             )
-        val paused = viewerPaused()
-        if (hlsViewerControl != null && wasPaused != paused && !current.loading) {
-            hlsViewerControl?.sendState()
-            if (paused) flushProgress()
-        }
-        playbackAccessRecovery.observeProgress(
-            playbackAccessIdentity(),
-            state.positionSeconds,
-            state.ready && state.isPlaying && !current.loading,
-            pausedReady = state.ready && state.media3?.playWhenReady == false && !current.loading,
-        )
+        observeEngineProgress(state, wasPaused)
         val manager = syncplay.takeIf {
             OfflineNetworkPolicy.allowed && _uiState.value.downloadSyncplayPrompt == null
         }
         val room = manager?.state?.value?.active
         settleSyncplayTimelineIfReady(room, state, manager?.serverNow() ?: 0.0)
         if (state.error != null) {
+            val playback = _uiState.value.playback
             Log.w(
                 PLAYBACK_TAG,
-                "engine error item=$currentItemId mode=${_uiState.value.playback?.mode} sessionId=${_uiState.value.playback?.sessionId} error=${state.error} recovered=$recovered",
+                "engine error item=$currentItemId mode=${playback?.mode.orEmpty()} sessionId=${playback?.sessionId.orEmpty()} error=${state.error} recovered=$recovered",
             )
         }
         clearPlayedOnPlaybackStart(state)
+    }
+
+    private fun observeEngineProgress(state: EngineState, wasPaused: Boolean) {
+        val paused = viewerPaused()
+        val loading = _uiState.value.loading
+        if (hlsViewerControl != null && wasPaused != paused && !loading) {
+            hlsViewerControl?.sendState()
+            if (paused) flushProgress()
+        }
+        playbackAccessRecovery.observeProgress(
+            playbackAccessIdentity(),
+            state.positionSeconds,
+            state.ready && state.isPlaying && !loading,
+            pausedReady = state.ready && state.media3?.playWhenReady == false && !loading,
+        )
     }
 
     private fun recoverLocalEngine(state: EngineState) {
@@ -675,12 +681,13 @@ class PlaybackViewModel(
 
     private fun recoverRemoteMpv(state: EngineState) {
         val current = _uiState.value
+        val previousMode = current.playback?.mode
         if (
             current.engineType == PlayerEngine.MEDIA3 ||
                 state.error == null ||
                 !canRecoverRemoteEngine() ||
                 current.playback?.videoStreamingProfile != null ||
-                !shouldRecoverPlaybackError(current.playback?.mode, recovered)
+                !shouldRecoverPlaybackError(previousMode, recovered)
         )
             return
 
@@ -688,7 +695,7 @@ class PlaybackViewModel(
         val recoveryMode = playbackRecoveryMode(state.errorTrackType)
         Log.w(
             PLAYBACK_TAG,
-            "performing single $recoveryMode recovery item=$currentItemId previousMode=${current.playback?.mode}",
+            "performing single $recoveryMode recovery item=$currentItemId previousMode=${previousMode.orEmpty()}",
         )
         loadPlayback(
             PlaybackOptions(
