@@ -63,7 +63,7 @@ class AppUpdateTest {
     }
 
     @Test
-    fun previewUsesTheReleaseFeedAndSelectsTheHighestInstallableVersion() = runTest {
+    fun previewUsesThePublishedBranchTipAndOmitsIneligibleCandidates() = runTest {
         val releases =
             listOf(
                 releaseJson("v2.1.0-rc.2"),
@@ -72,13 +72,26 @@ class AppUpdateTest {
                 releaseJson("v2.1.0-rc.10"),
                 releaseJson("v5.0.0-beta.1", prerelease = true),
                 releaseJson("v6.0.0-rc.1").replace(".apk", "-debug.apk"),
+                releaseJson("v7.0.0-rc.1", targetCommit = "different-commit"),
             )
+        val requested = mutableListOf<String>()
         val checker =
-            updateChecker(200, releases.joinToString(",", "[", "]")) { path ->
-                assertEquals("/repos/Loco-CTO/zenstream-mobile/releases", path)
+            updateChecker(
+                200,
+                releases.joinToString(",", "[", "]"),
+                previewCommit = "preview-tip",
+            ) {
+                requested += it
             }
 
         assertEquals("2.1.0-rc.10", checker.checkForUpdate(UpdateChannel.PREVIEW)?.version)
+        assertEquals(
+            listOf(
+                "/repos/Loco-CTO/zenstream-mobile/branches/preview",
+                "/repos/Loco-CTO/zenstream-mobile/releases",
+            ),
+            requested,
+        )
     }
 
     @Test
@@ -90,8 +103,15 @@ class AppUpdateTest {
                 assertEquals("/repos/Loco-CTO/zenstream-mobile/releases/latest", path)
             }
         assertNull(checker.checkForUpdate(UpdateChannel.STABLE))
-        assertEquals("1.2.0", parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0-rc.2")?.version)
-        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0"))
+        assertEquals(
+            "1.2.0",
+            parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0-rc.2", "preview-tip")?.version,
+        )
+        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0", "preview-tip"))
+        assertEquals(
+            "1.2.0",
+            parsePreviewReleaseUpdate("[$rc,$stable]", "1.1.0", "stable-tip")?.version,
+        )
     }
 
     @Test
@@ -131,18 +151,26 @@ class AppUpdateTest {
         statusCode: Int,
         body: String,
         currentVersion: String = "1.1.0",
+        previewCommit: String? = null,
         onRequest: (String) -> Unit = {},
     ): GitHubUpdateChecker {
         val client =
             OkHttpClient.Builder()
                 .addInterceptor { chain ->
-                    onRequest(chain.request().url.encodedPath)
+                    val path = chain.request().url.encodedPath
+                    onRequest(path)
+                    val payload =
+                        if (path.endsWith("/branches/preview")) {
+                            """{"commit":{"sha":"$previewCommit"}}"""
+                        } else {
+                            body
+                        }
                     Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
                         .code(statusCode)
                         .message("Test response")
-                        .body(body.toResponseBody())
+                        .body(payload.toResponseBody())
                         .build()
                 }
                 .build()
@@ -153,11 +181,13 @@ class AppUpdateTest {
         tag: String = "v1.2.0",
         prerelease: Boolean = "-rc." in tag,
         draft: Boolean = false,
+        targetCommit: String = "preview-tip",
     ): String =
         """
         {
           "tag_name": "$tag",
           "draft": $draft,
+          "target_commitish": "$targetCommit",
           "prerelease": $prerelease,
           "html_url": "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/$tag",
           "assets": [

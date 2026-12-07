@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,13 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,7 +21,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +53,9 @@ import com.zenstream.zenstreammobile.model.SubtitleStyle
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.SettingsUiState
 import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
-import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
-import com.zenstream.zenstreammobile.ui.components.SheetOption
+import com.zenstream.zenstreammobile.ui.components.SettingsChoiceSelector
 
 internal enum class MyPageSettingsSection {
     Appearance,
@@ -660,53 +651,6 @@ internal fun PlaybackLanguageSelector(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> SettingsChoiceSelector(
-    title: String,
-    selected: T,
-    options: Map<T, String>,
-    enabled: Boolean = true,
-    selectedLabel: String = options.getValue(selected),
-    onChange: (T) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    SettingChoiceRow(
-        title = title,
-        supporting = selectedLabel,
-        enabled = enabled,
-        onClick = { open = true },
-    )
-    if (open) {
-        val choices = options.entries.toList()
-        val selectedIndex = choices.indexOfFirst { it.key == selected }.coerceAtLeast(0)
-        AppModalBottomSheet(
-            onDismissRequest = { open = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Text(
-                title,
-                modifier =
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-                state = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(choices) { (option, label) ->
-                    SheetOption(label = label, selected = selected == option) {
-                        open = false
-                        onChange(option)
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun EngineSelector(selected: PlayerEngine, onChange: (PlayerEngine) -> Unit) {
     SettingsChoiceSelector(
@@ -780,38 +724,6 @@ private fun mpvVideoScalerLabel(value: MpvVideoScaler): String =
         MpvVideoScaler.BILINEAR -> stringResource(R.string.player_mpv_scaler_bilinear)
         MpvVideoScaler.LANCZOS -> stringResource(R.string.player_mpv_scaler_lanczos)
     }
-
-@Composable
-private fun SettingChoiceRow(
-    title: String,
-    supporting: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = supporting,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Icon(
-            painter = painterResource(LucideR.drawable.lucide_ic_chevron_down),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
 
 @Composable
 private fun SettingSwitchRow(

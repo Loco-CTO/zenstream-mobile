@@ -94,7 +94,7 @@ Edit and save the draft's highlights, upgrade notes, features, fixes, and known 
 
 RC downloads carry the RC tag in their filenames. The signed APK displays the full RC version, for example `1.12.0-rc.2`. Android uses the base version to compute the numeric version code. RC publication leaves `main` at its current version. Stable publication checks that `main` still matches its recorded base before promotion.
 
-After publication, the workflow updates `preview` to the highest published RC above the latest stable release that contains its commit. When no newer RC qualifies, `preview` points to the latest stable release. Use the versioned signed APK to install a published test build. In the app, open **My Page → Settings → Updates → Update channel** to opt in to Preview. Both startup and manual checks use the selected channel. Preview offers newer signed APKs from published release candidates or stable releases. Returning to Stable resumes stable updates as they become newer than the installed build.
+After publication, the workflow updates `preview` to the highest published RC above the latest stable release that contains its commit. When no newer RC qualifies, `preview` points to the latest stable release. Use the versioned signed APK to install a published test build. In the app, open **My Page → Settings → Updates → Update channel** to opt in to Preview. Both startup and manual checks use the selected channel. Preview offers the signed APK for the release candidate on the `preview` branch or a newer stable release. Returning to Stable resumes stable updates as they become newer than the installed build.
 
 ## License
 

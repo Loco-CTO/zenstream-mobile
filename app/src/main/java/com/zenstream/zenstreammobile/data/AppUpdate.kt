@@ -41,29 +41,38 @@ class GitHubUpdateChecker(
 ) : UpdateSource {
     override suspend fun checkForUpdate(channel: UpdateChannel): AppUpdate? =
         withContext(Dispatchers.IO) {
-            val endpoint =
-                when (channel) {
-                    UpdateChannel.STABLE -> "$GITHUB_RELEASES_API_URL/latest"
-                    UpdateChannel.PREVIEW -> "$GITHUB_RELEASES_API_URL?per_page=100"
-                }
-            val request =
-                Request.Builder()
-                    .url(endpoint)
-                    .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "ZenStream-Android/$currentVersion")
-                    .get()
-                    .build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Update check failed (HTTP ${response.code})")
-                }
-                val body = response.body.string()
-                when (channel) {
-                    UpdateChannel.STABLE -> parseLatestReleaseUpdate(body, currentVersion)
-                    UpdateChannel.PREVIEW -> parsePreviewReleaseUpdate(body, currentVersion)
+            when (channel) {
+                UpdateChannel.STABLE ->
+                    parseLatestReleaseUpdate(getReleaseData("releases/latest"), currentVersion)
+                UpdateChannel.PREVIEW -> {
+                    val branch = JSONObject(getReleaseData("branches/preview"))
+                    val previewCommit =
+                        branch.getJSONObject("commit").getString("sha").takeIf { it.isNotBlank() }
+                            ?: throw IOException("Preview branch commit is missing")
+                    parsePreviewReleaseUpdate(
+                        getReleaseData("releases?per_page=100"),
+                        currentVersion,
+                        previewCommit,
+                    )
                 }
             }
         }
+
+    private fun getReleaseData(path: String): String {
+        val request =
+            Request.Builder()
+                .url("$GITHUB_REPO_API_URL/$path")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "ZenStream-Android/$currentVersion")
+                .get()
+                .build()
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Update check failed (HTTP ${response.code})")
+            }
+            response.body.string()
+        }
+    }
 }
 
 internal fun parseLatestReleaseUpdate(body: String, currentVersion: String): AppUpdate? {
@@ -71,11 +80,18 @@ internal fun parseLatestReleaseUpdate(body: String, currentVersion: String): App
     return parseReleaseUpdate(release, currentVersion, UpdateChannel.STABLE)
 }
 
-internal fun parsePreviewReleaseUpdate(body: String, currentVersion: String): AppUpdate? {
+internal fun parsePreviewReleaseUpdate(
+    body: String,
+    currentVersion: String,
+    previewCommit: String,
+): AppUpdate? {
     val releases = JSONArray(body)
     return (0 until releases.length())
         .asSequence()
         .mapNotNull { releases.optJSONObject(it) }
+        .filter {
+            !it.optBoolean("prerelease") || it.optString("target_commitish") == previewCommit
+        }
         .mapNotNull { parseReleaseUpdate(it, currentVersion, UpdateChannel.PREVIEW) }
         .maxByOrNull { checkNotNull(parseSemanticVersion(it.version)) }
 }
@@ -175,8 +191,7 @@ private fun parseSemanticVersion(value: String): SemanticVersion? {
 }
 
 private val PUBLISHED_VERSION = Regex("""^v?\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$""")
-private const val GITHUB_RELEASES_API_URL =
-    "https://api.github.com/repos/Loco-CTO/zenstream-mobile/releases"
+private const val GITHUB_REPO_API_URL = "https://api.github.com/repos/Loco-CTO/zenstream-mobile"
 private const val GITHUB_RELEASE_PAGE_PREFIX =
     "https://github.com/Loco-CTO/zenstream-mobile/releases/"
 private const val GITHUB_RELEASE_DOWNLOAD_PREFIX =
