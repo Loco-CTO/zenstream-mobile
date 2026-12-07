@@ -26,8 +26,8 @@ fun configuredOrEnvironmentValue(propertyName: String, environmentName: String):
 val semanticVersion =
     configuredValue("zenstreamVersion") ?: versionProperties.getProperty("version") ?: "0.0.1"
 val semanticVersionMatch =
-    Regex("(\\d+)\\.(\\d+)\\.(\\d+)").matchEntire(semanticVersion)
-        ?: error("zenstreamVersion must use semantic version format X.Y.Z")
+    Regex("(\\d+)\\.(\\d+)\\.(\\d+)(-rc\\.[1-9]\\d*)?").matchEntire(semanticVersion)
+        ?: error("zenstreamVersion must use X.Y.Z or X.Y.Z-rc.N")
 val semanticMinor = semanticVersionMatch.groupValues[2].toLong()
 val semanticPatch = semanticVersionMatch.groupValues[3].toLong()
 
@@ -55,7 +55,7 @@ val mainVersion =
         ?: 0
 val releaseBuild = configuredValue("zenstreamRelease") == "true"
 val displayVersion =
-    if (releaseBuild || mainVersion == 0) {
+    if (releaseBuild || mainVersion == 0 || semanticVersionMatch.groupValues[4].isNotEmpty()) {
         semanticVersion
     } else {
         "$semanticVersion-main.$mainVersion"

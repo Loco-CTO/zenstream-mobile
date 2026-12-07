@@ -37,6 +37,7 @@ This repository owns the ZenStream Android client. It is a Jetpack Compose appli
 - Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. The workflow-managed `prerelease` branch follows published releases that contain the latest stable release tag. See the Releases section of `README.md`.
 - The session restoration instrumentation and `scripts/test-session-cold-start.py` use the app's real session store and require a disposable, unconfigured debug installation. Use a separate `zenstreamApplicationIdSuffix` for local emulator runs.
 - `python third_party/media3-nextlib/verify.py` — verify the checked-in Media3 NextLib artifact.
+- RC APKs carry the RC suffix in `versionName` and the in-app version. Derive the numeric `versionCode` from the base `X.Y.Z` components.
 
 ## Documentation conventions
 

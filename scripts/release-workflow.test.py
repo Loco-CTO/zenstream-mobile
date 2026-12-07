@@ -20,6 +20,14 @@ def job_block(workflow: str, name: str) -> str:
 
 
 class CandidateFirstWorkflowTest(unittest.TestCase):
+    def test_new_candidate_persists_the_version_with_its_rc_suffix(self) -> None:
+        workflow = RELEASE.read_text(encoding="utf-8")
+        candidate = job_block(workflow, "candidate")
+        tag = candidate.index('tag="$tag-rc.$RC_NUMBER"')
+        version = candidate.index('version="$(release_version_from_tag "$tag")"', tag)
+        self.assertGreater(candidate.index('version=$version/" version.properties', version), version)
+        self.assertIn('versionName=\'$VERSION\'', job_block(workflow, "prepare-draft"))
+
     def test_decoder_sources_are_uploaded_and_verified_with_apk(self) -> None:
         publish = job_block(RELEASE.read_text(encoding="utf-8"), "prepare-draft")
         self.assertIn("rebuild.py --sources-only", publish)

@@ -54,7 +54,7 @@ version = next(
     for line in Path("version.properties").read_text(encoding="utf-8").splitlines()
     if line.startswith("version=")
 )
-major, minor, patch = map(int, version.split("."))
+major, minor, patch = map(int, version.partition("-")[0].split("."))
 if patch > 1:
     previous = (major, minor, patch - 1)
 elif minor > 0:

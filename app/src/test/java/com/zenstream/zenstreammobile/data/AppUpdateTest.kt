@@ -80,6 +80,13 @@ class AppUpdateTest {
     }
 
     @Test
+    fun finalReleaseIsNewerThanItsCandidate() {
+        assertEquals("1.2.0", parseLatestReleaseUpdate(releaseJson(), "1.2.0-rc.2")?.version)
+        assertFalse(isNewerVersion("1.2.0-rc.2", "1.2.0"))
+        assertTrue(isNewerVersion("1.2.0-rc.10", "1.2.0-rc.2"))
+    }
+
+    @Test
     fun releasesWithoutATrustedApkAreIgnored() {
         val body = releaseJson().replace("https://github.com/Loco-CTO", "https://example.com")
 

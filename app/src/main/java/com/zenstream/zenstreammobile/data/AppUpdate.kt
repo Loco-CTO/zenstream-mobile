@@ -94,8 +94,12 @@ internal fun isNewerVersion(latestVersion: String, currentVersion: String): Bool
     return latest > current
 }
 
-private data class SemanticVersion(val major: Long, val minor: Long, val patch: Long) :
-    Comparable<SemanticVersion> {
+private data class SemanticVersion(
+    val major: Long,
+    val minor: Long,
+    val patch: Long,
+    val releaseCandidate: Long?,
+) : Comparable<SemanticVersion> {
     override fun compareTo(other: SemanticVersion): Int =
         compareValuesBy(
             this,
@@ -103,18 +107,30 @@ private data class SemanticVersion(val major: Long, val minor: Long, val patch: 
             SemanticVersion::major,
             SemanticVersion::minor,
             SemanticVersion::patch,
+            { it.releaseCandidate == null },
+            SemanticVersion::releaseCandidate,
         )
 
-    fun toDisplayString(): String = "$major.$minor.$patch"
+    fun toDisplayString(): String =
+        "$major.$minor.$patch" + (releaseCandidate?.let { "-rc.$it" } ?: "")
 }
 
 private fun parseSemanticVersion(value: String): SemanticVersion? {
     val match =
-        Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+].*)?$").matchEntire(value.trim()) ?: return null
+        Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)([-+].*)?$").matchEntire(value.trim()) ?: return null
+    val suffix = match.groupValues[4]
+    val releaseCandidate =
+        if (suffix.startsWith("-rc.")) {
+            suffix.removePrefix("-rc.").substringBefore("+").toLongOrNull()?.takeIf { it > 0 }
+                ?: return null
+        } else {
+            null
+        }
     return SemanticVersion(
         major = match.groupValues[1].toLongOrNull() ?: return null,
         minor = match.groupValues[2].toLongOrNull() ?: return null,
         patch = match.groupValues[3].toLongOrNull() ?: return null,
+        releaseCandidate = releaseCandidate,
     )
 }
 
