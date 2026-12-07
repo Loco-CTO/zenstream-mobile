@@ -828,28 +828,19 @@ class CatalogRepository(
                     throw error
                 }
                 null
-            } catch (error: CancellationException) {
-                _authRefreshState.value =
-                    AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        "RefreshCancelled",
-                    )
-                AuthLifecycleLog.event(
-                    "refresh_cancelled_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
-                )
-                throw error
             } catch (error: Exception) {
+                val cancelled = error is CancellationException
+                val recentSession = session.first() ?: pending
+                val errorType = error::class.java.simpleName
                 _authRefreshState.value =
                     AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        error::class.java.simpleName,
+                        recentSession,
+                        if (cancelled) "RefreshCancelled" else errorType,
                     )
                 AuthLifecycleLog.event(
-                    "refresh_failed_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
+                    if (cancelled) "refresh_cancelled_retryable" else "refresh_failed_retryable",
+                    recentSession,
+                    errorType = errorType,
                 )
                 throw error
             }

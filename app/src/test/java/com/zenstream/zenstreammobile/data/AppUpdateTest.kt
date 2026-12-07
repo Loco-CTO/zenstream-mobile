@@ -103,6 +103,7 @@ class AppUpdateTest {
     fun stableCheckRejectsReleaseCandidatesAndPreviewCanGraduateToStable() = runTest {
         val rc = releaseJson("v1.2.0-rc.10")
         val stable = releaseJson()
+        val previewFeed = "[$rc,$stable]"
         val checker =
             updateChecker(200, rc) { path ->
                 assertEquals("/repos/Loco-CTO/zenstream-mobile/releases/latest", path)
@@ -110,13 +111,12 @@ class AppUpdateTest {
         assertNull(checker.checkForUpdate(UpdateChannel.STABLE))
         assertEquals(
             RELEASE_VERSION,
-            parsePreviewReleaseUpdate("[$rc,$stable]", INSTALLED_CANDIDATE, PREVIEW_COMMIT)
-                ?.version,
+            parsePreviewReleaseUpdate(previewFeed, INSTALLED_CANDIDATE, PREVIEW_COMMIT)?.version,
         )
-        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", RELEASE_VERSION, PREVIEW_COMMIT))
+        assertNull(parsePreviewReleaseUpdate(previewFeed, RELEASE_VERSION, PREVIEW_COMMIT))
         assertEquals(
             RELEASE_VERSION,
-            parsePreviewReleaseUpdate("[$rc,$stable]", INSTALLED_VERSION, "stable-tip")?.version,
+            parsePreviewReleaseUpdate(previewFeed, INSTALLED_VERSION, "stable-tip")?.version,
         )
     }
 
