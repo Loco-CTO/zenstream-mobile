@@ -79,6 +79,9 @@ import org.junit.Test
 class ContentScreensTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private val moviesId = "movies"
+    private val moviesLibrary = Library(moviesId, "Movies", moviesId)
+    private val musicLabel = "Music"
     private val session = AuthSession("https://example.test", "token", "user", "Test")
 
     @Test
@@ -117,7 +120,7 @@ class ContentScreensTest {
                 "Fantasy",
                 "History",
                 "Horror",
-                "Music",
+                musicLabel,
                 "Mystery",
             )
         composeRule.setContent {
@@ -126,7 +129,7 @@ class ContentScreensTest {
                     state =
                         LibraryUiState(
                             loading = false,
-                            selected = Library("movies", "Movies", "movies"),
+                            selected = moviesLibrary,
                             filterOptions = CatalogFilterOptions(genres = genres),
                         ),
                     onDismiss = {},
@@ -179,7 +182,7 @@ class ContentScreensTest {
     @Test
     fun libraryShowsSupportedLibraryTabsAndSortControl() {
         val shows = Library("shows", "Shows", "tvshows")
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         composeRule.setContent {
             ZenStreamTheme {
                 LibraryScreen(
@@ -191,12 +194,12 @@ class ContentScreensTest {
         }
 
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Movies").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(moviesLibrary.name).fetchSemanticsNodes().isNotEmpty()
         }
         val showsMatches = composeRule.onAllNodesWithText("Shows")
         assertTrue(showsMatches.fetchSemanticsNodes().size >= 2)
         showsMatches[0].assertIsDisplayed()
-        composeRule.onNodeWithText("Movies").assertIsDisplayed()
+        composeRule.onNodeWithText(moviesLibrary.name).assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(
                 InstrumentationRegistry.getInstrumentation()
@@ -208,7 +211,7 @@ class ContentScreensTest {
 
     @Test
     fun librarySortMenuExposesTheSelectedSortOption() {
-        val music = Library("music", "Music", "music")
+        val music = Library("music", musicLabel, "music")
         val source =
             LibraryScreenSource(listOf(music)) { _, _ ->
                 listOf(MediaItem("album", "Fixture album"))
@@ -236,7 +239,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryCanClearFavoritesOnlyWhenItMatchesNoTitles() {
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         val title = "Fixture movie"
         val source =
             LibraryScreenSource(listOf(movies)) { _, filters ->
@@ -281,7 +284,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryFilterDraftPreviewsCountsAndDismissesWithoutApplying() {
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         val dramaGenre = "Drama"
         val dramaItem = MediaItem("drama", "Drama fixture")
         val otherItem = MediaItem("other", "Other fixture")
@@ -371,7 +374,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryFilterSheetAppliesAllMusicFacetsAndYearRange() {
-        val music = Library("music", "Music", "music")
+        val music = Library("music", musicLabel, "music")
         val trackArtist = "Track artist"
         val albumArtist = "Album ensemble"
         val albumType = "Studio album"
@@ -437,7 +440,7 @@ class ContentScreensTest {
     @Test
     fun syncplayMediaOpensOnceWhenHostStartsWhileGuestIsScrollingLibrary() {
         val source =
-            LibraryScreenSource(listOf(Library("movies", "Movies", "movies"))) { _, _ ->
+            LibraryScreenSource(listOf(moviesLibrary)) { _, _ ->
                 (1..28).map { MediaItem("movie-$it", "Fixture movie $it", type = "Movie") }
             }
         val participantId = "guest-device"

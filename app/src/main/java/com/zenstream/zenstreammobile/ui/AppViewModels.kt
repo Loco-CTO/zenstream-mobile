@@ -254,17 +254,17 @@ class AppViewModel(
             checkedUpdateChannel = channel
             _appUpdateCheckStatus.value = AppUpdateCheckStatus.CHECKING
             appUpdateCheckJob = launch {
-                try {
-                    val update = updateSource.checkForUpdate(channel)
-                    _availableUpdate.value = update
-                    _appUpdateCheckStatus.value =
-                        if (update == null) AppUpdateCheckStatus.UP_TO_DATE
-                        else AppUpdateCheckStatus.UPDATE_AVAILABLE
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    _appUpdateCheckStatus.value = AppUpdateCheckStatus.FAILED
-                }
+                val update =
+                    runCatching { updateSource.checkForUpdate(channel) }
+                        .getOrElse { error ->
+                            if (error is CancellationException || error !is Exception) throw error
+                            _appUpdateCheckStatus.value = AppUpdateCheckStatus.FAILED
+                            return@launch
+                        }
+                _availableUpdate.value = update
+                _appUpdateCheckStatus.value =
+                    if (update == null) AppUpdateCheckStatus.UP_TO_DATE
+                    else AppUpdateCheckStatus.UPDATE_AVAILABLE
             }
         }
     }

@@ -15,6 +15,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val RELEASE_VERSION = "1.2.0"
+private const val INSTALLED_VERSION = "1.1.0"
+private const val INSTALLED_CANDIDATE = "1.2.0-rc.2"
+private const val PREVIEW_COMMIT = "preview-tip"
+
 class AppUpdateTest {
     @Test
     fun startupUpdateCheckTreatsNetworkFailureAsNoUpdate() = runTest {
@@ -58,8 +63,8 @@ class AppUpdateTest {
 
     @Test
     fun successfulHttpResponseReportsWhetherThereIsAnUpdate() = runTest {
-        assertEquals("1.2.0", updateChecker(200, releaseJson()).checkForUpdate()?.version)
-        assertNull(updateChecker(200, releaseJson(), "1.2.0").checkForUpdate())
+        assertEquals(RELEASE_VERSION, updateChecker(200, releaseJson()).checkForUpdate()?.version)
+        assertNull(updateChecker(200, releaseJson(), RELEASE_VERSION).checkForUpdate())
     }
 
     @Test
@@ -79,7 +84,7 @@ class AppUpdateTest {
             updateChecker(
                 200,
                 releases.joinToString(",", "[", "]"),
-                previewCommit = "preview-tip",
+                previewCommit = PREVIEW_COMMIT,
             ) {
                 requested += it
             }
@@ -104,13 +109,14 @@ class AppUpdateTest {
             }
         assertNull(checker.checkForUpdate(UpdateChannel.STABLE))
         assertEquals(
-            "1.2.0",
-            parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0-rc.2", "preview-tip")?.version,
+            RELEASE_VERSION,
+            parsePreviewReleaseUpdate("[$rc,$stable]", INSTALLED_CANDIDATE, PREVIEW_COMMIT)
+                ?.version,
         )
-        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0", "preview-tip"))
+        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", RELEASE_VERSION, PREVIEW_COMMIT))
         assertEquals(
-            "1.2.0",
-            parsePreviewReleaseUpdate("[$rc,$stable]", "1.1.0", "stable-tip")?.version,
+            RELEASE_VERSION,
+            parsePreviewReleaseUpdate("[$rc,$stable]", INSTALLED_VERSION, "stable-tip")?.version,
         )
     }
 
@@ -119,7 +125,7 @@ class AppUpdateTest {
         val update = parseLatestReleaseUpdate(releaseJson(), "1.1.0-main.4")
 
         assertNotNull(update)
-        assertEquals("1.2.0", update?.version)
+        assertEquals(RELEASE_VERSION, update?.version)
         assertEquals(
             "https://github.com/Loco-CTO/zenstream-mobile/releases/download/v1.2.0/zenstream-mobile-v1.2.0.apk",
             update?.downloadUrl,
@@ -128,29 +134,32 @@ class AppUpdateTest {
 
     @Test
     fun equalOrOlderReleasesAreIgnored() {
-        assertNull(parseLatestReleaseUpdate(releaseJson(), "1.2.0"))
+        assertNull(parseLatestReleaseUpdate(releaseJson(), RELEASE_VERSION))
         assertFalse(isNewerVersion("v1.2.0", "1.3.0"))
         assertTrue(isNewerVersion("1.3.0-main.1", "1.2.9"))
     }
 
     @Test
     fun finalReleaseIsNewerThanItsCandidate() {
-        assertEquals("1.2.0", parseLatestReleaseUpdate(releaseJson(), "1.2.0-rc.2")?.version)
-        assertFalse(isNewerVersion("1.2.0-rc.2", "1.2.0"))
-        assertTrue(isNewerVersion("1.2.0-rc.10", "1.2.0-rc.2"))
+        assertEquals(
+            RELEASE_VERSION,
+            parseLatestReleaseUpdate(releaseJson(), INSTALLED_CANDIDATE)?.version,
+        )
+        assertFalse(isNewerVersion(INSTALLED_CANDIDATE, RELEASE_VERSION))
+        assertTrue(isNewerVersion("1.2.0-rc.10", INSTALLED_CANDIDATE))
     }
 
     @Test
     fun releasesWithoutATrustedApkAreIgnored() {
         val body = releaseJson().replace("https://github.com/Loco-CTO", "https://example.com")
 
-        assertNull(parseLatestReleaseUpdate(body, "1.1.0"))
+        assertNull(parseLatestReleaseUpdate(body, INSTALLED_VERSION))
     }
 
     private fun updateChecker(
         statusCode: Int,
         body: String,
-        currentVersion: String = "1.1.0",
+        currentVersion: String = INSTALLED_VERSION,
         previewCommit: String? = null,
         onRequest: (String) -> Unit = {},
     ): GitHubUpdateChecker {
@@ -161,7 +170,8 @@ class AppUpdateTest {
                     onRequest(path)
                     val payload =
                         if (path.endsWith("/branches/preview")) {
-                            """{"commit":{"sha":"$previewCommit"}}"""
+                            val commit = requireNotNull(previewCommit)
+                            """{"commit":{"sha":"$commit"}}"""
                         } else {
                             body
                         }
@@ -181,7 +191,7 @@ class AppUpdateTest {
         tag: String = "v1.2.0",
         prerelease: Boolean = "-rc." in tag,
         draft: Boolean = false,
-        targetCommit: String = "preview-tip",
+        targetCommit: String = PREVIEW_COMMIT,
     ): String =
         """
         {

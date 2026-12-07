@@ -57,6 +57,9 @@ import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SettingsChoiceSelector
 
+private const val SUBTITLE_SERIF = "serif"
+private const val SUBTITLE_MONO = "mono"
+
 internal enum class MyPageSettingsSection {
     Appearance,
     Home,
@@ -822,7 +825,8 @@ internal fun SubtitleSettings(
     SettingsChoiceSelector(
         title = stringResource(R.string.subtitle_font),
         selected = style.fontFamily,
-        options = listOf("sans", "serif", "mono").associateWith { subtitleFontLabel(it) },
+        options =
+            listOf("sans", SUBTITLE_SERIF, SUBTITLE_MONO).associateWith { subtitleFontLabel(it) },
         selectedLabel = subtitleFontLabel(style.fontFamily),
         onChange = { family -> onChange { copy(fontFamily = family) } },
     )
@@ -900,8 +904,8 @@ internal fun SubtitleSettings(
                 .getOrDefault(Color.White),
         fontFamily =
             when (style.fontFamily) {
-                "serif" -> FontFamily.Serif
-                "mono" -> FontFamily.Monospace
+                SUBTITLE_SERIF -> FontFamily.Serif
+                SUBTITLE_MONO -> FontFamily.Monospace
                 else -> FontFamily.SansSerif
             },
         fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
@@ -915,8 +919,8 @@ internal fun SubtitleSettings(
 private fun subtitleFontLabel(family: String): String =
     stringResource(
         when (family) {
-            "serif" -> R.string.subtitle_font_serif
-            "mono" -> R.string.subtitle_font_mono
+            SUBTITLE_SERIF -> R.string.subtitle_font_serif
+            SUBTITLE_MONO -> R.string.subtitle_font_mono
             else -> R.string.subtitle_font_sans
         }
     )

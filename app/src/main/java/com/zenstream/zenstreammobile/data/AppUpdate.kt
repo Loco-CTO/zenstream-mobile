@@ -111,27 +111,7 @@ private fun parseReleaseUpdate(
     if (candidate && channel == UpdateChannel.STABLE) return null
     if (latest <= current) return null
 
-    val expectedAssetName = "zenstream-mobile-$tag.apk"
-    val assets = release.optJSONArray("assets") ?: return null
-    val asset =
-        (0 until assets.length())
-            .asSequence()
-            .mapNotNull { assets.optJSONObject(it) }
-            .firstOrNull { it.optString("name") == expectedAssetName }
-            ?: if (candidate) {
-                return null
-            } else {
-                (0 until assets.length())
-                    .asSequence()
-                    .mapNotNull { assets.optJSONObject(it) }
-                    .firstOrNull {
-                        it.optString("name").startsWith("zenstream-mobile-") &&
-                            it.optString("name").endsWith(".apk", ignoreCase = true)
-                    } ?: return null
-            }
-
-    val downloadUrl = asset.optString("browser_download_url").trim()
-    if (!downloadUrl.startsWith(GITHUB_RELEASE_DOWNLOAD_PREFIX)) return null
+    val downloadUrl = releaseApkUrl(release, tag, candidate) ?: return null
 
     val releaseUrl =
         release.optString("html_url").trim().takeIf {
@@ -142,6 +122,23 @@ private fun parseReleaseUpdate(
         releaseUrl = releaseUrl,
         downloadUrl = downloadUrl,
     )
+}
+
+private fun releaseApkUrl(release: JSONObject, tag: String, candidate: Boolean): String? {
+    val assets = release.optJSONArray("assets") ?: return null
+    val entries = (0 until assets.length()).asSequence().mapNotNull { assets.optJSONObject(it) }
+    val expectedName = "zenstream-mobile-$tag.apk"
+    val asset =
+        entries.firstOrNull { it.optString("name") == expectedName }
+            ?: if (candidate) null
+            else
+                entries.firstOrNull { entry ->
+                    val name = entry.optString("name")
+                    name.startsWith("zenstream-mobile-") && name.endsWith(".apk", ignoreCase = true)
+                }
+    return asset?.optString("browser_download_url")?.trim()?.takeIf {
+        it.startsWith(GITHUB_RELEASE_DOWNLOAD_PREFIX)
+    }
 }
 
 internal fun isNewerVersion(latestVersion: String, currentVersion: String): Boolean {
