@@ -114,6 +114,51 @@ class OfflineDownloadUiTest {
     }
 
     @Test
+    fun downloadSettingsSheetChangesTheSelectedProfile() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val runtime = OfflineRuntime.get(context)
+        val previous = runBlocking { runtime.connection.state.first { it.initialized } }
+        val first =
+            OfflineProfile(
+                OfflineProfile.identity("profile-picker", "primary"),
+                "profile-picker",
+                "primary",
+                "https://primary.example.invalid",
+                "Primary",
+            )
+        val second =
+            OfflineProfile(
+                OfflineProfile.identity("profile-picker", "backup"),
+                "profile-picker",
+                "backup",
+                "https://backup.example.invalid",
+                "Backup",
+            )
+        try {
+            runBlocking {
+                runtime.database.offline().putProfile(first)
+                runtime.database.offline().putProfile(second)
+                runtime.connection.selectProfile(first.id)
+                runtime.connection.setModeAndAwait(ConnectionMode.OFFLINE)
+            }
+            compose.setContent {
+                ZenStreamTheme { DownloadSettings(runtime, first, listOf(first, second)) }
+            }
+
+            compose.onNodeWithText(context.getString(R.string.profile)).performClick()
+            compose.onNodeWithText("Backup · backup.example.invalid").performClick()
+            compose.waitUntil(5_000) { runtime.connection.state.value.profile == second.id }
+        } finally {
+            runBlocking {
+                runtime.storage.removeProfile(first.id)
+                runtime.storage.removeProfile(second.id)
+                runtime.connection.selectProfile(previous.profile)
+                runtime.connection.setModeAndAwait(previous.mode)
+            }
+        }
+    }
+
+    @Test
     fun downloadsRemainNavigableWhenExplicitlyOffline() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val runtime = OfflineRuntime.get(context)

@@ -372,6 +372,34 @@ class MyPageSettingsTest {
     }
 
     @Test
+    fun metadataLanguageSheetCanSelectAndClearAnExplicitPreference() {
+        var selected by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            ZenStreamTheme {
+                MetadataLanguageSelector(
+                    languages = listOf("en", "ja"),
+                    selected = selected,
+                    effective = "ja",
+                    enabled = true,
+                    onChange = { selected = it },
+                )
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val row =
+            composeRule.onNodeWithText(context.getString(R.string.preferred_metadata_language))
+        row.performClick()
+        composeRule.onNodeWithText("en").performClick()
+        composeRule.runOnIdle { assertEquals("en", selected) }
+
+        row.performClick()
+        val automatic = context.getString(R.string.metadata_language_automatic, "ja")
+        composeRule.onNodeWithText(automatic).performClick()
+        composeRule.runOnIdle { assertEquals(null, selected) }
+    }
+
+    @Test
     fun updatesPageShowsTheSelectedChannelInItsBottomSheet() {
         var state by mutableStateOf(SettingsUiState())
         composeRule.setContent {
