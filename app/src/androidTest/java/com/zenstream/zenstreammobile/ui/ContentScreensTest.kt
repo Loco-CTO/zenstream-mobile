@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,8 @@ import com.zenstream.zenstreammobile.ui.components.ToastHost
 import com.zenstream.zenstreammobile.ui.components.rememberToastHostState
 import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackFollower
 import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackNavigationEffect
+import com.zenstream.zenstreammobile.ui.screens.LibraryFilterSheet
+import com.zenstream.zenstreammobile.ui.screens.LibraryOptionRows
 import com.zenstream.zenstreammobile.ui.screens.LibraryScreen
 import com.zenstream.zenstreammobile.ui.screens.SearchOverlayScreen
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
@@ -96,6 +100,80 @@ class ContentScreensTest {
         composeRule
             .onNodeWithText(context.getString(R.string.search_placeholder))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun searchableGenresWrapAndRemainSelectable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val genres =
+            listOf(
+                "Action",
+                "Adventure",
+                "Animation",
+                "Comedy",
+                "Crime",
+                "Drama",
+                "Family",
+                "Fantasy",
+                "History",
+                "Horror",
+                "Music",
+                "Mystery",
+            )
+        composeRule.setContent {
+            ZenStreamTheme {
+                LibraryFilterSheet(
+                    state =
+                        LibraryUiState(
+                            loading = false,
+                            selected = Library("movies", "Movies", "movies"),
+                            filterOptions = CatalogFilterOptions(genres = genres),
+                        ),
+                    onDismiss = {},
+                    onPreview = { 0 },
+                    onApply = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.filter_genre)).performClick()
+        val action = composeRule.onNodeWithText("Action")
+        val adventure = composeRule.onNodeWithText("Adventure")
+        val actionBounds = action.getUnclippedBoundsInRoot()
+        val adventureBounds = adventure.getUnclippedBoundsInRoot()
+        val laterBounds = composeRule.onNodeWithText("Mystery").getUnclippedBoundsInRoot()
+
+        assertEquals(actionBounds.top, adventureBounds.top)
+        assertTrue(adventureBounds.left > actionBounds.right)
+        assertTrue(laterBounds.top > actionBounds.bottom)
+        action.performClick().assertIsSelected()
+    }
+
+    @Test
+    fun wrappedDecadePresetsLeaveSpaceBetweenRows() {
+        composeRule.setContent {
+            ZenStreamTheme {
+                Box(Modifier.requiredWidth(240.dp)) {
+                    LibraryOptionRows {
+                        listOf("All", "2020s", "2010s", "2000s").forEach { label ->
+                            FilterChip(
+                                selected = label == "All",
+                                onClick = {},
+                                label = { Text(label) },
+                                modifier = Modifier.requiredWidth(104.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val first = composeRule.onNodeWithText("All").getUnclippedBoundsInRoot()
+        val next = composeRule.onNodeWithText("2020s").getUnclippedBoundsInRoot()
+        val wrapped = composeRule.onNodeWithText("2000s").getUnclippedBoundsInRoot()
+
+        assertEquals(first.top, next.top)
+        assertTrue(wrapped.top > first.bottom)
     }
 
     @Test
