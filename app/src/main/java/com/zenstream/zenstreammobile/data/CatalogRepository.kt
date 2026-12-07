@@ -373,6 +373,7 @@ interface SettingsDataSource {
 
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
+    val updateChannel: Flow<UpdateChannel>
     val mobileStreamingSettings: Flow<MobileStreamingSettings>
 
     val meteredAudioDataSaver: Flow<Boolean>
@@ -402,6 +403,8 @@ interface SettingsDataSource {
     suspend fun saveAutomaticPictureInPicture(enabled: Boolean)
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
+
+    suspend fun saveUpdateChannel(channel: UpdateChannel)
 
     suspend fun saveWifiOnlyStreaming(enabled: Boolean)
 
@@ -513,6 +516,7 @@ class CatalogRepository(
     override val continueVideoInMiniPlayer: Flow<Boolean> = sessionStore.continueVideoInMiniPlayer
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
+    override val updateChannel: Flow<UpdateChannel> = sessionStore.updateChannel
     override val mobileStreamingSettings = sessionStore.mobileStreamingSettings
     override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
     override val networkAwareVideoStart: Flow<Boolean> = sessionStore.networkAwareVideoStart
@@ -1856,6 +1860,9 @@ class CatalogRepository(
 
     override suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) =
         sessionStore.saveCheckForUpdatesOnStartup(enabled)
+
+    override suspend fun saveUpdateChannel(channel: UpdateChannel) =
+        sessionStore.saveUpdateChannel(channel)
 
     fun syncplayManager(session: AuthSession): SyncplayManager =
         SyncplaySession.manager(

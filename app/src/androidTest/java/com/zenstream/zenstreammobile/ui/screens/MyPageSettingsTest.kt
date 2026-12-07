@@ -9,10 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -357,6 +360,12 @@ class MyPageSettingsTest {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.onNodeWithText(context.getString(R.string.interface_language)).performClick()
+        composeRule
+            .onNode(
+                hasText(context.getString(R.string.interface_language_automatic)) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+            )
+            .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.language_japanese)).performClick()
         composeRule.runOnIdle { assertEquals(InterfaceLocaleMode.Japanese, selected) }
     }

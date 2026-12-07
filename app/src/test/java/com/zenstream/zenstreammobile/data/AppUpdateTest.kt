@@ -20,7 +20,8 @@ class AppUpdateTest {
     fun startupUpdateCheckTreatsNetworkFailureAsNoUpdate() = runTest {
         val updateSource =
             object : UpdateSource {
-                override suspend fun checkForUpdate(): AppUpdate? = throw IOException("offline")
+                override suspend fun checkForUpdate(channel: UpdateChannel): AppUpdate? =
+                    throw IOException("offline")
             }
 
         assertNull(checkForUpdateBestEffort(updateSource))
@@ -31,7 +32,8 @@ class AppUpdateTest {
         val cancellation = CancellationException("cancel update check")
         val updateSource =
             object : UpdateSource {
-                override suspend fun checkForUpdate(): AppUpdate? = throw cancellation
+                override suspend fun checkForUpdate(channel: UpdateChannel): AppUpdate? =
+                    throw cancellation
             }
         val caught =
             try {
@@ -58,6 +60,38 @@ class AppUpdateTest {
     fun successfulHttpResponseReportsWhetherThereIsAnUpdate() = runTest {
         assertEquals("1.2.0", updateChecker(200, releaseJson()).checkForUpdate()?.version)
         assertNull(updateChecker(200, releaseJson(), "1.2.0").checkForUpdate())
+    }
+
+    @Test
+    fun previewUsesTheReleaseFeedAndSelectsTheHighestInstallableVersion() = runTest {
+        val releases =
+            listOf(
+                releaseJson("v2.1.0-rc.2"),
+                releaseJson("v9.0.0-rc.1", draft = true),
+                releaseJson("v1.9.0"),
+                releaseJson("v2.1.0-rc.10"),
+                releaseJson("v5.0.0-beta.1", prerelease = true),
+                releaseJson("v6.0.0-rc.1").replace(".apk", "-debug.apk"),
+            )
+        val checker =
+            updateChecker(200, releases.joinToString(",", "[", "]")) { path ->
+                assertEquals("/repos/Loco-CTO/zenstream-mobile/releases", path)
+            }
+
+        assertEquals("2.1.0-rc.10", checker.checkForUpdate(UpdateChannel.PREVIEW)?.version)
+    }
+
+    @Test
+    fun stableCheckRejectsReleaseCandidatesAndPreviewCanGraduateToStable() = runTest {
+        val rc = releaseJson("v1.2.0-rc.10")
+        val stable = releaseJson()
+        val checker =
+            updateChecker(200, rc) { path ->
+                assertEquals("/repos/Loco-CTO/zenstream-mobile/releases/latest", path)
+            }
+        assertNull(checker.checkForUpdate(UpdateChannel.STABLE))
+        assertEquals("1.2.0", parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0-rc.2")?.version)
+        assertNull(parsePreviewReleaseUpdate("[$rc,$stable]", "1.2.0"))
     }
 
     @Test
@@ -97,10 +131,12 @@ class AppUpdateTest {
         statusCode: Int,
         body: String,
         currentVersion: String = "1.1.0",
+        onRequest: (String) -> Unit = {},
     ): GitHubUpdateChecker {
         val client =
             OkHttpClient.Builder()
                 .addInterceptor { chain ->
+                    onRequest(chain.request().url.encodedPath)
                     Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -113,15 +149,21 @@ class AppUpdateTest {
         return GitHubUpdateChecker(client, currentVersion)
     }
 
-    private fun releaseJson(): String =
+    private fun releaseJson(
+        tag: String = "v1.2.0",
+        prerelease: Boolean = "-rc." in tag,
+        draft: Boolean = false,
+    ): String =
         """
         {
-          "tag_name": "v1.2.0",
-          "html_url": "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/v1.2.0",
+          "tag_name": "$tag",
+          "draft": $draft,
+          "prerelease": $prerelease,
+          "html_url": "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/$tag",
           "assets": [
             {
-              "name": "zenstream-mobile-v1.2.0.apk",
-              "browser_download_url": "https://github.com/Loco-CTO/zenstream-mobile/releases/download/v1.2.0/zenstream-mobile-v1.2.0.apk"
+              "name": "zenstream-mobile-$tag.apk",
+              "browser_download_url": "https://github.com/Loco-CTO/zenstream-mobile/releases/download/$tag/zenstream-mobile-$tag.apk"
             }
           ]
         }

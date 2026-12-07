@@ -39,6 +39,7 @@ Reuse the relevant shared composable or extend it for a reusable variation. Ordi
 
 - Give a screen a clear title and dominant task action. Keep supporting actions close to the content they affect and visually quieter than the primary task.
 - Match the nearest screen's padding, item spacing, row height, artwork ratio, corner shapes, and text hierarchy. Reuse existing media rows and settings rows.
+- Settings rows with a single choice open a graphite bottom sheet with scrollable radio rows and a visible checkmark on the current choice. Tapping an option applies it and closes the sheet.
 - Show the information needed to choose or act now. Put optional detail and advanced settings behind clear labels; keep playback state, download state, and consequential choices visible.
 - Use concise, localized labels consistently. Include units and a short explanation only where a setting's meaning or effect is unclear.
 - Avoid nested cards, repeated status badges, raw identifiers, and multiple competing accent areas. Do not remove useful context merely to make a screen look sparse.

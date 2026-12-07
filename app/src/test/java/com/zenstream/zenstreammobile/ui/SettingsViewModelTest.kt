@@ -8,6 +8,7 @@ import com.zenstream.zenstreammobile.data.MobileStreamingSettings
 import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SettingsDataSource
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -254,6 +255,7 @@ private class FakeSettingsDataSource : SettingsDataSource {
     override val continueVideoInMiniPlayer = MutableStateFlow(true)
     override val automaticPictureInPicture = MutableStateFlow(true)
     override val checkForUpdatesOnStartup = MutableStateFlow(true)
+    override val updateChannel = MutableStateFlow(UpdateChannel.STABLE)
     override val mobileStreamingSettings = MutableStateFlow(MobileStreamingSettings())
 
     override suspend fun saveWifiOnlyStreaming(enabled: Boolean) {
@@ -319,6 +321,10 @@ private class FakeSettingsDataSource : SettingsDataSource {
 
     override suspend fun saveAutomaticPictureInPicture(enabled: Boolean) {
         automaticPictureInPicture.value = enabled
+    }
+
+    override suspend fun saveUpdateChannel(channel: UpdateChannel) {
+        updateChannel.value = channel
     }
 
     override suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) {

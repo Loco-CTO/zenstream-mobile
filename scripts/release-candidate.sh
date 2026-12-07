@@ -134,16 +134,16 @@ latest_stable_release_tag() {
 		--jq 'select(.draft == false and .prerelease == false) | .tag_name'
 }
 
-sync_prerelease_branch() {
-	local prerelease_ref=refs/heads/prerelease
+sync_preview_branch() {
+	local preview_ref=refs/heads/preview
 	local stable_sha previous_sha stable_tag published_tags tag version candidate_sha target_sha target_tag status
 
 	stable_tag="$(latest_stable_release_tag)" || return
 	if [[ ! "$stable_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-		echo "A published stable version tag is required before updating prerelease." >&2
+		echo "A published stable version tag is required before updating preview." >&2
 		return 1
 	fi
-	previous_sha="$(remote_ref_sha "$prerelease_ref")" || return
+	previous_sha="$(remote_ref_sha "$preview_ref")" || return
 	git fetch --tags origin "refs/tags/$stable_tag" || return
 	stable_sha="$(git rev-parse --verify "refs/tags/$stable_tag^{commit}")" || return
 
@@ -171,17 +171,17 @@ sync_prerelease_branch() {
 
 	if [[ "$(latest_stable_release_tag)" != "$stable_tag" ||
 		"$(remote_tag_commit_sha "refs/tags/$stable_tag")" != "$stable_sha" ]]; then
-		echo "Stable moved while selecting the prerelease commit. Retry publication." >&2
+		echo "Stable moved while selecting the preview commit. Retry publication." >&2
 		return 1
 	fi
 	# Each verified release has its own version commit, so successive RCs can diverge.
 	if [[ "$previous_sha" != "$target_sha" ]]; then
-		git push --force-with-lease="$prerelease_ref:$previous_sha" origin "$target_sha:$prerelease_ref" || return
+		git push --force-with-lease="$preview_ref:$previous_sha" origin "$target_sha:$preview_ref" || return
 	fi
 	if [[ "$(latest_stable_release_tag)" != "$stable_tag" ||
-		"$(remote_tag_commit_sha "refs/tags/$stable_tag")" != "$stable_sha" || "$(remote_ref_sha "$prerelease_ref")" != "$target_sha" ]]; then
-		echo "The release branches changed during the prerelease update. Retry publication." >&2
+		"$(remote_tag_commit_sha "refs/tags/$stable_tag")" != "$stable_sha" || "$(remote_ref_sha "$preview_ref")" != "$target_sha" ]]; then
+		echo "The release branches changed during the preview update. Retry publication." >&2
 		return 1
 	fi
-	printf 'prerelease points to %s (%s).\n' "$target_tag" "$target_sha"
+	printf 'preview points to %s (%s).\n' "$target_tag" "$target_sha"
 }

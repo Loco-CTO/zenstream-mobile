@@ -34,7 +34,8 @@ This repository owns the ZenStream Android client. It is a Jetpack Compose appli
 - `./gradlew spotlessCheck lint test assembleDebug` — standard local checks.
 - `./gradlew :app:createDebugAndroidTestCoverageReport -PzenstreamDeviceCoverage=true` — collect emulator coverage. Android CI submits it to DeepSource alongside Kover JVM coverage.
 - Android CI builds and smokes the candidate APK with a temporary key. The release workflow re-signs that exact artifact with the production key and repeats the emulator smoke before publication.
-- Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. The workflow-managed `prerelease` branch follows published releases that contain the latest stable release tag. See the Releases section of `README.md`.
+- Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. The workflow-managed `preview` branch follows published releases that contain the latest stable release tag. See the Releases section of `README.md`.
+- Android update-channel selection is device-local. Both startup and manual checks honor it. Stable is the default and Preview includes published release candidates.
 - The session restoration instrumentation and `scripts/test-session-cold-start.py` use the app's real session store and require a disposable, unconfigured debug installation. Use a separate `zenstreamApplicationIdSuffix` for local emulator runs.
 - `python third_party/media3-nextlib/verify.py` — verify the checked-in Media3 NextLib artifact.
 - RC APKs carry the RC suffix in `versionName` and the in-app version. Derive the numeric `versionCode` from the base `X.Y.Z` components.

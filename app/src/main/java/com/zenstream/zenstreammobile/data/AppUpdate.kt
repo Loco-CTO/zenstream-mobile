@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class AppUpdate(
@@ -15,8 +16,13 @@ data class AppUpdate(
     val downloadUrl: String,
 )
 
+enum class UpdateChannel {
+    STABLE,
+    PREVIEW,
+}
+
 interface UpdateSource {
-    suspend fun checkForUpdate(): AppUpdate?
+    suspend fun checkForUpdate(channel: UpdateChannel = UpdateChannel.STABLE): AppUpdate?
 }
 
 internal suspend fun checkForUpdateBestEffort(updateSource: UpdateSource): AppUpdate? =
@@ -33,11 +39,16 @@ class GitHubUpdateChecker(
         com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy.client(),
     private val currentVersion: String = BuildConfig.ZENSTREAM_VERSION,
 ) : UpdateSource {
-    override suspend fun checkForUpdate(): AppUpdate? =
+    override suspend fun checkForUpdate(channel: UpdateChannel): AppUpdate? =
         withContext(Dispatchers.IO) {
+            val endpoint =
+                when (channel) {
+                    UpdateChannel.STABLE -> "$GITHUB_RELEASES_API_URL/latest"
+                    UpdateChannel.PREVIEW -> "$GITHUB_RELEASES_API_URL?per_page=100"
+                }
             val request =
                 Request.Builder()
-                    .url(GITHUB_RELEASE_API_URL)
+                    .url(endpoint)
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "ZenStream-Android/$currentVersion")
                     .get()
@@ -46,16 +57,42 @@ class GitHubUpdateChecker(
                 if (!response.isSuccessful) {
                     throw IOException("Update check failed (HTTP ${response.code})")
                 }
-                parseLatestReleaseUpdate(response.body.string(), currentVersion)
+                val body = response.body.string()
+                when (channel) {
+                    UpdateChannel.STABLE -> parseLatestReleaseUpdate(body, currentVersion)
+                    UpdateChannel.PREVIEW -> parsePreviewReleaseUpdate(body, currentVersion)
+                }
             }
         }
 }
 
 internal fun parseLatestReleaseUpdate(body: String, currentVersion: String): AppUpdate? {
     val release = runCatching { JSONObject(body) }.getOrNull() ?: return null
-    val tag = release.optString("tag_name").trim().takeIf { it.isNotBlank() } ?: return null
+    return parseReleaseUpdate(release, currentVersion, UpdateChannel.STABLE)
+}
+
+internal fun parsePreviewReleaseUpdate(body: String, currentVersion: String): AppUpdate? {
+    val releases = JSONArray(body)
+    return (0 until releases.length())
+        .asSequence()
+        .mapNotNull { releases.optJSONObject(it) }
+        .mapNotNull { parseReleaseUpdate(it, currentVersion, UpdateChannel.PREVIEW) }
+        .maxByOrNull { checkNotNull(parseSemanticVersion(it.version)) }
+}
+
+private fun parseReleaseUpdate(
+    release: JSONObject,
+    currentVersion: String,
+    channel: UpdateChannel,
+): AppUpdate? {
+    if (release.optBoolean("draft")) return null
+    val tag = release.optString("tag_name").trim()
+    if (!PUBLISHED_VERSION.matches(tag)) return null
     val latest = parseSemanticVersion(tag) ?: return null
     val current = parseSemanticVersion(currentVersion) ?: return null
+    val candidate = latest.releaseCandidate != null
+    if (candidate != release.optBoolean("prerelease")) return null
+    if (candidate && channel == UpdateChannel.STABLE) return null
     if (latest <= current) return null
 
     val expectedAssetName = "zenstream-mobile-$tag.apk"
@@ -65,14 +102,17 @@ internal fun parseLatestReleaseUpdate(body: String, currentVersion: String): App
             .asSequence()
             .mapNotNull { assets.optJSONObject(it) }
             .firstOrNull { it.optString("name") == expectedAssetName }
-            ?: (0 until assets.length())
-                .asSequence()
-                .mapNotNull { assets.optJSONObject(it) }
-                .firstOrNull {
-                    it.optString("name").startsWith("zenstream-mobile-") &&
-                        it.optString("name").endsWith(".apk", ignoreCase = true)
-                }
-            ?: return null
+            ?: if (candidate) {
+                return null
+            } else {
+                (0 until assets.length())
+                    .asSequence()
+                    .mapNotNull { assets.optJSONObject(it) }
+                    .firstOrNull {
+                        it.optString("name").startsWith("zenstream-mobile-") &&
+                            it.optString("name").endsWith(".apk", ignoreCase = true)
+                    } ?: return null
+            }
 
     val downloadUrl = asset.optString("browser_download_url").trim()
     if (!downloadUrl.startsWith(GITHUB_RELEASE_DOWNLOAD_PREFIX)) return null
@@ -134,8 +174,9 @@ private fun parseSemanticVersion(value: String): SemanticVersion? {
     )
 }
 
-private const val GITHUB_RELEASE_API_URL =
-    "https://api.github.com/repos/Loco-CTO/zenstream-mobile/releases/latest"
+private val PUBLISHED_VERSION = Regex("""^v?\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$""")
+private const val GITHUB_RELEASES_API_URL =
+    "https://api.github.com/repos/Loco-CTO/zenstream-mobile/releases"
 private const val GITHUB_RELEASE_PAGE_PREFIX =
     "https://github.com/Loco-CTO/zenstream-mobile/releases/"
 private const val GITHUB_RELEASE_DOWNLOAD_PREFIX =
