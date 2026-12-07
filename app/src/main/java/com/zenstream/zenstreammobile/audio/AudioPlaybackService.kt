@@ -36,12 +36,15 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.R
-import com.zenstream.zenstreammobile.data.AUDIO_DATA_SAVER_PROFILE
 import com.zenstream.zenstreammobile.data.AudioDataSaverUnavailable
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
 import com.zenstream.zenstreammobile.data.SessionStore
+import com.zenstream.zenstreammobile.data.StreamingNetworkPolicy
+import com.zenstream.zenstreammobile.data.StreamingTransport
+import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.audioQueueScope
 import com.zenstream.zenstreammobile.data.audioQueueSnapshotFromJson
 import com.zenstream.zenstreammobile.data.isStablePlaybackLeaseRenewal
@@ -137,7 +140,8 @@ class AudioPlaybackService : MediaLibraryService() {
     private var playerScope: String? = null
     private var activeAudioSource: NormalizedAudioSource? = null
     private var activeAudioStreamingPolicy: AudioStreamingPolicy? = null
-    private var dataSaverCapability: Pair<String, Long>? = null
+    private val streamingNetworkPolicy by lazy { StreamingNetworkPolicy(applicationContext) }
+    private var audioProfileCapabilities: Triple<String, Long, Set<String>>? = null
     private var activePlayerGeneration: Long? = null
     private var firstPlayingGeneration: Long? = null
     private var lastKnownPositionEntryId: String? = null
@@ -254,7 +258,10 @@ class AudioPlaybackService : MediaLibraryService() {
         httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
         val localAndRemote = DefaultDataSource.Factory(this, httpFactory)
         dataSourceFactory = DataSource.Factory {
-            OfflineAudioDataSource(localAndRemote.createDataSource())
+            OfflineAudioDataSource(
+                localAndRemote.createDataSource(),
+                streamingNetworkPolicy::requireStreamingAllowed,
+            )
         }
         mediaSourceFactory = AudioMediaSourceFactory(dataSourceFactory)
         setMediaNotificationProvider(AudioMediaNotificationProvider())
@@ -272,6 +279,17 @@ class AudioPlaybackService : MediaLibraryService() {
                 .build()
         player.addListener(playerListener)
         observeOfflineAudioPolicy()
+        serviceScope.launch {
+            combine(sessionStore.mobileStreamingSettings, streamingNetworkPolicy.transports) {
+                    settings,
+                    transport ->
+                    streamingNetworkPolicy.settings = settings
+                    streamingNetworkPolicy.allowsStreaming(transport)
+                }
+                .collect { allowed ->
+                    if (!allowed) suspendRemoteMusicForWifi()
+                }
+        }
         player.addAnalyticsListener(audioDiagnostics)
         audioDiagnostics.rendererConfigurationCreated()
         sessionPlayer =
@@ -512,6 +530,42 @@ class AudioPlaybackService : MediaLibraryService() {
                 AudioCommandResult.Failed(error.message ?: "Audio command failed"),
             )
         }
+    }
+
+    private suspend fun suspendRemoteMusicForWifi() {
+        queueCommandMutex.withLock {
+            if (
+                resolvedAudioSource !is ResolvedPlaybackSource.Remote ||
+                    streamingNetworkPolicy.allowsStreaming()
+            )
+                return@withLock
+            val entry = currentState.currentEntry ?: return@withLock
+            val position = recoveryPositionMs(entry.entryId)
+            transactionController.invalidate()
+            audioAccessRefreshJob?.cancel()
+            audioAccessRefreshJob = null
+            activePlayerGeneration = null
+            loadingCurrent = false
+            suppressEnded = true
+            lastAutoplay = false
+            lastKnownPositionMs = position
+            lastKnownPositionEntryId = entry.entryId
+            player.stop()
+            player.clearMediaItems()
+            releaseResolvedSource()
+            activeAudioSource = null
+            currentState =
+                currentState.copy(
+                    isPlaying = false,
+                    isLoading = false,
+                    positionSeconds = position / 1_000L,
+                    positionMillis = position,
+                    error = getString(R.string.wifi_streaming_required),
+                    dataSaverUnavailable = false,
+                )
+            publishAudioState()
+        }
+        persistSnapshot()
     }
 
     private fun observeOfflineAudioPolicy() {
@@ -1176,15 +1230,35 @@ class AudioPlaybackService : MediaLibraryService() {
                                 .PREFER_DOWNLOAD,
                     profileId = identity.profile?.id,
                     prepareRemoteOptions = { remoteAccount, options ->
+                        val settings = sessionStore.mobileStreamingSettings.first()
+                        streamingNetworkPolicy.settings = settings
+                        streamingNetworkPolicy.requireStreamingAllowed()
+                        val network = streamingNetworkPolicy.current()
+                        val cellular = network.transport == StreamingTransport.CELLULAR
                         val previous = request.audioStreamingPolicy
-                        val enabled = previous == null && sessionStore.meteredAudioDataSaver.first()
-                        val metering =
-                            if (enabled) currentAudioNetworkMetering()
-                            else AudioNetworkMetering.UNKNOWN
-                        val policy = selectAudioStreamingPolicy(enabled, metering, previous)
+                        val policy =
+                            previous
+                                ?: if (cellular) {
+                                    mobileMusicSelection(settings.music, network.downstreamKbps)
+                                } else {
+                                    val enabled = sessionStore.meteredAudioDataSaver.first()
+                                    selectAudioStreamingPolicy(
+                                        enabled,
+                                        currentAudioNetworkMetering(),
+                                    )
+                                }
                         selectedStreamingPolicy = policy
-                        if (policy == AudioStreamingPolicy.DATA_SAVER) {
-                            requireDataSaverCapability(remoteAccount)
+                        if (policy.profile != null) {
+                            val selected =
+                                supportedMusicSelection(
+                                    policy,
+                                    advertisedAudioProfiles(remoteAccount),
+                                    automatic =
+                                        previous == null &&
+                                            cellular &&
+                                            settings.music == MobileMusicQuality.AUTO,
+                                )
+                            selectedStreamingPolicy = selected
                             val latest = sessionStore.session.first()
                             if (
                                 latest?.serverUrl != remoteAccount.serverUrl ||
@@ -1198,7 +1272,8 @@ class AudioPlaybackService : MediaLibraryService() {
                                     "Audio selection changed"
                                 )
                             OfflineNetworkPolicy.requireNetwork()
-                            options.copy(audioStreamingProfile = AUDIO_DATA_SAVER_PROFILE)
+                            streamingNetworkPolicy.requireStreamingAllowed()
+                            options.copy(audioStreamingProfile = selected.profile)
                         } else options
                     },
                 )
@@ -1208,7 +1283,10 @@ class AudioPlaybackService : MediaLibraryService() {
                 AUDIO_TAG,
                 "audio negotiation end generation=${request.generation} entry=${request.entryId}",
             )
-            if (selectedStreamingPolicy == AudioStreamingPolicy.DATA_SAVER) {
+            if (source is ResolvedPlaybackSource.Remote) {
+                streamingNetworkPolicy.requireStreamingAllowed()
+            }
+            if (selectedStreamingPolicy?.profile != null) {
                 val latest = sessionStore.session.first()
                 if (latest?.serverUrl != account?.serverUrl || latest?.userId != account?.userId)
                     return
@@ -1392,8 +1470,7 @@ class AudioPlaybackService : MediaLibraryService() {
             val status = (error as? CatalogException)?.statusCode
             val dataSaverUnavailable =
                 error is AudioDataSaverUnavailable ||
-                    selectedStreamingPolicy == AudioStreamingPolicy.DATA_SAVER &&
-                        status in setOf(400, 409, 429, 503)
+                    selectedStreamingPolicy?.profile != null && status in setOf(400, 409, 429, 503)
             if (status == 401 && account != null) repository.clearSessionIfCurrent(account)
             audioAccessRefreshJob?.cancel()
             audioAccessRefreshJob = null
@@ -1408,9 +1485,13 @@ class AudioPlaybackService : MediaLibraryService() {
                     currentState.copy(
                         isLoading = false,
                         error =
-                            if (dataSaverUnavailable)
-                                getString(R.string.audio_data_saver_unavailable)
-                            else error.message ?: "Audio could not be played",
+                            when {
+                                error is WifiStreamingRequired ->
+                                    getString(R.string.wifi_streaming_required)
+                                dataSaverUnavailable ->
+                                    getString(R.string.audio_data_saver_unavailable)
+                                else -> error.message ?: "Audio could not be played"
+                            },
                         dataSaverUnavailable = dataSaverUnavailable,
                     )
                 player.pause()
@@ -1434,21 +1515,22 @@ class AudioPlaybackService : MediaLibraryService() {
         } else AudioNetworkMetering.METERED
     }
 
-    private suspend fun requireDataSaverCapability(account: AuthSession) {
+    private suspend fun advertisedAudioProfiles(account: AuthSession): Set<String> {
         val scope = accountScope(account)
         val now = SystemClock.elapsedRealtime()
-        val cached = dataSaverCapability
-        if (cached?.first == scope && now < cached.second) return
-        val supported =
+        audioProfileCapabilities?.let { (cachedScope, expiresAt, profiles) ->
+            if (cachedScope == scope && now < expiresAt) return profiles
+        }
+        val profiles =
             try {
-                repository.supportsMeteredAudioDataSaver(account)
+                repository.audioStreamingProfiles(account)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 throw AudioDataSaverUnavailable(error)
             }
-        if (!supported) throw AudioDataSaverUnavailable()
-        dataSaverCapability = scope to (now + DATA_SAVER_CAPABILITY_TTL_MILLIS)
+        audioProfileCapabilities = Triple(scope, now + DATA_SAVER_CAPABILITY_TTL_MILLIS, profiles)
+        return profiles
     }
 
     private fun startAudioAccessRefresh(
@@ -2647,6 +2729,13 @@ class AudioPlaybackService : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 audioDiagnostics.playerError(error)
                 if (activePlayerGeneration != transactionController.currentGeneration()) return
+                if (
+                    resolvedAudioSource is ResolvedPlaybackSource.Remote &&
+                        !streamingNetworkPolicy.allowsStreaming()
+                ) {
+                    serviceScope.launch { suspendRemoteMusicForWifi() }
+                    return
+                }
                 val entryId = currentState.currentEntry?.entryId
                 if (transactionController.activeRecoveryJob?.isActive == true) return
                 if (entryId != null && retryEntryId != entryId) {

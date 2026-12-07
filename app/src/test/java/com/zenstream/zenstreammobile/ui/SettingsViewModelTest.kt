@@ -3,6 +3,9 @@ package com.zenstream.zenstreammobile.ui
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
 import com.zenstream.zenstreammobile.data.InterfaceLocalePreference
 import com.zenstream.zenstreammobile.data.MetadataPreference
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
+import com.zenstream.zenstreammobile.data.MobileStreamingSettings
+import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SettingsDataSource
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
@@ -251,6 +254,20 @@ private class FakeSettingsDataSource : SettingsDataSource {
     override val continueVideoInMiniPlayer = MutableStateFlow(true)
     override val automaticPictureInPicture = MutableStateFlow(true)
     override val checkForUpdatesOnStartup = MutableStateFlow(true)
+    override val mobileStreamingSettings = MutableStateFlow(MobileStreamingSettings())
+
+    override suspend fun saveWifiOnlyStreaming(enabled: Boolean) {
+        mobileStreamingSettings.value = mobileStreamingSettings.value.copy(wifiOnly = enabled)
+    }
+
+    override suspend fun saveMobileMusicQuality(quality: MobileMusicQuality) {
+        mobileStreamingSettings.value = mobileStreamingSettings.value.copy(music = quality)
+    }
+
+    override suspend fun saveMobileVideoQuality(quality: MobileVideoQuality) {
+        mobileStreamingSettings.value = mobileStreamingSettings.value.copy(video = quality)
+    }
+
     override val meteredAudioDataSaver = MutableStateFlow(false)
     override val networkAwareVideoStart = MutableStateFlow(false)
     override val watchHistoryEnabled = MutableStateFlow(true)

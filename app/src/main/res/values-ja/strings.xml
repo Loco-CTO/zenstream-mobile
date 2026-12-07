@@ -786,6 +786,13 @@
     <string name="status_video_playback_failed">動画を再生できませんでした</string>
     <string name="status_session_unavailable">セッションを復元できませんでした</string>
     <string name="status_watchlist_empty">ウォッチリストは空です</string>
+    <string name="wifi_only_streaming">Wi-Fi 接続時のみストリーミング</string>
+    <string name="wifi_only_streaming_description">音楽と動画は Wi-Fi 接続時のみストリーミングします。ダウンロード済みのメディアは再生できます。</string>
+    <string name="wifi_streaming_required">ストリーミングするには Wi-Fi に接続してください。</string>
+    <string name="mobile_music_quality">モバイルデータ通信時の音楽の音質</string>
+    <string name="mobile_video_quality">モバイルデータ通信時の動画の画質</string>
+    <string name="mobile_music_quality_bitrate">%1$d kbps</string>
+    <string name="mobile_video_quality_resolution">最大 %1$dp</string>
     <string name="syncplay_download_stream_title">&#12473;&#12488;&#12522;&#12540;&#12511;&#12531;&#12464;&#12391;&#19968;&#32210;&#12395;&#35222;&#32884;&#12375;&#12414;&#12377;&#12363;&#65311;</string>
     <string name="syncplay_download_stream_message">&#12480;&#12454;&#12531;&#12525;&#12540;&#12489;&#12375;&#12383;&#21205;&#30011;&#12364;&#12523;&#12540;&#12512;&#12398;&#21205;&#30011;&#12392;&#19968;&#33268;&#12377;&#12427;&#12363;&#30906;&#35469;&#12391;&#12365;&#12414;&#12379;&#12435;&#12391;&#12375;&#12383;&#12290;&#12473;&#12488;&#12522;&#12540;&#12511;&#12531;&#12464;&#12391;&#12399;&#12514;&#12496;&#12452;&#12523;&#12487;&#12540;&#12479;&#36890;&#20449;&#12434;&#20351;&#29992;&#12377;&#12427;&#22580;&#21512;&#12364;&#12354;&#12426;&#12414;&#12377;&#12290;</string>
     <string name="syncplay_download_stream_confirm">&#12473;&#12488;&#12522;&#12540;&#12511;&#12531;&#12464;&#12391;&#21442;&#21152;</string>

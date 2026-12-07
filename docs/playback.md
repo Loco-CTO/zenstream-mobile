@@ -1,5 +1,30 @@
 # Video and audio playback
 
+## Streaming connections
+
+In **My Page → Settings → Player**, **Wi-Fi-only streaming** defaults to off.
+When enabled, remote music and video require Wi-Fi. Losing Wi-Fi stops remote
+media reads and holds the playback position for a retry. Verified downloads
+still play. On video, the app uses Media3 when it needs to enforce Wi-Fi-only
+reads or adapt between video renditions.
+
+Mobile data quality defaults to **Auto** for both music and video. Music picks
+its quality at the next track start using Android's downstream estimate. Below
+1 Mb/s it requests the 96 kb/s AAC profile, from there to below 3 Mb/s it
+requests the 128 kb/s profile, and at 3 Mb/s and above it uses standard
+playback. An unknown estimate uses 128 kb/s. Users can explicitly select
+96 or 128 kb/s. On older servers, automatic selection uses the best available
+profile while an explicit unavailable choice offers an error and a one-track
+bypass.
+
+Video Auto negotiates the mobile adaptive HLS profile when the server supports
+it. Media3 switches between the stream's renditions as measured throughput
+changes. Users can explicitly request up to 480p or 720p with the fixed video
+profiles. A manually selected in-player bitrate takes priority. An older
+server or a source that cannot use the SDR adaptive profile uses the standard
+video path. Fixed profile errors offer Retry and the existing one-video
+standard Auto bypass.
+
 ## Video playback
 
 `ui/player/` owns video presentation and `Media3PlaybackEngine.kt` owns Media3 source preparation and decoder recovery. Keep decoder overrides local to a playback session. Unsupported video and missing rendered frames need a bounded software recovery attempt before existing server conversion modes are considered. Do not add a fixed bitrate cap to recovery.

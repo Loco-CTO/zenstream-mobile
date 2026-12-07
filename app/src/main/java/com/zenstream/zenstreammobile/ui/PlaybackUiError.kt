@@ -10,6 +10,8 @@ sealed interface PlaybackUiError {
 
     data object OfflineModeStreamStopped : PlaybackUiError
 
+    data object WifiStreamingRequired : PlaybackUiError
+
     data object InitialVideoProfileUnavailable : PlaybackUiError
 }
 

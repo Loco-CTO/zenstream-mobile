@@ -24,6 +24,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.BuildConfig
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
+import com.zenstream.zenstreammobile.data.MobileMusicQuality
+import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -135,6 +137,85 @@ class MyPageSettingsTest {
         composeRule
             .onNodeWithText(context.getString(R.string.player_mpv_advanced_warning))
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun streamingControlsDefaultToWifiOnlyOffAndBothQualitiesAuto() {
+        var state by mutableStateOf(SettingsUiState(playerEngine = PlayerEngine.MEDIA3))
+        composeRule.setContent {
+            ZenStreamTheme {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    MyPageSettingsContent(
+                        section = MyPageSettingsSection.Player,
+                        state = state,
+                        onInterfaceLocaleChange = {},
+                        onMetadataLanguageChange = {},
+                        onPlaybackPreferenceChange = { _, _ -> },
+                        onPlayerEngineChange = {},
+                        onMpvVideoOutputChange = {},
+                        onMpvVideoProfileChange = {},
+                        onMpvVideoScalerChange = {},
+                        onShowDebugIconChange = {},
+                        onAutoplayNextEpisodeChange = {},
+                        onAutomaticPictureInPictureChange = {},
+                        onWifiOnlyStreamingChange = {
+                            state =
+                                state.copy(
+                                    mobileStreamingSettings =
+                                        state.mobileStreamingSettings.copy(wifiOnly = it)
+                                )
+                        },
+                        onMobileMusicQualityChange = {
+                            state =
+                                state.copy(
+                                    mobileStreamingSettings =
+                                        state.mobileStreamingSettings.copy(music = it)
+                                )
+                        },
+                        onMobileVideoQualityChange = {
+                            state =
+                                state.copy(
+                                    mobileStreamingSettings =
+                                        state.mobileStreamingSettings.copy(video = it)
+                                )
+                        },
+                        onCheckForUpdatesOnStartupChange = {},
+                        onWatchHistoryChange = {},
+                        onClearWatchHistory = {},
+                        onSubtitleChange = {},
+                    )
+                }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val wifi =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.wifi_only_streaming)
+            )
+        wifi.performScrollTo().assertIsOff().performClick()
+        wifi.assertIsOn()
+        composeRule.runOnIdle {
+            assertEquals(MobileMusicQuality.AUTO, state.mobileStreamingSettings.music)
+            assertEquals(MobileVideoQuality.AUTO, state.mobileStreamingSettings.video)
+        }
+        composeRule
+            .onNodeWithText(context.getString(R.string.mobile_music_quality))
+            .performScrollTo()
+            .performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.mobile_music_quality_bitrate, 96))
+            .performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.mobile_video_quality))
+            .performScrollTo()
+            .performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.mobile_video_quality_resolution, 480))
+            .performClick()
+        composeRule.runOnIdle {
+            assertEquals(MobileMusicQuality.AAC_96, state.mobileStreamingSettings.music)
+            assertEquals(MobileVideoQuality.P480, state.mobileStreamingSettings.video)
+        }
     }
 
     @Test

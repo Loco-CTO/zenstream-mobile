@@ -352,6 +352,11 @@ fun MyPageScreen(
                                     settingsViewModel::setContinueVideoInMiniPlayer,
                                 onAutomaticPictureInPictureChange =
                                     settingsViewModel::setAutomaticPictureInPicture,
+                                onWifiOnlyStreamingChange = settingsViewModel::setWifiOnlyStreaming,
+                                onMobileMusicQualityChange =
+                                    settingsViewModel::setMobileMusicQuality,
+                                onMobileVideoQualityChange =
+                                    settingsViewModel::setMobileVideoQuality,
                                 onMeteredAudioDataSaverChange =
                                     settingsViewModel::setMeteredAudioDataSaver,
                                 onNetworkAwareVideoStartChange =
