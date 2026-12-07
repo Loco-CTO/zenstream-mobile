@@ -32,7 +32,7 @@ This repository owns the ZenStream Android client. It is a Jetpack Compose appli
 
 - `./gradlew assembleDebug` — build a debug APK.
 - `./gradlew spotlessCheck lint test assembleDebug` — standard local checks.
-- `./gradlew :app:createDebugAndroidTestCoverageReport -PzenstreamDeviceCoverage=true` — collect emulator coverage. Android CI submits it to DeepSource alongside Kover JVM coverage.
+- `./gradlew :app:createDebugAndroidTestCoverageReport -PzenstreamDeviceCoverage=true` — collect emulator coverage. In CI, the connected test script saves each suite's execution data under `app/build/ci-device-coverage`. Run `./gradlew :app:koverXmlReportDebug -PzenstreamDeviceCoverage=true` to combine it with JVM coverage. CI submits the single combined report to DeepSource.
 - Android CI builds and smokes the candidate APK with a temporary key. The release workflow re-signs that exact artifact with the production key and repeats the emulator smoke before publication.
 - Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. The workflow-managed `preview` branch follows published releases that contain the latest stable release tag. See the Releases section of `README.md`.
 - Android update-channel selection is device-local. Both startup and manual checks honor it. Stable is the default and Preview can install the published candidate tracked by the `preview` branch.

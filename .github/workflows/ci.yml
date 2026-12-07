@@ -34,9 +34,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_apk_artifact_id: ${{ steps.release-apk.outputs.artifact-id }}
-    permissions:
-      contents: read
-      id-token: write
 
     steps:
       - name: Check out source
@@ -75,10 +72,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run formatting, lint, unit tests, coverage, and debug build
+      - name: Run formatting, lint, unit tests, and debug build
         env:
           ZENSTREAM_API_FIXTURE_ROOT: ${{ github.workspace }}/_contracts/zenstream-orchestrator/contracts/fixtures
-        run: bash ./gradlew spotlessCheck lint :app:koverXmlReport assembleDebug
+        run: bash ./gradlew spotlessCheck lint test assembleDebug
 
       - name: Verify decoder provenance and native isolation
         run: python3 third_party/media3-nextlib/verify.py
@@ -115,14 +112,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-
-      - name: Install DeepSource CLI
-        if: ${{ !inputs.skip_coverage_upload }}
-        run: curl -fsSL https://cli.deepsource.com/install | BINDIR=./bin sh
-
-      - name: Upload Kotlin coverage
-        if: ${{ !inputs.skip_coverage_upload }}
-        run: ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/kover/report.xml --use-oidc
 
   release-smoke:
     needs: build
@@ -234,10 +223,37 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Check out Orchestrator contract fixtures
+        if: ${{ !inputs.skip_coverage_upload }}
+        uses: actions/checkout@v7
+        with:
+          repository: Loco-CTO/zenstream-orchestrator
+          ref: main
+          path: _contracts/zenstream-orchestrator
+          sparse-checkout: contracts/fixtures
+
+      - name: Generate combined Kotlin coverage
+        if: ${{ !inputs.skip_coverage_upload }}
+        env:
+          ORG_GRADLE_PROJECT_zenstreamDeviceCoverage: "true"
+          ZENSTREAM_API_FIXTURE_ROOT: ${{ github.workspace }}/_contracts/zenstream-orchestrator/contracts/fixtures
+        run: |
+          bash ./gradlew :app:koverXmlReportDebug
+          test -s app/build/reports/kover/combined.xml
+
+      - name: Save combined Kotlin coverage
+        if: ${{ !inputs.skip_coverage_upload }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-combined-coverage-${{ github.run_attempt }}
+          path: app/build/reports/kover/combined.xml
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Install DeepSource CLI
         if: ${{ !inputs.skip_coverage_upload }}
         run: curl -fsSL https://cli.deepsource.com/install | BINDIR=./bin sh
 
-      - name: Upload emulator Kotlin coverage
+      - name: Upload combined Kotlin coverage
         if: ${{ !inputs.skip_coverage_upload }}
-        run: ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/coverage/androidTest/debug/connected/report.xml --use-oidc
+        run: ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/kover/combined.xml --use-oidc

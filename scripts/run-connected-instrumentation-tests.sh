@@ -5,11 +5,34 @@ native_contract=com.zenstream.zenstreammobile.ui.player.Media3NativeContractTest
 session_journey=com.zenstream.zenstreammobile.SessionRestorationJourneyTest
 cold_seed=com.zenstream.zenstreammobile.SessionColdStartSeedTest
 status=0
+device_coverage="${ORG_GRADLE_PROJECT_zenstreamDeviceCoverage:-false}"
+coverage_outputs=app/build/outputs/code_coverage
+coverage_inputs="$PWD/app/build/ci-device-coverage"
+
+capture_device_coverage() {
+  local label="$1"
+  if [[ "$device_coverage" != true ]]; then
+    return
+  fi
+
+  local destination="$coverage_inputs/$label"
+  mkdir -p "$destination"
+  (
+    cd "$coverage_outputs"
+    find . -type f \( -name '*.ec' -o -name '*.exec' \) -exec cp --parents -t "$destination" {} +
+  )
+  if [[ -z "$(find "$destination" -type f -print -quit)" ]]; then
+    echo "Missing device coverage for $label" >&2
+    status=1
+  fi
+}
 
 # This journey uses the activity's real session store, before other tests can seed it.
 if ! ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class="$session_journey"; then
   status=1
+else
+  capture_device_coverage session-journey
 fi
 
 python_command=python3
@@ -24,16 +47,20 @@ for method in configuredDecodersAreActuallyRegistered media3ThenMpv mpvThenMedia
   if ! ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class="$native_contract#$method"; then
     status=1
+  else
+    capture_device_coverage "$method"
   fi
 done
 
 suite_task=:app:connectedDebugAndroidTest
-if [ "${ORG_GRADLE_PROJECT_zenstreamDeviceCoverage:-false}" = true ]; then
+if [[ "$device_coverage" == true ]]; then
   suite_task=:app:createDebugAndroidTestCoverageReport
 fi
 if ! ./gradlew "$suite_task" \
   -Pandroid.testInstrumentationRunnerArguments.notClass="$native_contract,$session_journey,$cold_seed"; then
   status=1
+else
+  capture_device_coverage full-suite
 fi
 
 # Install a lower-version APK, seed a session, then update the same package in place.

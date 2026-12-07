@@ -97,6 +97,25 @@ if (releaseBuild && !hasReleaseSigning) {
     error("A stable release build requires Android release signing configuration")
 }
 
+val collectDeviceCoverage = configuredValue("zenstreamDeviceCoverage") == "true"
+
+if (collectDeviceCoverage) {
+    kover {
+        // Match the agent used by AGP's connected Android test task.
+        useJacoco("0.8.14")
+        reports {
+            variant("debug") {
+                additionalBinaryReports.addAll(
+                    layout.buildDirectory.dir("ci-device-coverage").map { directory ->
+                        directory.asFileTree.matching { include("**/*.ec", "**/*.exec") }.files
+                    }
+                )
+                xml { xmlFile.set(layout.buildDirectory.file("reports/kover/combined.xml")) }
+            }
+        }
+    }
+}
+
 android {
     namespace = "com.zenstream.zenstreammobile"
     compileSdk = 37
@@ -142,7 +161,7 @@ android {
 
     buildTypes {
         debug {
-            enableAndroidTestCoverage = configuredValue("zenstreamDeviceCoverage") == "true"
+            enableAndroidTestCoverage = collectDeviceCoverage
             // Keep Android Studio debug installs separate from the stable release app.
             applicationIdSuffix = configuredValue("zenstreamApplicationIdSuffix")?.also {
                 require(Regex("\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*").matches(it)) {
