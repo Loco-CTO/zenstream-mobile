@@ -1519,7 +1519,7 @@ class PlaybackViewModel(
             val socketJob = control?.let { launch { it.run() } }
             try {
                 if (control != null) delay(2_000)
-                runViewerHeartbeat(viewerSessionId, control)
+                runViewerHeartbeat(viewerSessionId)
             } finally {
                 socketJob?.cancel()
                 if (hlsViewerControl === control) hlsViewerControl = null
@@ -1557,10 +1557,11 @@ class PlaybackViewModel(
         }
     }
 
-    private suspend fun runViewerHeartbeat(viewerSessionId: String, control: HlsViewerControl?) {
+    private suspend fun runViewerHeartbeat(viewerSessionId: String) {
         while (true) {
             val activePlayback = _uiState.value.playback
             if (activePlayback?.viewerSessionId != viewerSessionId) return
+            val control = hlsViewerControl
             if (control?.isReady == true) {
                 viewerCommandAcks.removeAll { control.sendState(it) }
             } else {
