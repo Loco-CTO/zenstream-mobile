@@ -87,3 +87,56 @@ delete_candidate_ref "$candidate_ref" "$candidate_sha" >/dev/null
 test -z "$(remote_ref_sha "$candidate_ref")"
 
 echo "Release candidate reuse, tag matching, unpublished fallback, branch drift, CAS promotion, and cleanup checks passed."
+
+export GITHUB_REPOSITORY=example/project
+published_rc_tags=()
+stable_release_tag=v1.2.3
+gh() {
+	if [[ "$1 $2" == 'api repos/example/project/releases/latest' ]]; then
+		test "$3 $4" = "--jq select(.draft == false and .prerelease == false) | .tag_name" || return
+		printf '%s\n' "$stable_release_tag"
+		return
+	fi
+	test "$1 $2 $3 $4" = 'api --paginate repos/example/project/releases?per_page=100 --jq' || return
+	test "$5" = '.[] | select(.draft == false and .prerelease == true) | .tag_name' || return
+	printf '%s\n' "${published_rc_tags[@]}"
+}
+
+prerelease_ref=refs/heads/prerelease
+sync_prerelease_branch
+test "$(remote_ref_sha "$prerelease_ref")" = "$candidate_sha"
+
+release_tree="$(git rev-parse "$candidate_sha^{tree}")"
+rc2_sha="$(printf 'rc2\n' | git commit-tree "$release_tree" -p "$candidate_sha")"
+rc10_sha="$(printf 'rc10\n' | git commit-tree "$release_tree" -p "$candidate_sha")"
+git tag v1.3.0-rc.2 "$rc2_sha"
+git tag v1.3.0-rc.10 "$rc10_sha"
+git tag v1.3.0-rc.11 "$rc10_sha"
+git push origin refs/tags/v1.3.0-rc.2 refs/tags/v1.3.0-rc.10 refs/tags/v1.3.0-rc.11 >/dev/null
+published_rc_tags=(v1.3.0-rc.2 v1.3.0-rc.10)
+test "$(sync_prerelease_branch)" = "prerelease points to v1.3.0-rc.10 ($rc10_sha)."
+test "$(remote_ref_sha "$prerelease_ref")" = "$rc10_sha"
+sync_prerelease_branch
+
+new_stable="$(printf 'new stable\n' | git commit-tree "$release_tree" -p "$candidate_sha")"
+equal_version_rc="$(printf 'same version rc\n' | git commit-tree "$release_tree" -p "$new_stable")"
+next_rc="$(printf 'next rc\n' | git commit-tree "$release_tree" -p "$new_stable")"
+git tag v1.3.0 "$new_stable"
+git tag v1.3.0-rc.12 "$equal_version_rc"
+git tag v1.4.0-rc.1 "$next_rc"
+git tag v1.5.0-rc.1 "$rc2_sha"
+git push origin refs/tags/v1.3.0 refs/tags/v1.3.0-rc.12 \
+	refs/tags/v1.4.0-rc.1 refs/tags/v1.5.0-rc.1 >/dev/null
+
+stable_release_tag=v1.3.0
+published_rc_tags+=(v1.3.0-rc.12 v1.5.0-rc.1)
+sync_prerelease_branch
+test "$(remote_ref_sha "$prerelease_ref")" = "$new_stable"
+
+published_rc_tags+=(v1.4.0-rc.1)
+sync_prerelease_branch
+test "$(remote_ref_sha "$prerelease_ref")" = "$next_rc"
+test -z "$(remote_ref_sha refs/heads/stable)"
+test "$(remote_ref_sha refs/heads/main)" = "$candidate_sha"
+
+echo "Prerelease selects a published RC that includes stable, or falls back to stable."

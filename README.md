@@ -94,6 +94,8 @@ Edit and save the draft's highlights, upgrade notes, features, fixes, and known 
 
 RC downloads carry the RC tag in their filenames. The signed APK retains the numeric Android app version and version code of the intended release. RC publication leaves `main` at its current version. Stable publication checks that `main` still matches its recorded base before promotion.
 
+After publication, the workflow updates `prerelease` to the highest published RC above the latest stable release that contains its commit. When no newer RC qualifies, `prerelease` points to the latest stable release. Use the versioned signed APK to install a published test build.
+
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).

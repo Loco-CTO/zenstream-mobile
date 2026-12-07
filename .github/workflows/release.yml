@@ -391,7 +391,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .release-workflow
-          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout: |
+            scripts/release-candidate.sh
+            scripts/release-draft.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -439,6 +441,13 @@ jobs:
           assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
           assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
           promote_ref refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+
+      - name: Update the prerelease branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .release-workflow/scripts/release-candidate.sh
+          sync_prerelease_branch
 
       - name: Clean up the verified candidate ref
         env:
