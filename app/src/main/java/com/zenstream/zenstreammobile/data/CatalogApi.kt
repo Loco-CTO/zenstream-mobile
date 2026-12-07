@@ -702,10 +702,9 @@ class CatalogApi(
             )
             if (latest.hasPlayablePlaylist()) return latest
             if (latest.sessionState in setOf("failed", "stopping", "expired")) {
-                Log.e(
-                    PLAYBACK_TAG,
-                    "session failed sessionId=$sessionId code=${latest.errorCode} detail=${latest.errorDetail}",
-                )
+                val code = latest.errorCode ?: "unknown"
+                val detail = latest.errorDetail ?: "unavailable"
+                Log.e(PLAYBACK_TAG, "session failed sessionId=$sessionId code=$code detail=$detail")
                 error(latest.errorCode ?: "Playback session failed before becoming ready")
             }
             delay(PLAYBACK_READY_INTERVAL_MILLIS)
