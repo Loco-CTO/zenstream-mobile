@@ -166,11 +166,16 @@ internal constructor(
                                         error("Presence was not acknowledged")
                                     }
                                 }
-                                if (isCurrent())
+                                if (isCurrent()) {
+                                    _state.update {
+                                        if (it.connected) it.copy(connectionInterrupted = false)
+                                        else it
+                                    }
                                     Log.d(
                                         SYNCPLAY_LOG_TAG,
                                         "Syncplay recovery complete generation=$generation",
                                     )
+                                }
                                 return@launch
                             } catch (error: CancellationException) {
                                 currentCoroutineContext().ensureActive()
@@ -652,7 +657,7 @@ internal constructor(
                         webSocket.cancel()
                         if (socket === webSocket) {
                             socket = null
-                            _state.update { it.copy(connected = false) }
+                            markSocketUnavailable()
                         }
                     }
                 } catch (error: Exception) {
@@ -669,6 +674,19 @@ internal constructor(
                 if (!stopped) delay(5_000)
             }
         }
+    }
+
+    private fun markSocketUnavailable() {
+        _state.update {
+            it.copy(
+                connected = false,
+                connectionInterrupted = it.connected || it.connectionInterrupted,
+            )
+        }
+    }
+
+    fun dismissEndedPlayback() {
+        _state.update { it.copy(endedPlaybackItem = null) }
     }
 
     private inner class SocketEvents(
@@ -753,7 +771,7 @@ internal constructor(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (socket === webSocket && connectionGeneration.get() == generation) {
                 socket = null
-                _state.update { it.copy(connected = false) }
+                markSocketUnavailable()
             }
             opened.completeExceptionally(IllegalStateException("Socket closed before opening"))
             ended.complete(Unit)
@@ -762,7 +780,7 @@ internal constructor(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (socket === webSocket && connectionGeneration.get() == generation) {
                 socket = null
-                _state.update { it.copy(connected = false) }
+                markSocketUnavailable()
                 Log.w(SYNCPLAY_LOG_TAG, "Syncplay socket failed: ${t.javaClass.simpleName}")
             }
             opened.completeExceptionally(t)
@@ -809,7 +827,18 @@ internal constructor(
             group.members.any { it.participantId == participant() }
         }
         if (previous.active != null && previous.active.id != next?.id) invalidatePresence()
-        _state.update { it.copy(groups = latestGroups, active = next) }
+        _state.update {
+            it.copy(
+                groups = latestGroups,
+                active = next,
+                endedPlaybackItem =
+                    when {
+                        next != null -> null
+                        authoritative && previous.active != null -> previous.active.itemId
+                        else -> it.endedPlaybackItem
+                    },
+            )
+        }
         if (emitNotifications) announceChanges(previous.active, next)
         hydrated = true
     }
@@ -842,7 +871,18 @@ internal constructor(
                 else -> previous.active
             }
         if (previous.active != null && previous.active.id != active?.id) invalidatePresence()
-        _state.update { it.copy(groups = groups, active = active) }
+        _state.update {
+            it.copy(
+                groups = groups,
+                active = active,
+                endedPlaybackItem =
+                    when {
+                        active != null -> null
+                        previous.active?.id == group.id -> previous.active.itemId
+                        else -> it.endedPlaybackItem
+                    },
+            )
+        }
         announceChanges(previous.active, active)
     }
 
@@ -856,7 +896,13 @@ internal constructor(
         val active = current.active?.takeIf { it.id != id }
         if (current.active?.id == id) invalidatePresence()
         _state.update {
-            it.copy(groups = current.groups.filter { group -> group.id != id }, active = active)
+            it.copy(
+                groups = current.groups.filter { group -> group.id != id },
+                active = active,
+                endedPlaybackItem =
+                    if (current.active?.id == id && notification == null) current.active.itemId
+                    else it.endedPlaybackItem,
+            )
         }
         if (hydrated && current.active?.id == id) {
             notifyOnce(

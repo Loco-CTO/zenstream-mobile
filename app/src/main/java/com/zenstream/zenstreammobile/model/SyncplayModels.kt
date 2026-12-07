@@ -9,6 +9,7 @@ data class SyncplayMember(
     val loading: Boolean,
     val readyGeneration: Int,
     val role: String,
+    val disconnected: Boolean? = null,
 )
 
 data class SyncplayGroup(
@@ -48,6 +49,8 @@ data class SyncplayUiState(
     val connected: Boolean = false,
     val recoveryEpoch: Long = 0,
     val error: String? = null,
+    val connectionInterrupted: Boolean = false,
+    val endedPlaybackItem: String? = null,
 ) {
     fun currentMember(): SyncplayMember? =
         active?.members?.firstOrNull {
