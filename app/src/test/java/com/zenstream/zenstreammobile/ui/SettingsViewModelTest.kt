@@ -164,6 +164,20 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun previewUpdateChannelIsPersistedAndReflectedInState() = runTest {
+        val source = FakeSettingsDataSource()
+        val viewModel = SettingsViewModel(source)
+        advanceUntilIdle()
+
+        assertEquals(UpdateChannel.STABLE, viewModel.uiState.value.updateChannel)
+        viewModel.setUpdateChannel(UpdateChannel.PREVIEW)
+        advanceUntilIdle()
+
+        assertEquals(UpdateChannel.PREVIEW, source.updateChannel.value)
+        assertEquals(UpdateChannel.PREVIEW, viewModel.uiState.value.updateChannel)
+    }
+
+    @Test
     fun autoplayAndWatchHistoryPreferencesAreReflectedInState() = runTest {
         val source = FakeSettingsDataSource()
         val viewModel = SettingsViewModel(source)

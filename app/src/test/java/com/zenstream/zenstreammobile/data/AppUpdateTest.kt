@@ -18,6 +18,7 @@ import org.junit.Test
 private const val RELEASE_VERSION = "1.2.0"
 private const val INSTALLED_VERSION = "1.1.0"
 private const val INSTALLED_CANDIDATE = "1.2.0-rc.2"
+private const val PREVIEW_BRANCH_PATH = "/repos/Loco-CTO/zenstream-mobile/branches/preview"
 private const val PREVIEW_COMMIT = "preview-tip"
 
 class AppUpdateTest {
@@ -92,11 +93,22 @@ class AppUpdateTest {
         assertEquals("2.1.0-rc.10", checker.checkForUpdate(UpdateChannel.PREVIEW)?.version)
         assertEquals(
             listOf(
-                "/repos/Loco-CTO/zenstream-mobile/branches/preview",
+                PREVIEW_BRANCH_PATH,
                 "/repos/Loco-CTO/zenstream-mobile/releases",
             ),
             requested,
         )
+    }
+
+    @Test
+    fun previewWithoutABranchCommitDoesNotReadTheReleaseFeed() = runTest {
+        val requested = mutableListOf<String>()
+        val checker = updateChecker(200, "[]", previewCommit = "") { requested += it }
+
+        val error = runCatching { checker.checkForUpdate(UpdateChannel.PREVIEW) }.exceptionOrNull()
+
+        assertTrue(error is IOException)
+        assertEquals(listOf(PREVIEW_BRANCH_PATH), requested)
     }
 
     @Test
@@ -130,6 +142,24 @@ class AppUpdateTest {
             "https://github.com/Loco-CTO/zenstream-mobile/releases/download/v1.2.0/zenstream-mobile-v1.2.0.apk",
             update?.downloadUrl,
         )
+    }
+
+    @Test
+    fun olderStablePackagingStillUsesATrustedLegacyApk() {
+        val legacyName = "zenstream-mobile-legacy.apk"
+        val body = releaseJson().replace("zenstream-mobile-v$RELEASE_VERSION.apk", legacyName)
+
+        val update = parseLatestReleaseUpdate(body, INSTALLED_VERSION)
+
+        assertEquals(RELEASE_VERSION, update?.version)
+        assertTrue(update?.downloadUrl?.endsWith("/$legacyName") == true)
+    }
+
+    @Test
+    fun previewIgnoresCandidatesWithoutTheVersionedApk() {
+        val candidate = releaseJson("v2.1.0-rc.1").replace(".apk", "-unsigned.apk")
+
+        assertNull(parsePreviewReleaseUpdate("[$candidate]", INSTALLED_VERSION, PREVIEW_COMMIT))
     }
 
     @Test

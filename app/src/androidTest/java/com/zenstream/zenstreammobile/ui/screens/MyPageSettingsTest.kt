@@ -29,6 +29,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
 import com.zenstream.zenstreammobile.data.MobileMusicQuality
 import com.zenstream.zenstreammobile.data.MobileVideoQuality
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -368,6 +369,49 @@ class MyPageSettingsTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.language_japanese)).performClick()
         composeRule.runOnIdle { assertEquals(InterfaceLocaleMode.Japanese, selected) }
+    }
+
+    @Test
+    fun updatesPageShowsTheSelectedChannelInItsBottomSheet() {
+        var state by mutableStateOf(SettingsUiState())
+        composeRule.setContent {
+            ZenStreamTheme {
+                MyPageSettingsContent(
+                    section = MyPageSettingsSection.Updates,
+                    state = state,
+                    onInterfaceLocaleChange = {},
+                    onMetadataLanguageChange = {},
+                    onPlaybackPreferenceChange = { _, _ -> },
+                    onPlayerEngineChange = {},
+                    onMpvVideoOutputChange = {},
+                    onMpvVideoProfileChange = {},
+                    onMpvVideoScalerChange = {},
+                    onShowDebugIconChange = {},
+                    onAutoplayNextEpisodeChange = {},
+                    onAutomaticPictureInPictureChange = {},
+                    onCheckForUpdatesOnStartupChange = {},
+                    onWatchHistoryChange = {},
+                    onClearWatchHistory = {},
+                    onSubtitleChange = {},
+                    onUpdateChannelChange = { state = state.copy(updateChannel = it) },
+                )
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val channelRow = composeRule.onNodeWithText(context.getString(R.string.update_channel))
+        val preview = context.getString(R.string.update_channel_preview)
+        channelRow.performClick()
+        composeRule.onNodeWithText(preview).performClick()
+        composeRule.runOnIdle { assertEquals(UpdateChannel.PREVIEW, state.updateChannel) }
+
+        channelRow.performClick()
+        composeRule
+            .onNode(
+                hasText(preview) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+            )
+            .assertIsDisplayed()
     }
 
     @Test
