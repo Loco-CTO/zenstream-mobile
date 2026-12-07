@@ -27,6 +27,11 @@ standard Auto bypass.
 
 ## Video playback
 
+Remote video uses the same authenticated viewer WebSocket for Direct Play and
+HLS when the server acknowledges socket control. Older servers and failed or
+unresponsive sockets use the HTTP viewer heartbeat. Watch history and
+SyncPlay room presence are independent of the viewer connection.
+
 `ui/player/` owns video presentation and `Media3PlaybackEngine.kt` owns Media3 source preparation and decoder recovery. Keep decoder overrides local to a playback session. Unsupported video and missing rendered frames need a bounded software recovery attempt before existing server conversion modes are considered. Do not add a fixed bitrate cap to recovery.
 
 Retain working hardware HDR. Recognized HDR must not enter a software renderer until tone mapping is implemented. Changes to the checked-in NextLib AAR or native source require `python third_party/media3-nextlib/verify.py`; the ordinary app build consumes the checked-in artifact.

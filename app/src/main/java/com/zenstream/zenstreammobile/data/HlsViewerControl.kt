@@ -31,8 +31,11 @@ internal class HlsViewerControl(
 
     private var socket: WebSocket? = null
 
-    fun sendState(ack: ViewerCommandAck? = null) {
-        val connection = socket ?: return
+    val isReady: Boolean
+        get() = socket != null
+
+    fun sendState(ack: ViewerCommandAck? = null): Boolean {
+        val connection = socket ?: return false
         val state = getState()
         val body =
             JSONObject().put("positionSeconds", state.positionSeconds).put("paused", state.paused)
@@ -51,7 +54,7 @@ internal class HlsViewerControl(
                     ),
             )
         }
-        connection.send(body.toString())
+        return connection.send(body.toString())
     }
 
     suspend fun run() {
@@ -115,9 +118,23 @@ internal class HlsViewerControl(
                         socket = connection
                         backoff = 1_000
                         sendState()
-                        for (message in messages) {
-                            if (message.optString("type") == "commands")
-                                onCommands(parseCommands(message))
+                        val keepaliveTimeout =
+                            ready
+                                .optLong("keepaliveIntervalMs")
+                                .takeIf { it in 1_000L..20_000L }
+                                ?.let { it * 2 + 5_000 }
+                        while (true) {
+                            val message =
+                                if (keepaliveTimeout == null) messages.receiveCatching().getOrNull()
+                                else
+                                    withTimeoutOrNull(keepaliveTimeout) {
+                                        messages.receiveCatching().getOrNull()
+                                    }
+                            when (message?.optString("type")) {
+                                null -> break
+                                "commands" -> onCommands(parseCommands(message))
+                                "ping" -> sendState()
+                            }
                         }
                     }
                 } finally {

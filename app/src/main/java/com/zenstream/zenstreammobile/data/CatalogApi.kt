@@ -436,6 +436,7 @@ class CatalogApi(
                 sessionId = sessionId,
                 viewerSessionId = json.optString("viewerSessionId").ifBlank { null },
                 viewerTracking = json.optNullableString("viewerTracking"),
+                viewerControl = json.optNullableString("viewerControl"),
                 url = json.optString("url").ifBlank { null },
                 mimeType = json.optString("mimeType").ifBlank { null },
                 durationSeconds = json.optDoubleOrNull(DURATION_SECONDS_FIELD),
@@ -3070,6 +3071,7 @@ internal fun playbackNegotiationBody(
     JSONObject()
         .put("playbackAccessMode", "lease-v1")
         .put("viewerTracking", "hls-v1")
+        .put("viewerControl", "socket-v1")
         .put("engine", capabilities.engine)
         .put("device", device)
         .put("sourceId", options.sourceId)
