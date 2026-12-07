@@ -118,18 +118,19 @@ class OfflineDownloadUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val runtime = OfflineRuntime.get(context)
         val previous = runBlocking { runtime.connection.state.first { it.initialized } }
+        val serverInstance = "profile-picker"
         val first =
             OfflineProfile(
-                OfflineProfile.identity("profile-picker", "primary"),
-                "profile-picker",
+                OfflineProfile.identity(serverInstance, "primary"),
+                serverInstance,
                 "primary",
                 "https://primary.example.invalid",
                 "Primary",
             )
         val second =
             OfflineProfile(
-                OfflineProfile.identity("profile-picker", "backup"),
-                "profile-picker",
+                OfflineProfile.identity(serverInstance, "backup"),
+                serverInstance,
                 "backup",
                 "https://backup.example.invalid",
                 "Backup",
