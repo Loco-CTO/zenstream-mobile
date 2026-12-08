@@ -436,6 +436,7 @@ class CatalogApi(
                 sessionId = sessionId,
                 viewerSessionId = json.optString("viewerSessionId").ifBlank { null },
                 viewerTracking = json.optNullableString("viewerTracking"),
+                viewerControl = json.optNullableString("viewerControl"),
                 url = json.optString("url").ifBlank { null },
                 mimeType = json.optString("mimeType").ifBlank { null },
                 durationSeconds = json.optDoubleOrNull(DURATION_SECONDS_FIELD),
@@ -701,10 +702,9 @@ class CatalogApi(
             )
             if (latest.hasPlayablePlaylist()) return latest
             if (latest.sessionState in setOf("failed", "stopping", "expired")) {
-                Log.e(
-                    PLAYBACK_TAG,
-                    "session failed sessionId=$sessionId code=${latest.errorCode} detail=${latest.errorDetail}",
-                )
+                val code = latest.errorCode ?: "unknown"
+                val detail = latest.errorDetail ?: "unavailable"
+                Log.e(PLAYBACK_TAG, "session failed sessionId=$sessionId code=$code detail=$detail")
                 error(latest.errorCode ?: "Playback session failed before becoming ready")
             }
             delay(PLAYBACK_READY_INTERVAL_MILLIS)
@@ -3070,6 +3070,7 @@ internal fun playbackNegotiationBody(
     JSONObject()
         .put("playbackAccessMode", "lease-v1")
         .put("viewerTracking", "hls-v1")
+        .put("viewerControl", "socket-v1")
         .put("engine", capabilities.engine)
         .put("device", device)
         .put("sourceId", options.sourceId)
