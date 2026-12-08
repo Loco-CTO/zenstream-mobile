@@ -1356,7 +1356,7 @@ class PlaybackViewModel(
 
     private fun ticks(seconds: Double): Long = (seconds.coerceAtLeast(0.0) * 10_000_000.0).toLong()
 
-    private fun currentPlayerPositionSeconds(): Double =
+    internal fun currentPlayerPositionSeconds(): Double =
         playbackEngine?.currentPositionSeconds()?.takeIf { it.isFinite() && it >= 0.0 }
             ?: _uiState.value.engine.positionSeconds.coerceAtLeast(0.0)
 

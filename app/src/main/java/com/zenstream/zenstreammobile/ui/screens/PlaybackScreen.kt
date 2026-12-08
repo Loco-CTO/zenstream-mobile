@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -80,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -603,6 +606,9 @@ fun PlaybackScreen(
                     (state.engine.durationSeconds - state.engine.positionSeconds).takeIf {
                         willAutoplay
                     },
+                durationSeconds = state.engine.durationSeconds,
+                isPlaying = state.engine.isPlaying && !state.engine.isBuffering,
+                currentPositionSeconds = vm::currentPlayerPositionSeconds,
                 canPlayNext = canPlayNext,
                 onDismiss = vm::dismissNextUp,
                 onPlayNext = { vm.syncplayNext(manager) },
@@ -1674,6 +1680,9 @@ private fun NextUpOverlay(
     episode: com.zenstream.zenstreammobile.model.MediaItem,
     session: AuthSession?,
     remainingSeconds: Double?,
+    durationSeconds: Double,
+    isPlaying: Boolean,
+    currentPositionSeconds: () -> Double,
     canPlayNext: Boolean,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
@@ -1804,17 +1813,46 @@ private fun NextUpOverlay(
                 }
             }
             if (remainingSeconds != null) {
-                Box(
-                    Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .12f))
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth((remainingSeconds / NEXT_UP_WINDOW_SECONDS).toFloat())
-                            .height(2.dp)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
+                NextUpProgress(
+                    remainingSeconds = remainingSeconds,
+                    durationSeconds = durationSeconds,
+                    isPlaying = isPlaying,
+                    currentPositionSeconds = currentPositionSeconds,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun NextUpProgress(
+    remainingSeconds: Double,
+    durationSeconds: Double,
+    isPlaying: Boolean,
+    currentPositionSeconds: () -> Double,
+) {
+    val color = MaterialTheme.colorScheme.primary
+    var liveRemaining by remember { mutableDoubleStateOf(remainingSeconds) }
+    val pausedRemaining = remainingSeconds.takeUnless { isPlaying }
+
+    LaunchedEffect(durationSeconds, pausedRemaining, currentPositionSeconds) {
+        liveRemaining = durationSeconds - currentPositionSeconds()
+        if (pausedRemaining == null) {
+            while (isActive) {
+                withFrameNanos { liveRemaining = durationSeconds - currentPositionSeconds() }
+            }
+        }
+    }
+
+    Canvas(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .12f))) {
+        val fraction = (liveRemaining / NEXT_UP_WINDOW_SECONDS).coerceIn(0.0, 1.0)
+        val width = size.width * fraction.toFloat()
+        drawRect(
+            color = color,
+            topLeft =
+                Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f),
+            size = Size(width, size.height),
+        )
     }
 }
 
