@@ -18,6 +18,7 @@ import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SearchDataSource
 import com.zenstream.zenstreammobile.data.StoredSessionState
 import com.zenstream.zenstreammobile.data.SyncplaySession
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.data.UpdateSource
 import com.zenstream.zenstreammobile.data.deriveAuthState
 import com.zenstream.zenstreammobile.data.isInitialAuthResolutionPending
@@ -142,6 +143,7 @@ class AppViewModel(
     private val _availableUpdate = MutableStateFlow<AppUpdate?>(null)
     private val _appUpdateCheckStatus = MutableStateFlow(AppUpdateCheckStatus.NOT_CHECKED)
     private var appUpdateCheckJob: Job? = null
+    private var checkedUpdateChannel: UpdateChannel? = null
     private val _pendingDeepLink = MutableStateFlow<NativeAppDeepLink?>(null)
     private val _serverSwitchRequest = MutableStateFlow<NativeAppDeepLink?>(null)
     private val lastKnownSession = MutableStateFlow<AuthSession?>(null)
@@ -221,6 +223,16 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            repository.updateChannel.collect { channel ->
+                if (checkedUpdateChannel != null && checkedUpdateChannel != channel) {
+                    appUpdateCheckJob?.cancel()
+                    checkedUpdateChannel = null
+                    _availableUpdate.value = null
+                    _appUpdateCheckStatus.value = AppUpdateCheckStatus.NOT_CHECKED
+                }
+            }
+        }
+        viewModelScope.launch {
             if (!com.zenstream.zenstreammobile.offline.ConnectionCoordinator.onlineStartupAllowed())
                 return@launch
             if (!repository.checkForUpdatesOnStartup.first()) return@launch
@@ -233,20 +245,26 @@ class AppViewModel(
     }
 
     private fun startUpdateCheck() {
-        if (appUpdateCheckJob?.isActive == true) return
-        _appUpdateCheckStatus.value = AppUpdateCheckStatus.CHECKING
-        appUpdateCheckJob = viewModelScope.launch {
-            try {
-                val update = updateSource.checkForUpdate()
+        viewModelScope.launch {
+            val channel = repository.updateChannel.first()
+            if (appUpdateCheckJob?.isActive == true && checkedUpdateChannel == channel)
+                return@launch
+            appUpdateCheckJob?.cancel()
+            if (checkedUpdateChannel != channel) _availableUpdate.value = null
+            checkedUpdateChannel = channel
+            _appUpdateCheckStatus.value = AppUpdateCheckStatus.CHECKING
+            appUpdateCheckJob = launch {
+                val update =
+                    runCatching { updateSource.checkForUpdate(channel) }
+                        .getOrElse { error ->
+                            if (error is CancellationException || error !is Exception) throw error
+                            _appUpdateCheckStatus.value = AppUpdateCheckStatus.FAILED
+                            return@launch
+                        }
                 _availableUpdate.value = update
                 _appUpdateCheckStatus.value =
                     if (update == null) AppUpdateCheckStatus.UP_TO_DATE
                     else AppUpdateCheckStatus.UPDATE_AVAILABLE
-            } catch (error: CancellationException) {
-                _appUpdateCheckStatus.value = AppUpdateCheckStatus.NOT_CHECKED
-                throw error
-            } catch (_: Exception) {
-                _appUpdateCheckStatus.value = AppUpdateCheckStatus.FAILED
             }
         }
     }

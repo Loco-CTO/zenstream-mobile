@@ -373,6 +373,7 @@ interface SettingsDataSource {
 
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
+    val updateChannel: Flow<UpdateChannel>
     val mobileStreamingSettings: Flow<MobileStreamingSettings>
 
     val meteredAudioDataSaver: Flow<Boolean>
@@ -402,6 +403,8 @@ interface SettingsDataSource {
     suspend fun saveAutomaticPictureInPicture(enabled: Boolean)
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
+
+    suspend fun saveUpdateChannel(channel: UpdateChannel)
 
     suspend fun saveWifiOnlyStreaming(enabled: Boolean)
 
@@ -513,6 +516,7 @@ class CatalogRepository(
     override val continueVideoInMiniPlayer: Flow<Boolean> = sessionStore.continueVideoInMiniPlayer
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
+    override val updateChannel: Flow<UpdateChannel> = sessionStore.updateChannel
     override val mobileStreamingSettings = sessionStore.mobileStreamingSettings
     override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
     override val networkAwareVideoStart: Flow<Boolean> = sessionStore.networkAwareVideoStart
@@ -732,62 +736,85 @@ class CatalogRepository(
                 } ?: return@withLock null
             _authRefreshState.value = AuthRefreshState.Refreshing(pending)
             AuthLifecycleLog.event("refresh_started", pending)
-            try {
-                repeat(MAX_CACHED_REFRESH_RECOVERIES) { recoveryIndex ->
-                    val refreshed = api.refreshAccessToken(pending)
-                    AuthLifecycleLog.event(
-                        "refresh_response_received",
-                        pending,
-                        statusCode = 200,
-                    )
-                    val saved = sessionStore.saveRefreshedSessionIfCurrent(pending, refreshed)
-                    if (!saved) {
-                        val latest = session.first()
-                        _authRefreshState.value = AuthRefreshState.Idle
-                        AuthLifecycleLog.event("refresh_result_discarded_session_changed", latest)
-                        return@withLock latest?.takeIf {
-                            it.serverUrl == expected.serverUrl && it.userId == expected.userId
-                        }
-                    }
-                    val persisted = refreshed.copy(refreshAttemptId = null)
-                    AuthLifecycleLog.event(
-                        "refresh_succeeded",
-                        persisted,
-                        attemptId = pending.refreshAttemptId,
-                    )
-                    val expiresAt = persisted.accessExpiresAtMillis
-                    if (
-                        expiresAt == null ||
-                            expiresAt > System.currentTimeMillis() + REFRESH_EXPIRY_SKEW_MILLIS
-                    ) {
-                        _authRefreshState.value = AuthRefreshState.Idle
-                        return@withLock persisted
-                    }
-                    if (recoveryIndex == MAX_CACHED_REFRESH_RECOVERIES - 1) {
-                        _authRefreshState.value =
-                            AuthRefreshState.TemporarilyUnavailable(
-                                persisted,
-                                "ExpiredRecoveredAccessToken",
+            val refresh =
+                runCatching<AuthSession?> {
+                    repeat(MAX_CACHED_REFRESH_RECOVERIES) { recoveryIndex ->
+                        val refreshed = api.refreshAccessToken(pending)
+                        AuthLifecycleLog.event(
+                            "refresh_response_received",
+                            pending,
+                            statusCode = 200,
+                        )
+                        val saved = sessionStore.saveRefreshedSessionIfCurrent(pending, refreshed)
+                        if (!saved) {
+                            val latest = session.first()
+                            _authRefreshState.value = AuthRefreshState.Idle
+                            AuthLifecycleLog.event(
+                                "refresh_result_discarded_session_changed",
+                                latest,
                             )
-                        throw CatalogException(
-                            502,
-                            "Refresh recovery returned an expired access token",
-                        )
-                    }
-                    pending =
-                        sessionStore.beginRefreshAttempt(
-                            persisted,
-                            UUID.randomUUID().toString(),
-                        )
-                            ?: run {
-                                _authRefreshState.value = AuthRefreshState.Idle
-                                return@withLock session.first()
+                            return@withLock latest?.takeIf {
+                                it.serverUrl == expected.serverUrl && it.userId == expected.userId
                             }
-                    _authRefreshState.value = AuthRefreshState.Refreshing(pending)
-                    AuthLifecycleLog.event("refresh_recovery_rotation_started", pending)
+                        }
+                        val persisted = refreshed.copy(refreshAttemptId = null)
+                        AuthLifecycleLog.event(
+                            "refresh_succeeded",
+                            persisted,
+                            attemptId = pending.refreshAttemptId,
+                        )
+                        val expiresAt = persisted.accessExpiresAtMillis
+                        if (
+                            expiresAt == null ||
+                                expiresAt > System.currentTimeMillis() + REFRESH_EXPIRY_SKEW_MILLIS
+                        ) {
+                            _authRefreshState.value = AuthRefreshState.Idle
+                            return@withLock persisted
+                        }
+                        if (recoveryIndex == MAX_CACHED_REFRESH_RECOVERIES - 1) {
+                            _authRefreshState.value =
+                                AuthRefreshState.TemporarilyUnavailable(
+                                    persisted,
+                                    "ExpiredRecoveredAccessToken",
+                                )
+                            throw CatalogException(
+                                502,
+                                "Refresh recovery returned an expired access token",
+                            )
+                        }
+                        pending =
+                            sessionStore.beginRefreshAttempt(
+                                persisted,
+                                UUID.randomUUID().toString(),
+                            )
+                                ?: run {
+                                    _authRefreshState.value = AuthRefreshState.Idle
+                                    return@withLock session.first()
+                                }
+                        _authRefreshState.value = AuthRefreshState.Refreshing(pending)
+                        AuthLifecycleLog.event("refresh_recovery_rotation_started", pending)
+                    }
+                    error("Refresh recovery loop completed without a result")
                 }
-                error("Refresh recovery loop completed without a result")
-            } catch (error: CatalogException) {
+            refresh.getOrElse { failure ->
+                val error = failure as? Exception ?: throw failure
+                if (error !is CatalogException) {
+                    val cancelled = error is CancellationException
+                    val recentSession = session.first() ?: pending
+                    val errorType = error::class.java.simpleName
+                    _authRefreshState.value =
+                        AuthRefreshState.TemporarilyUnavailable(
+                            recentSession,
+                            if (cancelled) "RefreshCancelled" else errorType,
+                        )
+                    AuthLifecycleLog.event(
+                        if (cancelled) "refresh_cancelled_retryable"
+                        else "refresh_failed_retryable",
+                        recentSession,
+                        errorType = errorType,
+                    )
+                    throw error
+                }
                 if (error.statusCode == 401) {
                     _authRefreshState.value = AuthRefreshState.Rejected(pending)
                     val cleared = clearSessionLocalStateIfCurrent(pending, "refresh_rejected")
@@ -824,30 +851,6 @@ class CatalogRepository(
                     throw error
                 }
                 null
-            } catch (error: CancellationException) {
-                _authRefreshState.value =
-                    AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        "RefreshCancelled",
-                    )
-                AuthLifecycleLog.event(
-                    "refresh_cancelled_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
-                )
-                throw error
-            } catch (error: Exception) {
-                _authRefreshState.value =
-                    AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        error::class.java.simpleName,
-                    )
-                AuthLifecycleLog.event(
-                    "refresh_failed_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
-                )
-                throw error
             }
         }
 
@@ -1856,6 +1859,9 @@ class CatalogRepository(
 
     override suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) =
         sessionStore.saveCheckForUpdatesOnStartup(enabled)
+
+    override suspend fun saveUpdateChannel(channel: UpdateChannel) =
+        sessionStore.saveUpdateChannel(channel)
 
     fun syncplayManager(session: AuthSession): SyncplayManager =
         SyncplaySession.manager(

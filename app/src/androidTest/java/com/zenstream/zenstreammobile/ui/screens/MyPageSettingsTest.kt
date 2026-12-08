@@ -9,10 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +29,7 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
 import com.zenstream.zenstreammobile.data.MobileMusicQuality
 import com.zenstream.zenstreammobile.data.MobileVideoQuality
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -357,8 +361,85 @@ class MyPageSettingsTest {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.onNodeWithText(context.getString(R.string.interface_language)).performClick()
+        composeRule
+            .onNode(
+                hasText(context.getString(R.string.interface_language_automatic)) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+            )
+            .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.language_japanese)).performClick()
         composeRule.runOnIdle { assertEquals(InterfaceLocaleMode.Japanese, selected) }
+    }
+
+    @Test
+    fun metadataLanguageSheetCanSelectAndClearAnExplicitPreference() {
+        var selected by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            ZenStreamTheme {
+                MetadataLanguageSelector(
+                    languages = listOf("en", "ja"),
+                    selected = selected,
+                    effective = "ja",
+                    enabled = true,
+                    onChange = { selected = it },
+                )
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val row =
+            composeRule.onNodeWithText(context.getString(R.string.preferred_metadata_language))
+        row.performClick()
+        composeRule.onNodeWithText("en").performClick()
+        composeRule.runOnIdle { assertEquals("en", selected) }
+
+        row.performClick()
+        val automatic = context.getString(R.string.metadata_language_automatic, "ja")
+        composeRule.onNodeWithText(automatic).performClick()
+        composeRule.runOnIdle { assertEquals(null, selected) }
+    }
+
+    @Test
+    fun updatesPageShowsTheSelectedChannelInItsBottomSheet() {
+        var state by mutableStateOf(SettingsUiState())
+        composeRule.setContent {
+            ZenStreamTheme {
+                MyPageSettingsContent(
+                    section = MyPageSettingsSection.Updates,
+                    state = state,
+                    onInterfaceLocaleChange = {},
+                    onMetadataLanguageChange = {},
+                    onPlaybackPreferenceChange = { _, _ -> },
+                    onPlayerEngineChange = {},
+                    onMpvVideoOutputChange = {},
+                    onMpvVideoProfileChange = {},
+                    onMpvVideoScalerChange = {},
+                    onShowDebugIconChange = {},
+                    onAutoplayNextEpisodeChange = {},
+                    onAutomaticPictureInPictureChange = {},
+                    onCheckForUpdatesOnStartupChange = {},
+                    onWatchHistoryChange = {},
+                    onClearWatchHistory = {},
+                    onSubtitleChange = {},
+                    onUpdateChannelChange = { state = state.copy(updateChannel = it) },
+                )
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val channelRow = composeRule.onNodeWithText(context.getString(R.string.update_channel))
+        val preview = context.getString(R.string.update_channel_preview)
+        channelRow.performClick()
+        composeRule.onNodeWithText(preview).performClick()
+        composeRule.runOnIdle { assertEquals(UpdateChannel.PREVIEW, state.updateChannel) }
+
+        channelRow.performClick()
+        composeRule
+            .onNode(
+                hasText(preview) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+            )
+            .assertIsDisplayed()
     }
 
     @Test

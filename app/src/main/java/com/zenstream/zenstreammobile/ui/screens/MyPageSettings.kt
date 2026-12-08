@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +44,7 @@ import com.zenstream.zenstreammobile.data.InterfaceLocaleMode
 import com.zenstream.zenstreammobile.data.MobileMusicQuality
 import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackLanguageOption
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -56,6 +55,10 @@ import com.zenstream.zenstreammobile.ui.SettingsUiState
 import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
 import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
+import com.zenstream.zenstreammobile.ui.components.SettingsChoiceSelector
+
+private const val SUBTITLE_SERIF = "serif"
+private const val SUBTITLE_MONO = "mono"
 
 internal enum class MyPageSettingsSection {
     Appearance,
@@ -241,6 +244,7 @@ internal fun MyPageSettingsContent(
     onSubtitleChange: (SubtitleStyle.() -> SubtitleStyle) -> Unit,
     appUpdateCheckStatus: AppUpdateCheckStatus = AppUpdateCheckStatus.NOT_CHECKED,
     onCheckForUpdates: () -> Unit = {},
+    onUpdateChannelChange: (UpdateChannel) -> Unit = {},
 ) {
     when (section) {
         MyPageSettingsSection.Home -> Unit
@@ -332,7 +336,7 @@ internal fun MyPageSettingsContent(
                     onCheckedChange = onWifiOnlyStreamingChange,
                 )
                 Spacer(Modifier.height(16.dp))
-                MobileQualitySelector(
+                SettingsChoiceSelector(
                     title = stringResource(R.string.mobile_music_quality),
                     selected = state.mobileStreamingSettings.music,
                     options =
@@ -346,7 +350,7 @@ internal fun MyPageSettingsContent(
                     onChange = onMobileMusicQualityChange,
                 )
                 Spacer(Modifier.height(16.dp))
-                MobileQualitySelector(
+                SettingsChoiceSelector(
                     title = stringResource(R.string.mobile_video_quality),
                     selected = state.mobileStreamingSettings.video,
                     options =
@@ -435,6 +439,17 @@ internal fun MyPageSettingsContent(
 
         MyPageSettingsSection.Updates ->
             SettingsSectionContent {
+                SettingsChoiceSelector(
+                    title = stringResource(R.string.update_channel),
+                    selected = state.updateChannel,
+                    options =
+                        mapOf(
+                            UpdateChannel.STABLE to stringResource(R.string.update_channel_stable),
+                            UpdateChannel.PREVIEW to
+                                stringResource(R.string.update_channel_preview),
+                        ),
+                    onChange = onUpdateChannelChange,
+                )
                 SettingSwitchRow(
                     title = stringResource(R.string.check_for_updates_on_startup),
                     supporting = stringResource(R.string.check_for_updates_on_startup_description),
@@ -577,35 +592,19 @@ internal fun InterfaceLanguageSelector(
     enabled: Boolean,
     onChange: (InterfaceLocaleMode) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel =
-        when (selected) {
-            InterfaceLocaleMode.Automatic -> stringResource(R.string.interface_language_automatic)
-            InterfaceLocaleMode.English -> stringResource(R.string.language_english)
-            InterfaceLocaleMode.Japanese -> stringResource(R.string.language_japanese)
-        }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.interface_language),
-        supporting = selectedLabel,
+        selected = selected,
+        options =
+            mapOf(
+                InterfaceLocaleMode.Automatic to
+                    stringResource(R.string.interface_language_automatic),
+                InterfaceLocaleMode.English to stringResource(R.string.language_english),
+                InterfaceLocaleMode.Japanese to stringResource(R.string.language_japanese),
+            ),
         enabled = enabled,
-        onClick = { expanded = true },
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        listOf(
-                InterfaceLocaleMode.Automatic to R.string.interface_language_automatic,
-                InterfaceLocaleMode.English to R.string.language_english,
-                InterfaceLocaleMode.Japanese to R.string.language_japanese,
-            )
-            .forEach { (mode, label) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    onClick = {
-                        onChange(mode)
-                        expanded = false
-                    },
-                )
-            }
-    }
 }
 
 @Composable
@@ -616,31 +615,16 @@ internal fun MetadataLanguageSelector(
     enabled: Boolean,
     onChange: (String?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    val automatic = stringResource(R.string.metadata_language_automatic, effective)
+    val choices = mapOf<String?, String>(null to automatic) + languages.associateWith { it }
+    SettingsChoiceSelector(
         title = stringResource(R.string.preferred_metadata_language),
-        supporting = selected ?: stringResource(R.string.metadata_language_automatic, effective),
+        selected = selected,
+        options = choices,
         enabled = enabled,
-        onClick = { expanded = true },
+        selectedLabel = selected ?: automatic,
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.metadata_language_automatic, effective)) },
-            onClick = {
-                onChange(null)
-                expanded = false
-            },
-        )
-        languages.forEach { language ->
-            DropdownMenuItem(
-                text = { Text(language) },
-                onClick = {
-                    onChange(language)
-                    expanded = false
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -652,105 +636,36 @@ internal fun PlaybackLanguageSelector(
     enabled: Boolean,
     onChange: (String?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel =
-        when {
-            selected == null -> stringResource(R.string.language_automatic)
-            selected == "off" -> stringResource(R.string.subtitles_off)
-            else ->
-                options.firstOrNull { it.value == selected }?.label
-                    ?: stringResource(R.string.language_automatic)
+    val automatic = stringResource(R.string.language_automatic)
+    val off = stringResource(R.string.subtitles_off)
+    val choices =
+        buildMap<String?, String> {
+            put(null, automatic)
+            options.forEach { put(it.value, it.label) }
+            if (offAllowed) put("off", off)
         }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = title,
-        supporting = selectedLabel,
+        selected = selected,
+        options = choices,
         enabled = enabled,
-        onClick = { expanded = true },
+        selectedLabel = if (selected == "off") off else choices[selected] ?: automatic,
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.language_automatic)) },
-            onClick = {
-                onChange(null)
-                expanded = false
-            },
-        )
-        options.forEach { option ->
-            DropdownMenuItem(
-                text = { Text(option.label) },
-                onClick = {
-                    onChange(option.value)
-                    expanded = false
-                },
-            )
-        }
-        if (offAllowed) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.subtitles_off)) },
-                onClick = {
-                    onChange("off")
-                    expanded = false
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun <T> MobileQualitySelector(
-    title: String,
-    selected: T,
-    options: Map<T, String>,
-    onChange: (T) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
-        title = title,
-        supporting = options.getValue(selected),
-        onClick = { expanded = true },
-    )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        options.forEach { (option, label) ->
-            DropdownMenuItem(
-                text = { Text(label) },
-                onClick = {
-                    expanded = false
-                    onChange(option)
-                },
-            )
-        }
-    }
 }
 
 @Composable
 private fun EngineSelector(selected: PlayerEngine, onChange: (PlayerEngine) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.player_engine),
-        supporting =
-            if (selected == PlayerEngine.MEDIA3) {
-                stringResource(R.string.player_engine_media3)
-            } else {
-                stringResource(R.string.player_engine_mpv)
-            },
-        onClick = { expanded = true },
+        selected = selected,
+        options =
+            mapOf(
+                PlayerEngine.MEDIA3 to stringResource(R.string.player_engine_media3),
+                PlayerEngine.MPV to stringResource(R.string.player_engine_mpv),
+            ),
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_engine_media3)) },
-            onClick = {
-                onChange(PlayerEngine.MEDIA3)
-                expanded = false
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_engine_mpv)) },
-            onClick = {
-                onChange(PlayerEngine.MPV)
-                expanded = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -758,28 +673,12 @@ private fun MpvVideoOutputSelector(
     selected: MpvVideoOutput,
     onChange: (MpvVideoOutput) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.player_mpv_video_output),
-        supporting = mpvVideoOutputLabel(selected),
-        onClick = { expanded = true },
+        selected = selected,
+        options = MpvVideoOutput.entries.associateWith { mpvVideoOutputLabel(it) },
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_video_output_gpu)) },
-            onClick = {
-                onChange(MpvVideoOutput.GPU)
-                expanded = false
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_video_output_gpu_next)) },
-            onClick = {
-                onChange(MpvVideoOutput.GPU_NEXT)
-                expanded = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -787,28 +686,12 @@ private fun MpvVideoProfileSelector(
     selected: MpvVideoProfile,
     onChange: (MpvVideoProfile) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.player_mpv_profile),
-        supporting = mpvVideoProfileLabel(selected),
-        onClick = { expanded = true },
+        selected = selected,
+        options = MpvVideoProfile.entries.associateWith { mpvVideoProfileLabel(it) },
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_profile_fast)) },
-            onClick = {
-                onChange(MpvVideoProfile.FAST)
-                expanded = false
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_profile_gpu_hq)) },
-            onClick = {
-                onChange(MpvVideoProfile.GPU_HQ)
-                expanded = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -816,28 +699,12 @@ private fun MpvVideoScalerSelector(
     selected: MpvVideoScaler,
     onChange: (MpvVideoScaler) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.player_mpv_scaler),
-        supporting = mpvVideoScalerLabel(selected),
-        onClick = { expanded = true },
+        selected = selected,
+        options = MpvVideoScaler.entries.associateWith { mpvVideoScalerLabel(it) },
+        onChange = onChange,
     )
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_scaler_bilinear)) },
-            onClick = {
-                onChange(MpvVideoScaler.BILINEAR)
-                expanded = false
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.player_mpv_scaler_lanczos)) },
-            onClick = {
-                onChange(MpvVideoScaler.LANCZOS)
-                expanded = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -860,38 +727,6 @@ private fun mpvVideoScalerLabel(value: MpvVideoScaler): String =
         MpvVideoScaler.BILINEAR -> stringResource(R.string.player_mpv_scaler_bilinear)
         MpvVideoScaler.LANCZOS -> stringResource(R.string.player_mpv_scaler_lanczos)
     }
-
-@Composable
-private fun SettingChoiceRow(
-    title: String,
-    supporting: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = supporting,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Icon(
-            painter = painterResource(LucideR.drawable.lucide_ic_chevron_down),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
 
 @Composable
 private fun SettingSwitchRow(
@@ -987,28 +822,14 @@ internal fun SubtitleSettings(
     style: SubtitleStyle,
     onChange: (SubtitleStyle.() -> SubtitleStyle) -> Unit,
 ) {
-    var fontExpanded by remember { mutableStateOf(false) }
-    SettingChoiceRow(
+    SettingsChoiceSelector(
         title = stringResource(R.string.subtitle_font),
-        supporting = subtitleFontLabel(style.fontFamily),
-        onClick = { fontExpanded = true },
+        selected = style.fontFamily,
+        options =
+            listOf("sans", SUBTITLE_SERIF, SUBTITLE_MONO).associateWith { subtitleFontLabel(it) },
+        selectedLabel = subtitleFontLabel(style.fontFamily),
+        onChange = { family -> onChange { copy(fontFamily = family) } },
     )
-    DropdownMenu(expanded = fontExpanded, onDismissRequest = { fontExpanded = false }) {
-        listOf(
-                "sans" to R.string.subtitle_font_sans,
-                "serif" to R.string.subtitle_font_serif,
-                "mono" to R.string.subtitle_font_mono,
-            )
-            .forEach { (family, label) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    onClick = {
-                        onChange { copy(fontFamily = family) }
-                        fontExpanded = false
-                    },
-                )
-            }
-    }
     Spacer(Modifier.height(16.dp))
     SettingSwitchRow(
         title = stringResource(R.string.subtitle_bold),
@@ -1083,8 +904,8 @@ internal fun SubtitleSettings(
                 .getOrDefault(Color.White),
         fontFamily =
             when (style.fontFamily) {
-                "serif" -> FontFamily.Serif
-                "mono" -> FontFamily.Monospace
+                SUBTITLE_SERIF -> FontFamily.Serif
+                SUBTITLE_MONO -> FontFamily.Monospace
                 else -> FontFamily.SansSerif
             },
         fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
@@ -1098,8 +919,8 @@ internal fun SubtitleSettings(
 private fun subtitleFontLabel(family: String): String =
     stringResource(
         when (family) {
-            "serif" -> R.string.subtitle_font_serif
-            "mono" -> R.string.subtitle_font_mono
+            SUBTITLE_SERIF -> R.string.subtitle_font_serif
+            SUBTITLE_MONO -> R.string.subtitle_font_mono
             else -> R.string.subtitle_font_sans
         }
     )

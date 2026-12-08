@@ -99,6 +99,7 @@ class SessionStore(
         val continueVideoInMiniPlayer = booleanPreferencesKey("continue_video_in_miniplayer")
         val automaticPictureInPicture = booleanPreferencesKey("automatic_picture_in_picture")
         val checkForUpdatesOnStartup = booleanPreferencesKey("check_for_updates_on_startup")
+        val previewUpdatesEnabled = booleanPreferencesKey("preview_updates_enabled")
         val watchHistoryEnabled = booleanPreferencesKey("watch_history_enabled")
         val meteredAudioDataSaver = booleanPreferencesKey("metered_audio_data_saver")
         val wifiOnlyStreaming = booleanPreferencesKey("wifi_only_streaming")
@@ -182,6 +183,14 @@ class SessionStore(
 
     val checkForUpdatesOnStartup: Flow<Boolean> =
         dataStore.data.map { it[Keys.checkForUpdatesOnStartup] ?: true }.distinctUntilChanged()
+
+    val updateChannel: Flow<UpdateChannel> =
+        dataStore.data
+            .map {
+                if (it[Keys.previewUpdatesEnabled] == true) UpdateChannel.PREVIEW
+                else UpdateChannel.STABLE
+            }
+            .distinctUntilChanged()
 
     val mobileStreamingSettings: Flow<MobileStreamingSettings> =
         dataStore.data
@@ -478,6 +487,10 @@ class SessionStore(
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) {
         dataStore.edit { it[Keys.checkForUpdatesOnStartup] = enabled }
+    }
+
+    suspend fun saveUpdateChannel(channel: UpdateChannel) {
+        dataStore.edit { it[Keys.previewUpdatesEnabled] = channel == UpdateChannel.PREVIEW }
     }
 
     suspend fun saveWifiOnlyStreaming(enabled: Boolean) {

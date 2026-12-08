@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.ui.components.SettingsChoiceSelector
 import kotlinx.coroutines.launch
 
 @Composable
@@ -41,7 +42,6 @@ internal fun DownloadSettings(
             mutableStateOf(limit?.toDouble()?.div(OFFLINE_FREE_RESERVE)?.toString().orEmpty())
         }
     var invalid by remember { mutableStateOf(false) }
-    var profileMenu by remember { mutableStateOf(false) }
     val actions = LocalDownloadUi.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -55,33 +55,21 @@ internal fun DownloadSettings(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (profiles.size > 1)
-            Box {
-                OutlinedButton(
-                    onClick = { profileMenu = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(profile.displayName, Modifier.weight(1f))
-                    Icon(painterResource(LucideR.drawable.lucide_ic_chevron_down), null)
-                }
-                DropdownMenu(profileMenu, onDismissRequest = { profileMenu = false }) {
-                    profiles.forEach { saved ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    saved.displayName +
-                                        " · " +
-                                        android.net.Uri.parse(saved.serverUrl).host.orEmpty()
-                                )
-                            },
-                            onClick = {
-                                profileMenu = false
-                                scope.launch { runtime.connection.selectProfile(saved.id) }
-                            },
-                        )
-                    }
-                }
-            }
+        if (profiles.size > 1) {
+            SettingsChoiceSelector(
+                title = stringResource(R.string.profile),
+                selected = profile.id,
+                options =
+                    profiles.associate { saved ->
+                        val host = android.net.Uri.parse(saved.serverUrl).host
+                        saved.id to
+                            if (host.isNullOrBlank()) saved.displayName
+                            else "${saved.displayName} · $host"
+                    },
+                selectedLabel = profile.displayName,
+                onChange = { id -> scope.launch { runtime.connection.selectProfile(id) } },
+            )
+        }
         Text(
             stringResource(R.string.offline_connection_settings),
             style = MaterialTheme.typography.titleSmall,
