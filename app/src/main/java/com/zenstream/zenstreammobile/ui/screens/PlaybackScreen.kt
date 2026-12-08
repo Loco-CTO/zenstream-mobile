@@ -283,12 +283,14 @@ fun PlaybackScreen(
         syncplayState.active?.mediaGeneration,
         syncplayState.active?.timelineRevision,
         syncplayState.active?.playbackState,
+        syncplayState.active?.playbackRate,
         syncplayState.currentMember()?.watchingTogether,
         syncplayState.connected,
         syncplayState.recoveryEpoch,
         state.downloadSyncplayPrompt,
         state.loading,
         state.itemId,
+        state.engineInstance,
         playerVisible,
     ) {
         if (!playerVisible) {
@@ -480,6 +482,9 @@ fun PlaybackScreen(
     val watchingTogether = syncplayState.currentMember()?.watchingTogether == true
     val canControlPlayback =
         !watchingTogether || syncplayState.canControl(session?.userId.orEmpty())
+    val speedRoom =
+        syncplayState.active?.takeIf { watchingTogether && it.mediaItemId() == state.itemId }
+    val canChangeSpeed = speedRoom == null || (canControlPlayback && speedRoom.playbackRate != null)
     val waitingForSyncplayMembers =
         watchingTogether && syncplayWaitingForMembers(syncplayState.active, state.itemId)
     val showPlayerLoading =
@@ -796,6 +801,7 @@ fun PlaybackScreen(
                             PlayerMenuButton(
                                 LucideR.drawable.lucide_ic_gauge,
                                 stringResourceCompat(R.string.player_speed),
+                                enabled = canChangeSpeed,
                             ) {
                                 sheet = PlayerSheet.Speed
                             }
@@ -992,7 +998,7 @@ fun PlaybackScreen(
 
         if (!isInPictureInPictureMode && !miniPlayer)
             PlayerBottomSheet(
-                sheet = sheet,
+                sheet = sheet.takeUnless { it == PlayerSheet.Speed && !canChangeSpeed },
                 selectedSubtitle = state.selectedSubtitle,
                 selectedAudio = state.selectedAudio,
                 selectedQuality = state.selectedQuality,
@@ -1000,7 +1006,7 @@ fun PlaybackScreen(
                 audio = state.playback?.audioTracks.orEmpty(),
                 subtitles = state.playback?.subtitles.orEmpty(),
                 qualities = state.playback?.qualities.orEmpty(),
-                speed = state.engine.speed,
+                speed = if (speedRoom == null) state.engine.speed else speedRoom.playbackRate ?: 1f,
                 decoderPreference = state.engine.media3?.preference,
                 onVideoDecoder = {
                     vm.chooseVideoDecoder(it)

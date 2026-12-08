@@ -320,6 +320,8 @@ class PlaybackViewModel(
     private var pendingCompletionGeneration: Long? = null
     private var transitionInProgress = false
     private var syncplayTimelineKey: String? = null
+    private var syncplaySpeedRoomId: String? = null
+    private var personalPlaybackSpeed = 1f
     private var downloadRoomId: String? = null
     private var disconnectedAtRecoveryEpoch: Long? = null
     private var playbackPreference: PlaybackPreference? = null
@@ -339,7 +341,17 @@ class PlaybackViewModel(
     init {
         subtitleSelectionInitialized = hasInitialSubtitleSelection
         syncplay?.let { manager ->
-            viewModelScope.launch { manager.state.collect { updateDownloadSyncplayConnection(it) } }
+            viewModelScope.launch {
+                manager.state.collect { state ->
+                    if (
+                        state.active?.id != syncplaySpeedRoomId ||
+                            state.currentMember()?.watchingTogether != true
+                    ) {
+                        restorePersonalPlaybackSpeed()
+                    }
+                    updateDownloadSyncplayConnection(state)
+                }
+            }
         }
         viewModelScope.launch {
             val engineType = repository.playerEngine.first()
@@ -475,6 +487,7 @@ class PlaybackViewModel(
                                 downloadRoomId = null
                                 disconnectedAtRecoveryEpoch = null
                                 syncplayTimelineKey = null
+                                restorePersonalPlaybackSpeed()
                             }
                             _uiState.value =
                                 _uiState.value.copy(
@@ -1862,6 +1875,9 @@ class PlaybackViewModel(
     }
 
     private fun applySyncplayTimeline(room: SyncplayGroup, serverNow: Double) {
+        syncplaySpeedRoomId = room.id
+        val rate = room.playbackRate ?: 1f
+        playbackEngine?.let { if (it.state.value.speed != rate) it.setSpeed(rate) }
         val timeline = syncplayTimelineTarget(room, serverNow)
         val position = timeline.positionSeconds
         val current = currentPlayerPositionSeconds()
@@ -2077,7 +2093,37 @@ class PlaybackViewModel(
     fun subtitlePositionSeconds(): Double =
         playbackEngine?.currentPositionSeconds() ?: _uiState.value.engine.positionSeconds
 
-    fun setSpeed(value: Float) = playbackEngine?.setSpeed(value)
+    fun setSpeed(value: Float) {
+        if (_uiState.value.downloadSyncplayPrompt != null) return
+        val manager = syncplay.takeIf { OfflineNetworkPolicy.allowed }
+        val state = manager?.state?.value
+        val room =
+            state?.active?.takeIf {
+                it.itemId == currentItemId && state.currentMember()?.watchingTogether == true
+            }
+        if (room == null) {
+            personalPlaybackSpeed = value
+            playbackEngine?.setSpeed(value)
+            return
+        }
+        if (
+            room.playbackRate == null ||
+                room.playbackRate == value ||
+                !state.canControl(session?.userId.orEmpty())
+        )
+            return
+        viewModelScope.launch {
+            runSyncplayAction {
+                manager.command("speed", itemId = room.itemId, playbackRate = value)
+            }
+        }
+    }
+
+    private fun restorePersonalPlaybackSpeed() {
+        if (syncplaySpeedRoomId == null) return
+        syncplaySpeedRoomId = null
+        playbackEngine?.setSpeed(personalPlaybackSpeed)
+    }
 
     fun playPreviousEpisode() = transitionTo(_uiState.value.previousEpisode)
 

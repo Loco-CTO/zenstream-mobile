@@ -326,6 +326,15 @@ class PlaybackViewModelTest {
         assertEquals(13.0, current.positionSeconds, 0.0)
         assertTrue(current.shouldPlay)
         assertNull(current.startDelayMillis)
+
+        val faster = late.copy(playbackRate = 1.5f)
+        assertEquals(10.0, syncplayTimelineTarget(faster, 100.0).positionSeconds, 0.0)
+        assertEquals(14.5, syncplayTimelineTarget(faster, 103.0).positionSeconds, 0.0)
+        assertEquals(
+            12.0,
+            syncplayTimelineTarget(paused.copy(playbackRate = 0.5f), 110.0).positionSeconds,
+            0.0,
+        )
     }
 
     @Test
