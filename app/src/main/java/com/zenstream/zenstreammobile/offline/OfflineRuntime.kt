@@ -9,7 +9,6 @@ import androidx.room.withTransaction
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.audio.AudioServiceBridge
 import com.zenstream.zenstreammobile.data.CatalogApi
-import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AuthSession

@@ -2,7 +2,6 @@ package com.zenstream.zenstreammobile.offline
 
 import android.net.Uri
 import androidx.room.withTransaction
-import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.model.AuthSession
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream

@@ -76,7 +76,7 @@ internal fun UpdateDownloadAction(
                     quality = found.singleOrNull()?.asset?.quality ?: "original"
                 } catch (error: CancellationException) {
                     throw error
-                }  finally {
+                } finally {
                     busy = false
                 }
             }
@@ -222,7 +222,7 @@ internal fun UpdateDownloadAction(
                                 actions?.recoverNotifications?.invoke()
                             } catch (error: CancellationException) {
                                 throw error
-                            }  finally {
+                            } finally {
                                 busy = false
                             }
                         }

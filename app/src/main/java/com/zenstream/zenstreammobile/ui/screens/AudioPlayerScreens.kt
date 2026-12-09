@@ -393,7 +393,7 @@ fun NowPlayingScreen(
                 lyrics = repository.audioLyrics(session, current.id)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
-            }  finally {
+            } finally {
                 lyricsLoading = false
             }
         }
