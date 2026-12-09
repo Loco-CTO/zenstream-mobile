@@ -21,6 +21,7 @@ import com.zenstream.zenstreammobile.data.SyncplayManager
 import com.zenstream.zenstreammobile.data.VIDEO_ADAPTIVE_PROFILE
 import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.activeSubtitleCues
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.data.currentVideoNetworkHint
 import com.zenstream.zenstreammobile.data.initialVideoProfile
 import com.zenstream.zenstreammobile.data.isCurrentSubtitleRequest
@@ -1440,7 +1441,7 @@ class PlaybackViewModel(
                             "playback access refresh failed item=$currentItemId error=${error.message}",
                         )
                         recoverPlaybackAccess(
-                            (error as? CatalogException)?.statusCode,
+                            error.catalogStatusCode,
                             _uiState.value.engine.media3?.playWhenReady
                                 ?: _uiState.value.engine.isPlaying,
                         )

@@ -47,6 +47,7 @@ import com.zenstream.zenstreammobile.data.StreamingTransport
 import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.audioQueueScope
 import com.zenstream.zenstreammobile.data.audioQueueSnapshotFromJson
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.data.isStablePlaybackLeaseRenewal
 import com.zenstream.zenstreammobile.data.playbackUrlWithAccess
 import com.zenstream.zenstreammobile.data.toJson
@@ -1467,7 +1468,7 @@ class AudioPlaybackService : MediaLibraryService() {
                     return
                 }
             }
-            val status = (error as? CatalogException)?.statusCode
+            val status = error.catalogStatusCode
             val dataSaverUnavailable =
                 error is AudioDataSaverUnavailable ||
                     selectedStreamingPolicy?.profile != null && status in setOf(400, 409, 429, 503)
