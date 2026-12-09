@@ -849,9 +849,8 @@ class PlaybackViewModel(
         val source =
             try {
                 repository.playbackSource(account, itemId)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 return null
             }
         val stream =
@@ -911,9 +910,8 @@ class PlaybackViewModel(
         }
         return try {
             repository.videoStreamingProfiles(account).also { videoProfileCapabilities = now to it }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Older/slow servers keep existing Auto; this setting is not a strict data cap.
             emptySet()
         }
@@ -2162,9 +2160,8 @@ class PlaybackViewModel(
                     completedItemId,
                     completedState.engine.durationSeconds,
                 )
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Log.w(PLAYBACK_TAG, "remote playback completion could not be persisted", error)
             }
         }
