@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.math.min
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -439,10 +440,36 @@ class DownloadCoordinator(
                 )
                 cleanupMediaUpdates(session, profile.id)
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: TransferSuspended) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Explicit pause/cancel, offline mode, logout and account switching keep their state.
+            if (error is TransferSuspended) return
+            val latest = dao.transfer(profile.id, original.id) ?: return
+            if (latest.state in setOf("paused", "cancelled")) return
+            val terminal =
+                error is RepresentationChanged ||
+                    error is IllegalArgumentException ||
+                    error is IllegalStateException ||
+                    error is CatalogException && error.statusCode in setOf(400, 403, 404, 409, 422)
+            val auth = error is CatalogException && error.statusCode == 401
+            saveActive(
+                latest.copy(
+                    state = if (terminal) "failed" else if (auth) "paused" else "queued",
+                    attempt = latest.attempt + 1,
+                    nextAttemptMs =
+                        System.currentTimeMillis() +
+                            min(300000, 1000L shl min(latest.attempt + 1, 8)),
+                    error =
+                        when {
+                            error is RepresentationChanged -> "source_changed"
+                            auth -> "authentication_required"
+                            else ->
+                                error.message?.take(160) ?: "Download failed. Retry when connected."
+                        },
+                    reserved = if (terminal || auth) 0 else latest.reserved,
+                ),
+                allowSkip = true,
+            )
         }
     }
 
@@ -523,12 +550,16 @@ class DownloadCoordinator(
             }) {
             val selection = JSONObject(transfer.options).optString("updateSelectionId")
             if (selection.isNotBlank()) {
-                try {
-                    request(session, "/api/offline/selections/$selection", "DELETE", null)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: CatalogException) {
-                    if (error.statusCode != 404) continue
+                val error =
+                    runCatching {
+                            request(session, "/api/offline/selections/$selection", "DELETE", null)
+                        }
+                        .exceptionOrNull()
+                when (error) {
+                    null -> Unit
+                    is CatalogException -> if (error.statusCode != 404) continue
+                    is IOException -> continue
+                    else -> throw error
                 }
             }
             database.withTransaction {

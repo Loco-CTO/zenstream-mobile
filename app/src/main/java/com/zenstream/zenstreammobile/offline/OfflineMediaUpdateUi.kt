@@ -74,8 +74,9 @@ internal fun UpdateDownloadAction(
                     previews = found
                     chosenSource = found.singleOrNull()?.source
                     quality = found.singleOrNull()?.asset?.quality ?: "original"
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    failed = true
                 } finally {
                     busy = false
                 }
@@ -220,8 +221,9 @@ internal fun UpdateDownloadAction(
                                 DownloadExecution.start(context, profile.id)
                                 open = false
                                 actions?.recoverNotifications?.invoke()
-                            } catch (error: CancellationException) {
-                                throw error
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                failed = true
                             } finally {
                                 busy = false
                             }

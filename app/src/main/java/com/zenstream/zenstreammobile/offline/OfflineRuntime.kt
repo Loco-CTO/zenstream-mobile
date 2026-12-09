@@ -233,8 +233,9 @@ class OfflineRuntime private constructor(context: Context) {
         val (profile, capabilities) = catalog.discover(session)
         try {
             catalog.syncLibraryNames(session, profile.id, network.libraries(session))
-        } catch (error: CancellationException) {
-            throw error
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // Library labels improve offline browsing but are not required to create a download.
         }
         require(options.optString("profile", "original") in downloadProfiles(spec, capabilities))
         require(spec.kind in setOf("catalog", "playlist"))
@@ -355,8 +356,10 @@ class OfflineRuntime private constructor(context: Context) {
             val syncPass =
                 try {
                     accountSync.reconcile(profile.id, session)
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    // Keep uncertain operations durable for the background retry.
+                    null
                 }
             val syncOutcome = syncPass?.outcomes?.get(operationToSync?.id)
             if (shouldFallbackToCatalogStateMutation(kind, syncOutcome)) {
@@ -454,8 +457,9 @@ class OfflineRuntime private constructor(context: Context) {
             known
                 ?: try {
                     catalog.discover(session).first
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    return null
                 }
         connection.selectProfile(profile.id)
         return profile to true
@@ -541,8 +545,9 @@ class OfflineRuntime private constructor(context: Context) {
             dao.requestStaleMetadataCheck(profile.id, System.currentTimeMillis() - 15 * 60_000L)
             try {
                 catalog.syncLibraryNames(session, profile.id, network.libraries(session))
-            } catch (error: CancellationException) {
-                throw error
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                // Keep the downloaded catalog usable if refreshing library labels fails.
             }
             database.withTransaction {
                 dao.resumeTransfersAfterIdentityChange(profile.id)
@@ -551,8 +556,10 @@ class OfflineRuntime private constructor(context: Context) {
             if (dao.pendingWorkCount(profile.id) > 0)
                 DownloadExecution.start(appContext, profile.id)
             DownloadExecution.scheduleReconciliationNow(appContext)
-        } catch (error: CancellationException) {
-            throw error
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // Keep local data available only under the last retained identity when the server is
+            // down.
         }
     }
 
@@ -665,8 +672,9 @@ class OfflineRuntime private constructor(context: Context) {
                         continue
                     }
                     mediaUpdates.enqueue(session, preview, source, asset.quality, true)
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    /* An unavailable representation must not block maintenance. */
                 }
             }
             if (database.offline().outdatedAssets(profile.id, 1).isNotEmpty())
