@@ -7,6 +7,11 @@ on:
         description: Exact candidate commit to validate
         required: true
         type: string
+      coverage_only:
+        description: Run only the jobs and steps needed to report coverage
+        required: false
+        default: false
+        type: boolean
       skip_coverage_upload:
         description: Skip the external coverage report for release validation
         required: false
@@ -26,11 +31,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  group: android-ci-${{ github.workflow }}-${{ inputs.coverage_only && inputs.candidate_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: ${{ !inputs.coverage_only }}
     runs-on: ubuntu-latest
     outputs:
       release_apk_artifact_id: ${{ steps.release-apk.outputs.artifact-id }}
@@ -256,4 +262,6 @@ jobs:
 
       - name: Upload combined Kotlin coverage
         if: ${{ !inputs.skip_coverage_upload }}
-        run: ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/kover/combined.xml --use-oidc
+        run: |
+          ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/kover/combined.xml --use-oidc \
+            --commit "$(git rev-parse HEAD)"
