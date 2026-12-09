@@ -202,10 +202,7 @@ internal fun OfflineSavedMusicScreen(
                 lyrics = runtime.audio.lyrics(profile.id, current.id)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                lyrics = null
-                lyricsFailed = true
-            } finally {
+            }  finally {
                 lyricsLoading = false
             }
         }

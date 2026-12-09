@@ -192,8 +192,6 @@ object DownloadExecution {
             }
         } catch (_: IllegalStateException) {
             false
-        } catch (_: SecurityException) {
-            false
         }
     }
 
@@ -343,8 +341,6 @@ object DownloadExecution {
                 identityVerified = true
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                delay(transferRetryDelay(++identityFailures).coerceAtMost(30_000L))
             }
         }
         if (!identityVerified) return
@@ -388,16 +384,6 @@ object DownloadExecution {
                 runtime.downloads.runOnce(session, profileId, updatesOnly)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                if (
-                    error is RepresentationChanged ||
-                        error is IllegalStateException ||
-                        error is com.zenstream.zenstreammobile.data.CatalogException &&
-                            error.statusCode in setOf(400, 401, 403, 404)
-                )
-                    return
-                delay(transferRetryDelay(++failures))
-                continue
             }
             failures = 0
             delay(2000)
@@ -573,10 +559,6 @@ class OfflineReconcileWorker(context: Context, params: WorkerParameters) :
             Result.success()
         } catch (_: TimeoutCancellationException) {
             Result.retry()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            Result.retry()
         }
     }
 }
@@ -606,8 +588,6 @@ class OfflineMediaUpdateWorker(context: Context, params: WorkerParameters) :
             Result.success()
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
-            Result.retry()
         }
     }
 

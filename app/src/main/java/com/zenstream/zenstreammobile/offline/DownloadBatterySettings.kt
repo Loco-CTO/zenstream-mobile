@@ -54,8 +54,6 @@ private fun openDownloadBatterySettings(context: Context) {
             return
         } catch (_: ActivityNotFoundException) {
             // Some Android builds omit a settings activity.
-        } catch (_: SecurityException) {
-            // Some builds restrict settings activities to system apps.
         }
     }
     Toast.makeText(context, R.string.download_battery_settings_unavailable, Toast.LENGTH_SHORT)

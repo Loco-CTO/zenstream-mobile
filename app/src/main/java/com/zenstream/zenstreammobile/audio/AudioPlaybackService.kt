@@ -1526,8 +1526,6 @@ class AudioPlaybackService : MediaLibraryService() {
                 repository.audioStreamingProfiles(account)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                throw AudioDataSaverUnavailable(error)
             }
         audioProfileCapabilities = Triple(scope, now + DATA_SAVER_CAPABILITY_TTL_MILLIS, profiles)
         return profiles

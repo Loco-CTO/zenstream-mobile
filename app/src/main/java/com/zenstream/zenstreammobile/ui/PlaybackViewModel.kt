@@ -851,8 +851,6 @@ class PlaybackViewModel(
                 repository.playbackSource(account, itemId)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                return null
             }
         val stream =
             preferredTrackIndex(
@@ -913,9 +911,6 @@ class PlaybackViewModel(
             repository.videoStreamingProfiles(account).also { videoProfileCapabilities = now to it }
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
-            // Older/slow servers keep existing Auto; this setting is not a strict data cap.
-            emptySet()
         }
     }
 
@@ -2164,8 +2159,6 @@ class PlaybackViewModel(
                 )
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                Log.w(PLAYBACK_TAG, "remote playback completion could not be persisted", error)
             }
         }
     }

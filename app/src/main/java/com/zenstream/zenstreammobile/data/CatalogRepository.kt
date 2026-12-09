@@ -577,23 +577,6 @@ class CatalogRepository(
                 errorType = error::class.java.simpleName,
             )
             throw error
-        } catch (error: Exception) {
-            if (_authRefreshState.value !is AuthRefreshState.Rejected) {
-                val currentSession = session.first()
-                if (currentSession != null) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
-                            currentSession,
-                            error::class.java.simpleName,
-                        )
-                }
-            }
-            AuthLifecycleLog.event(
-                "startup_account_refresh_failed",
-                session.first(),
-                errorType = error::class.java.simpleName,
-            )
-            throw error
         }
     }
 
@@ -720,18 +703,6 @@ class CatalogRepository(
                 try {
                     sessionStore.beginRefreshAttempt(current, UUID.randomUUID().toString())
                 } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
-                            current,
-                            error::class.java.simpleName,
-                        )
-                    AuthLifecycleLog.event(
-                        "refresh_attempt_persist_failed",
-                        current,
-                        errorType = error::class.java.simpleName,
-                    )
                     throw error
                 } ?: return@withLock null
             _authRefreshState.value = AuthRefreshState.Refreshing(pending)

@@ -330,8 +330,6 @@ class AppViewModel(
                 accountRefreshToken = restored.token
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                // The repository publishes a retryable auth state and retains the session.
             }
         }
     }
@@ -398,9 +396,6 @@ class AppViewModel(
                 repository.offline?.prepareForLogout(active, keepDownloadsLocked)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                AuthLifecycleLog.event("offline_logout_policy_failed")
-                return@launch
             }
         }
         if (active != null) runCatching { repository.revokeSession(active) }
@@ -470,11 +465,6 @@ class NotificationsViewModel(
                                 true
                             } catch (error: CancellationException) {
                                 throw error
-                            } catch (error: Exception) {
-                                if ((error as? CatalogException)?.statusCode == 401) {
-                                    repository.clearSessionIfCurrent(session)
-                                }
-                                false
                             }
                         } else {
                             false

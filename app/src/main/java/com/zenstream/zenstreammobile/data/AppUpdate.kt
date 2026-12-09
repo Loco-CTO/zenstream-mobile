@@ -30,8 +30,6 @@ internal suspend fun checkForUpdateBestEffort(updateSource: UpdateSource): AppUp
         updateSource.checkForUpdate()
     } catch (error: CancellationException) {
         throw error
-    } catch (_: Exception) {
-        null
     }
 
 class GitHubUpdateChecker(

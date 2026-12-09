@@ -444,33 +444,6 @@ class DownloadCoordinator(
             throw error
         } catch (_: TransferSuspended) {
             // Explicit pause/cancel, offline mode, logout and account switching keep their state.
-        } catch (error: Exception) {
-            val latest = dao.transfer(profile.id, original.id) ?: return
-            if (latest.state in setOf("paused", "cancelled")) return
-            val terminal =
-                error is RepresentationChanged ||
-                    error is IllegalArgumentException ||
-                    error is IllegalStateException ||
-                    error is CatalogException && error.statusCode in setOf(400, 403, 404, 409, 422)
-            val auth = error is CatalogException && error.statusCode == 401
-            saveActive(
-                latest.copy(
-                    state = if (terminal) "failed" else if (auth) "paused" else "queued",
-                    attempt = latest.attempt + 1,
-                    nextAttemptMs =
-                        System.currentTimeMillis() +
-                            min(300000, 1000L shl min(latest.attempt + 1, 8)),
-                    error =
-                        when {
-                            error is RepresentationChanged -> "source_changed"
-                            auth -> "authentication_required"
-                            else ->
-                                error.message?.take(160) ?: "Download failed. Retry when connected."
-                        },
-                    reserved = if (terminal || auth) 0 else latest.reserved,
-                ),
-                allowSkip = true,
-            )
         }
     }
 
@@ -557,8 +530,6 @@ class DownloadCoordinator(
                     throw error
                 } catch (error: CatalogException) {
                     if (error.statusCode != 404) continue
-                } catch (_: IOException) {
-                    continue
                 }
             }
             database.withTransaction {

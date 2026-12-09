@@ -180,29 +180,6 @@ internal constructor(
                             } catch (error: CancellationException) {
                                 currentCoroutineContext().ensureActive()
                                 Log.d(SYNCPLAY_LOG_TAG, "Syncplay recovery request timed out")
-                            } catch (error: Exception) {
-                                if (
-                                    error is SyncplayException &&
-                                        (error.statusCode in listOf(404, 410) ||
-                                            (error.statusCode == 403 &&
-                                                error.message == "Join this group first."))
-                                ) {
-                                    mutex.withLock {
-                                        _state.value.active?.let { end(it.id, Int.MAX_VALUE) }
-                                    }
-                                    return@launch
-                                }
-                                if (!syncplayFailureIsRetryable(error)) {
-                                    Log.w(
-                                        SYNCPLAY_LOG_TAG,
-                                        "Syncplay recovery stopped: ${error.javaClass.simpleName}",
-                                    )
-                                    return@launch
-                                }
-                                Log.d(
-                                    SYNCPLAY_LOG_TAG,
-                                    "Syncplay recovery retry: ${error.javaClass.simpleName}",
-                                )
                             }
                             delay(syncplayRecoveryRetryMillis(attempt++))
                         }
@@ -416,15 +393,6 @@ internal constructor(
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Exception) {
-            if (
-                syncplayFailureIsRetryable(error) ||
-                    (error is SyncplayException && error.statusCode in listOf(404, 409, 410))
-            ) {
-                requestRecovery()
-            }
-            notify(SyncplayNotification.Failure(SyncplayFailure.PLAYBACK))
-            throw error
         }
     }
 
@@ -571,26 +539,6 @@ internal constructor(
                 break
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                if (
-                    error is SyncplayException &&
-                        (error.statusCode in listOf(404, 410) ||
-                            (error.statusCode == 403 && error.message == "Join this group first."))
-                ) {
-                    mutex.withLock { end(report.room.id, Int.MAX_VALUE) }
-                    break
-                }
-                if (!syncplayFailureIsRetryable(error)) {
-                    Log.w(
-                        SYNCPLAY_LOG_TAG,
-                        "Syncplay presence stopped: ${error.javaClass.simpleName}",
-                    )
-                    report.delivery.complete(PresenceDelivery.SUPERSEDED)
-                    return
-                }
-                Log.d(SYNCPLAY_LOG_TAG, "Syncplay presence retry sequence=${sequenced.sequence}")
-                requestRecovery()
-                delay(syncplayRecoveryRetryMillis(attempt++))
             }
         }
         report.delivery.complete(PresenceDelivery.SUPERSEDED)
@@ -1107,6 +1055,4 @@ internal suspend fun <T> runSyncplayAction(action: suspend () -> T): T? =
         action()
     } catch (error: CancellationException) {
         throw error
-    } catch (_: Exception) {
-        null
     }

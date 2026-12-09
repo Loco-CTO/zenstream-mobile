@@ -197,23 +197,6 @@ class OfflineMetadataRefreshCoordinator(
             )
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Exception) {
-            val latest = dao.maintenance(profile.id, asset.id) ?: previous
-            dao.putMaintenance(
-                latest.copy(
-                    lastChecked = now,
-                    attempts = previous.attempts + 1,
-                    nextAttempt =
-                        now +
-                            (60_000L shl previous.attempts.coerceAtMost(8)).coerceAtMost(
-                                6 * 60 * 60_000L
-                            ),
-                    error =
-                        if (error is AttachmentNetworkDeferred) "waiting_for_network"
-                        else "check_failed",
-                )
-            )
-            if (error is CatalogException && error.statusCode == 401) throw error
         }
     }
 
