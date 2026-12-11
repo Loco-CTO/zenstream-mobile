@@ -379,9 +379,10 @@ internal constructor(
 
     suspend fun command(
         action: String,
-        position: Double,
-        playing: Boolean,
+        position: Double? = null,
+        playing: Boolean? = null,
         itemId: String? = null,
+        playbackRate: Float? = null,
     ) = commandMutex.withLock {
         val active = mutex.withLock { _state.value.active } ?: return@withLock
         val operationId = java.util.UUID.randomUUID().toString()
@@ -393,10 +394,11 @@ internal constructor(
                             participant(),
                             active,
                             action,
-                            position.coerceAtLeast(0.0),
+                            position?.coerceAtLeast(0.0),
                             playing,
                             itemId,
                             operationId,
+                            playbackRate,
                         )
                     mutex.withLock { adopt(result) }
                 } catch (error: SyncplayException) {
@@ -409,10 +411,11 @@ internal constructor(
                             participant(),
                             latest,
                             action,
-                            position.coerceAtLeast(0.0),
+                            position?.coerceAtLeast(0.0),
                             playing,
                             itemId,
                             operationId,
+                            playbackRate,
                         )
                     mutex.withLock { adopt(result) }
                 }
