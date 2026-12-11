@@ -49,14 +49,12 @@ private fun openDownloadBatterySettings(context: Context) {
     val optimizationList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     val targets = listOf(appDetails, optimizationList)
     for (intent in targets) {
-        try {
+        val launch = runCatching {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        } catch (_: ActivityNotFoundException) {
-            // Some Android builds omit a settings activity.
-        } catch (_: SecurityException) {
-            // Some builds restrict settings activities to system apps.
         }
+        val error = launch.exceptionOrNull() ?: return
+        // Some Android builds omit or restrict a settings activity.
+        if (error !is ActivityNotFoundException && error !is SecurityException) throw error
     }
     Toast.makeText(context, R.string.download_battery_settings_unavailable, Toast.LENGTH_SHORT)
         .show()

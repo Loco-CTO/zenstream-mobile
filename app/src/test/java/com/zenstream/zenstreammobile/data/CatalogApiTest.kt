@@ -31,6 +31,13 @@ class CatalogApiTest {
     private val api = CatalogApi()
 
     @Test
+    fun distinguishesCatalogHttpErrorsFromUnexpectedFailures() {
+        assertEquals(401, CatalogException(401, "Session expired").catalogStatusCode)
+        assertEquals(503, CatalogException(503, "Temporarily unavailable").catalogStatusCode)
+        assertNull(IllegalStateException("Unexpected failure").catalogStatusCode)
+    }
+
+    @Test
     fun parsesPagedPlaylistAndSourceMembership() {
         val payload =
             JSONObject()

@@ -28,9 +28,8 @@ interface UpdateSource {
 internal suspend fun checkForUpdateBestEffort(updateSource: UpdateSource): AppUpdate? =
     try {
         updateSource.checkForUpdate()
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
         null
     }
 

@@ -3,8 +3,8 @@ package com.zenstream.zenstreammobile.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.MusicDataSource
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.MusicAlbumData
@@ -57,7 +57,7 @@ class MusicAlbumViewModel(
                 throw error
             } catch (error: Throwable) {
                 if (requestedGeneration != generation) return@launch
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 _uiState.update { it.copy(loading = false, error = true) }
@@ -108,7 +108,7 @@ class MusicAlbumViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 applyResult(previous)
@@ -172,7 +172,7 @@ class MusicArtistViewModel(
                 throw error
             } catch (error: Throwable) {
                 if (requestedGeneration != generation) return@launch
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 _uiState.update { it.copy(loading = false, error = true) }
@@ -211,7 +211,7 @@ class MusicArtistViewModel(
                 throw error
             } catch (error: Throwable) {
                 if (requestedGeneration != generation) return@launch
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 _uiState.update { it.copy(tracksLoading = false, tracksError = true) }
@@ -239,7 +239,7 @@ class MusicArtistViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 _uiState.update {
@@ -265,7 +265,7 @@ class MusicArtistViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if ((error as? CatalogException)?.statusCode == 401) {
+                if (error.catalogStatusCode == 401) {
                     repository.clearSessionIfCurrent(session)
                 }
                 _uiState.update {

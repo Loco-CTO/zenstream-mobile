@@ -328,9 +328,8 @@ class AppViewModel(
                 val restored = repository.refreshCurrentAccount()
                 lastKnownSession.value = restored
                 accountRefreshToken = restored.token
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 // The repository publishes a retryable auth state and retains the session.
             }
         }
@@ -396,9 +395,8 @@ class AppViewModel(
         if (active != null) {
             try {
                 repository.offline?.prepareForLogout(active, keepDownloadsLocked)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 AuthLifecycleLog.event("offline_logout_policy_failed")
                 return@launch
             }
@@ -468,9 +466,8 @@ class NotificationsViewModel(
                             try {
                                 repository.markAllNotificationsRead(session)
                                 true
-                            } catch (error: CancellationException) {
-                                throw error
                             } catch (error: Exception) {
+                                if (error is CancellationException) throw error
                                 if ((error as? CatalogException)?.statusCode == 401) {
                                     repository.clearSessionIfCurrent(session)
                                 }

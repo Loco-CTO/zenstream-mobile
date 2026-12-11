@@ -555,46 +555,49 @@ class CatalogRepository(
         val current = session.first() ?: error("Authentication required")
         AuthLifecycleLog.event("startup_account_refresh_started", current)
         _authRefreshState.value = AuthRefreshState.Refreshing(current)
-        return try {
-            val refreshed =
-                authenticatedCatalogRequest(current) { value -> api.refreshAccount(value) }
-            val saved =
-                sessionStore.saveSessionIfCurrent(current, refreshed) ||
-                    sessionStore.saveSessionIfCurrent(refreshed, refreshed)
-            if (!saved) {
-                _authRefreshState.value = AuthRefreshState.Idle
-                throw IllegalStateException("Authentication session changed during restoration")
-            }
-            _authRefreshState.value = AuthRefreshState.Idle
-            AuthLifecycleLog.event("startup_account_refresh_completed", refreshed)
-            refreshed
-        } catch (error: CancellationException) {
-            _authRefreshState.value =
-                AuthRefreshState.TemporarilyUnavailable(current, "RefreshCancelled")
-            AuthLifecycleLog.event(
-                "startup_account_refresh_cancelled",
-                current,
-                errorType = error::class.java.simpleName,
-            )
-            throw error
-        } catch (error: Exception) {
-            if (_authRefreshState.value !is AuthRefreshState.Rejected) {
-                val currentSession = session.first()
-                if (currentSession != null) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
-                            currentSession,
-                            error::class.java.simpleName,
-                        )
+        return runCatching {
+                val refreshed =
+                    authenticatedCatalogRequest(current) { value -> api.refreshAccount(value) }
+                val saved =
+                    sessionStore.saveSessionIfCurrent(current, refreshed) ||
+                        sessionStore.saveSessionIfCurrent(refreshed, refreshed)
+                if (!saved) {
+                    _authRefreshState.value = AuthRefreshState.Idle
+                    throw IllegalStateException("Authentication session changed during restoration")
                 }
+                _authRefreshState.value = AuthRefreshState.Idle
+                AuthLifecycleLog.event("startup_account_refresh_completed", refreshed)
+                refreshed
             }
-            AuthLifecycleLog.event(
-                "startup_account_refresh_failed",
-                session.first(),
-                errorType = error::class.java.simpleName,
-            )
-            throw error
-        }
+            .onFailure { error ->
+                if (error !is Exception) return@onFailure
+                if (error is CancellationException) {
+                    _authRefreshState.value =
+                        AuthRefreshState.TemporarilyUnavailable(current, "RefreshCancelled")
+                    AuthLifecycleLog.event(
+                        "startup_account_refresh_cancelled",
+                        current,
+                        errorType = error::class.java.simpleName,
+                    )
+                    return@onFailure
+                }
+                if (_authRefreshState.value !is AuthRefreshState.Rejected) {
+                    val currentSession = session.first()
+                    if (currentSession != null) {
+                        _authRefreshState.value =
+                            AuthRefreshState.TemporarilyUnavailable(
+                                currentSession,
+                                error::class.java.simpleName,
+                            )
+                    }
+                }
+                AuthLifecycleLog.event(
+                    "startup_account_refresh_failed",
+                    session.first(),
+                    errorType = error::class.java.simpleName,
+                )
+            }
+            .getOrThrow()
     }
 
     suspend fun uploadAvatar(
@@ -717,23 +720,23 @@ class CatalogRepository(
                 return@withLock current
             }
             var pending =
-                try {
-                    sessionStore.beginRefreshAttempt(current, UUID.randomUUID().toString())
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
+                runCatching {
+                        sessionStore.beginRefreshAttempt(current, UUID.randomUUID().toString())
+                    }
+                    .onFailure { error ->
+                        if (error !is Exception || error is CancellationException) return@onFailure
+                        _authRefreshState.value =
+                            AuthRefreshState.TemporarilyUnavailable(
+                                current,
+                                error::class.java.simpleName,
+                            )
+                        AuthLifecycleLog.event(
+                            "refresh_attempt_persist_failed",
                             current,
-                            error::class.java.simpleName,
+                            errorType = error::class.java.simpleName,
                         )
-                    AuthLifecycleLog.event(
-                        "refresh_attempt_persist_failed",
-                        current,
-                        errorType = error::class.java.simpleName,
-                    )
-                    throw error
-                } ?: return@withLock null
+                    }
+                    .getOrThrow() ?: return@withLock null
             _authRefreshState.value = AuthRefreshState.Refreshing(pending)
             AuthLifecycleLog.event("refresh_started", pending)
             val refresh =

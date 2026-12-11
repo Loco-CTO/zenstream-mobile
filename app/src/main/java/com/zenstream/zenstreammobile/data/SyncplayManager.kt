@@ -177,32 +177,34 @@ internal constructor(
                                     )
                                 }
                                 return@launch
-                            } catch (error: CancellationException) {
-                                currentCoroutineContext().ensureActive()
-                                Log.d(SYNCPLAY_LOG_TAG, "Syncplay recovery request timed out")
                             } catch (error: Exception) {
-                                if (
-                                    error is SyncplayException &&
-                                        (error.statusCode in listOf(404, 410) ||
-                                            (error.statusCode == 403 &&
-                                                error.message == "Join this group first."))
-                                ) {
-                                    mutex.withLock {
-                                        _state.value.active?.let { end(it.id, Int.MAX_VALUE) }
+                                if (error is CancellationException) {
+                                    currentCoroutineContext().ensureActive()
+                                    Log.d(SYNCPLAY_LOG_TAG, "Syncplay recovery request timed out")
+                                } else {
+                                    if (
+                                        error is SyncplayException &&
+                                            (error.statusCode in listOf(404, 410) ||
+                                                (error.statusCode == 403 &&
+                                                    error.message == "Join this group first."))
+                                    ) {
+                                        mutex.withLock {
+                                            _state.value.active?.let { end(it.id, Int.MAX_VALUE) }
+                                        }
+                                        return@launch
                                     }
-                                    return@launch
-                                }
-                                if (!syncplayFailureIsRetryable(error)) {
-                                    Log.w(
+                                    if (!syncplayFailureIsRetryable(error)) {
+                                        Log.w(
+                                            SYNCPLAY_LOG_TAG,
+                                            "Syncplay recovery stopped: ${error.javaClass.simpleName}",
+                                        )
+                                        return@launch
+                                    }
+                                    Log.d(
                                         SYNCPLAY_LOG_TAG,
-                                        "Syncplay recovery stopped: ${error.javaClass.simpleName}",
+                                        "Syncplay recovery retry: ${error.javaClass.simpleName}",
                                     )
-                                    return@launch
                                 }
-                                Log.d(
-                                    SYNCPLAY_LOG_TAG,
-                                    "Syncplay recovery retry: ${error.javaClass.simpleName}",
-                                )
                             }
                             delay(syncplayRecoveryRetryMillis(attempt++))
                         }
@@ -384,51 +386,51 @@ internal constructor(
     ) = commandMutex.withLock {
         val active = mutex.withLock { _state.value.active } ?: return@withLock
         val operationId = java.util.UUID.randomUUID().toString()
-        try {
-            try {
-                val result =
-                    api.command(
-                        session,
-                        participant(),
-                        active,
-                        action,
-                        position?.coerceAtLeast(0.0),
-                        playing,
-                        itemId,
-                        operationId,
-                        playbackRate,
-                    )
-                mutex.withLock { adopt(result) }
-            } catch (error: SyncplayException) {
-                if (error.statusCode != 409) throw error
-                val latest = api.group(session, participant(), active.id)
-                mutex.withLock { adopt(latest) }
-                val result =
-                    api.command(
-                        session,
-                        participant(),
-                        latest,
-                        action,
-                        position?.coerceAtLeast(0.0),
-                        playing,
-                        itemId,
-                        operationId,
-                        playbackRate,
-                    )
-                mutex.withLock { adopt(result) }
+        runCatching {
+                try {
+                    val result =
+                        api.command(
+                            session,
+                            participant(),
+                            active,
+                            action,
+                            position?.coerceAtLeast(0.0),
+                            playing,
+                            itemId,
+                            operationId,
+                            playbackRate,
+                        )
+                    mutex.withLock { adopt(result) }
+                } catch (error: SyncplayException) {
+                    if (error.statusCode != 409) throw error
+                    val latest = api.group(session, participant(), active.id)
+                    mutex.withLock { adopt(latest) }
+                    val result =
+                        api.command(
+                            session,
+                            participant(),
+                            latest,
+                            action,
+                            position?.coerceAtLeast(0.0),
+                            playing,
+                            itemId,
+                            operationId,
+                            playbackRate,
+                        )
+                    mutex.withLock { adopt(result) }
+                }
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (
-                syncplayFailureIsRetryable(error) ||
-                    (error is SyncplayException && error.statusCode in listOf(404, 409, 410))
-            ) {
-                requestRecovery()
+            .onFailure { error ->
+                if (error !is Exception || error is CancellationException) return@onFailure
+                if (
+                    syncplayFailureIsRetryable(error) ||
+                        (error is SyncplayException && error.statusCode in listOf(404, 409, 410))
+                ) {
+                    requestRecovery()
+                }
+                notify(SyncplayNotification.Failure(SyncplayFailure.PLAYBACK))
             }
-            notify(SyncplayNotification.Failure(SyncplayFailure.PLAYBACK))
-            throw error
-        }
+            .getOrThrow()
     }
 
     private suspend fun presence(report: PresenceReport): Boolean {
@@ -572,9 +574,8 @@ internal constructor(
                 }
                 if (!report.delivery.isCompleted) requestRecovery()
                 break
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 if (
                     error is SyncplayException &&
                         (error.statusCode in listOf(404, 410) ||
@@ -1108,8 +1109,7 @@ object SyncplaySession {
 internal suspend fun <T> runSyncplayAction(action: suspend () -> T): T? =
     try {
         action()
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
         null
     }
