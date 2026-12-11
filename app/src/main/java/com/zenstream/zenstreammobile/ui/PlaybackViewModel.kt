@@ -21,6 +21,7 @@ import com.zenstream.zenstreammobile.data.SyncplayManager
 import com.zenstream.zenstreammobile.data.VIDEO_ADAPTIVE_PROFILE
 import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.activeSubtitleCues
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.data.currentVideoNetworkHint
 import com.zenstream.zenstreammobile.data.initialVideoProfile
 import com.zenstream.zenstreammobile.data.isCurrentSubtitleRequest
@@ -849,9 +850,8 @@ class PlaybackViewModel(
         val source =
             try {
                 repository.playbackSource(account, itemId)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 return null
             }
         val stream =
@@ -911,9 +911,8 @@ class PlaybackViewModel(
         }
         return try {
             repository.videoStreamingProfiles(account).also { videoProfileCapabilities = now to it }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Older/slow servers keep existing Auto; this setting is not a strict data cap.
             emptySet()
         }
@@ -1442,7 +1441,7 @@ class PlaybackViewModel(
                             "playback access refresh failed item=$currentItemId error=${error.message}",
                         )
                         recoverPlaybackAccess(
-                            (error as? CatalogException)?.statusCode,
+                            error.catalogStatusCode,
                             _uiState.value.engine.media3?.playWhenReady
                                 ?: _uiState.value.engine.isPlaying,
                         )
@@ -2162,9 +2161,8 @@ class PlaybackViewModel(
                     completedItemId,
                     completedState.engine.durationSeconds,
                 )
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Log.w(PLAYBACK_TAG, "remote playback completion could not be persisted", error)
             }
         }

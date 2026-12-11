@@ -2655,6 +2655,9 @@ internal fun selectInitialSeason(
 class CatalogException(val statusCode: Int, message: String, val serverCode: String? = null) :
     Exception(message)
 
+internal val Throwable.catalogStatusCode: Int?
+    get() = if (this is CatalogException) statusCode else null
+
 private fun items(json: JSONObject): List<JSONObject> {
     val array = json.optJSONArray("Items") ?: return emptyList()
     return List(array.length()) { array.optJSONObject(it) ?: JSONObject() }
