@@ -2,6 +2,8 @@
 
 ## Scope
 
+The Desktop repository owns the Windows player and its offline library. Coordinate changes to shared offline APIs with Desktop and Orchestrator.
+
 This repository owns the ZenStream Android client. It is a Jetpack Compose application that uses the Orchestrator for authenticated catalog and account APIs. Keep Android-only navigation, device preferences, playback, and offline behavior here.
 
 ## Repository map
@@ -44,7 +46,7 @@ This repository owns the ZenStream Android client. It is a Jetpack Compose appli
 
 ## Documentation conventions
 
-- Use the same README structure across all four repositories: `How it fits together`, `Configuration`, `Quick start`, `Deployment`, `Development checks`, `Developer documentation`, `Troubleshooting`, `Releases`, and `License`, in that order where relevant. Keep a project title and one-sentence summary at the top; place optional screenshots after the overview and first-run or platform-specific steps under the relevant section.
+- Use the same README structure across ZenStream repositories: `How it fits together`, `Configuration`, `Quick start`, `Deployment`, `Development checks`, `Developer documentation`, `Troubleshooting`, `Releases`, and `License`, in that order where relevant. Keep a project title and one-sentence summary at the top; place optional screenshots after the overview and first-run or platform-specific steps under the relevant section.
 - Use sentence-case headings, short paragraphs, descriptive links, and repository-relative paths.
 - Architecture documents explain ownership and flows. Keep detailed behavior in one focused guide and link it here; do not duplicate the entire feature specification in `AGENTS.md`.
 - Update `docs/ui-design.md` when shared visual or navigation patterns change; keep feature-specific behavior in its focused guide.
@@ -59,4 +61,4 @@ This repository owns the ZenStream Android client. It is a Jetpack Compose appli
 
 - Follow `CONTRIBUTING.md` for issue reports, PR descriptions, validation evidence, and cross-repository coordination.
 - Issue forms and the PR template live in `.github/`; label meanings and the dry-run metadata sync command are documented in `docs/triage.md`.
-- Keep shared label semantics consistent across the four repositories and tailor area labels and environment prompts to this repository's ownership.
+- Keep shared label semantics consistent across ZenStream repositories and tailor area labels and environment prompts to this repository's ownership.
