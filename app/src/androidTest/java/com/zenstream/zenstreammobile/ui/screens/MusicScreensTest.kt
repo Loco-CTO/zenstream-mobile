@@ -10,7 +10,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -108,7 +110,7 @@ class MusicScreensTest {
     }
 
     @Test
-    fun selectingTracksAcrossDiscsPositionsEachSelectedTrackAtTheTop() {
+    fun selectingTracksAcrossDiscsRevealsEachRowBelowAlbumBar() {
         val tracks = buildList {
             repeat(32) { index ->
                 val number = index + 1
@@ -139,8 +141,8 @@ class MusicScreensTest {
         val repository = FakeMusicDataSource(album = MusicAlbumData(album = album, tracks = tracks))
         val session = AuthSession("https://example.com", "token", "user", "name")
         val selectedTrackId = mutableStateOf(tracks[19].id)
-        val selections = listOf(tracks[19], tracks[44], tracks[7], tracks[36], tracks[19])
-        val topLimitPx = with(composeRule.density) { 48.dp.toPx() }
+        val selections = listOf(tracks[19], tracks[44], tracks.first(), tracks[36], tracks.last())
+        val albumBar = composeRule.onNodeWithTag("detail_overlay_top_bar")
 
         composeRule.setContent {
             ZenStreamTheme {
@@ -160,19 +162,79 @@ class MusicScreensTest {
 
         selections.forEach { track ->
             composeRule.runOnIdle { selectedTrackId.value = track.id }
-            composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodesWithText(track.name).fetchSemanticsNodes().any { node ->
-                    node.boundsInRoot.top <= topLimitPx
-                }
-            }
             composeRule.waitForIdle()
-            val selectedNode =
-                composeRule.onAllNodesWithText(track.name).fetchSemanticsNodes().first()
+            val selectedRow =
+                composeRule
+                    .onNodeWithTag("album-search-track-${track.id}")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            val top = albumBar.fetchSemanticsNode().boundsInRoot.bottom
+            val bottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue("${track.name} must clear the album bar", selectedRow.top >= top - 1f)
             assertTrue(
-                "${track.name} should appear near the top of the album list",
-                selectedNode.boundsInRoot.top <= topLimitPx,
+                "${track.name} must fit above the viewport end",
+                selectedRow.bottom <= bottom,
             )
         }
+    }
+
+    @Test
+    fun albumSearchLocatorUsesExactTrackIdAndClearsOnActivationOrTimeout() {
+        val tracks =
+            List(120) { index ->
+                MediaItem(
+                    id = "track-$index",
+                    name = if (index == 1 || index == 116) "Same title" else "Track $index",
+                    type = "Audio",
+                    discNumber = index / 40 + 1,
+                    trackNumber = index % 40 + 1,
+                )
+            }
+        val early = tracks[1]
+        val late = tracks[116]
+        val album = MediaItem(id = "album", name = "Example Album", type = "MusicAlbum")
+        val repository = FakeMusicDataSource(album = MusicAlbumData(album = album, tracks = tracks))
+        val session = AuthSession("https://example.com", "token", "user", "name")
+        val selectedTrackId = mutableStateOf<String?>(late.id)
+        val played = mutableListOf<String>()
+
+        composeRule.setContent {
+            ZenStreamTheme {
+                MusicAlbumScreen(
+                    repository = repository,
+                    session = session,
+                    albumId = album.id,
+                    selectedTrackId = selectedTrackId.value,
+                    currentTrackId = early.id,
+                    onBack = {},
+                    onOpenArtist = {},
+                    onOpenAlbum = {},
+                    onPlayTracks = { queue, index, _ -> played += queue[index].id },
+                    onAddToQueue = {},
+                )
+            }
+        }
+
+        val lateLocator = composeRule.onNodeWithTag("album-search-track-${late.id}")
+        val earlyLocator = composeRule.onNodeWithTag("album-search-track-${early.id}")
+        lateLocator.assertIsDisplayed()
+        earlyLocator.assertDoesNotExist()
+        composeRule.runOnIdle { assertTrue(played.isEmpty()) }
+
+        lateLocator.performClick()
+        lateLocator.assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(listOf(late.id), played)
+            selectedTrackId.value = early.id
+        }
+
+        earlyLocator.assertIsDisplayed()
+        lateLocator.assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(6_000)
+        earlyLocator.assertDoesNotExist()
+        composeRule.onNodeWithText(early.name).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf(late.id), played) }
     }
 
     @Test

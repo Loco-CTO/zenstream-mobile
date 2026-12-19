@@ -726,6 +726,7 @@ internal fun DetailOverlayTopBar(
     onOpenItem: (MediaItem) -> Unit = {},
     onCopyShareLink: (() -> Unit)? = null,
     downloadItem: MediaItem? = null,
+    modifier: Modifier = Modifier,
 ) {
     val scrimAlpha by
         animateFloatAsState(
@@ -751,7 +752,8 @@ internal fun DetailOverlayTopBar(
     ) {
         Column(
             modifier =
-                Modifier.fillMaxWidth()
+                modifier
+                    .fillMaxWidth()
                     .background(Color.Black.copy(alpha = scrimAlpha))
                     .testTag("detail_overlay_top_bar")
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
