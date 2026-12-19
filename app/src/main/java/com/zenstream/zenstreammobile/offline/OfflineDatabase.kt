@@ -1,6 +1,7 @@
 package com.zenstream.zenstreammobile.offline
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
@@ -62,7 +63,9 @@ data class OfflineCatalogItem(
     val presentationRevision: String = "",
     val unavailable: Boolean = false,
     val newSourceAvailable: Boolean = false,
-)
+) {
+    @ColumnInfo(defaultValue = "''") var searchName: String = offlineSearchName(name)
+}
 
 @Entity(tableName = "offline_libraries", primaryKeys = ["profile", "id"])
 data class OfflineLibraryName(
@@ -282,7 +285,7 @@ data class OfflineAudioQueue(
             OfflineOperation::class,
             OfflineAudioQueue::class,
         ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class OfflineDatabase : RoomDatabase() {
@@ -343,6 +346,40 @@ abstract class OfflineDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_7_8 =
+            object : Migration(7, 8) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE offline_catalog ADD COLUMN searchName TEXT NOT NULL DEFAULT ''"
+                    )
+                    // Close each page before updating it. Catalog payloads can be large.
+                    db.compileStatement("UPDATE offline_catalog SET searchName=? WHERE rowid=?")
+                        .use { update ->
+                            var after = 0L
+                            while (true) {
+                                val page = buildList {
+                                    db.query(
+                                            "SELECT rowid,name FROM offline_catalog WHERE rowid>? ORDER BY rowid LIMIT 256",
+                                            arrayOf(after),
+                                        )
+                                        .use { rows ->
+                                            while (rows.moveToNext()) add(
+                                                rows.getLong(0) to rows.getString(1)
+                                            )
+                                        }
+                                }
+                                if (page.isEmpty()) break
+                                for ((row, name) in page) {
+                                    update.bindString(1, offlineSearchName(name))
+                                    update.bindLong(2, row)
+                                    update.executeUpdateDelete()
+                                }
+                                after = page.last().first
+                            }
+                        }
+                }
+            }
+
         fun get(context: Context): OfflineDatabase =
             instance
                 ?: synchronized(this) {
@@ -359,6 +396,7 @@ abstract class OfflineDatabase : RoomDatabase() {
                                 MIGRATION_4_5,
                                 MIGRATION_5_6,
                                 MIGRATION_6_7,
+                                MIGRATION_7_8,
                             )
                             .build()
                             .also { instance = it }
