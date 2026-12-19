@@ -40,6 +40,13 @@ class OfflineMigrationTest {
             previous.execSQL(
                 "INSERT INTO offline_profiles VALUES('p','instance','account','https://example.invalid','User',0,42,40,3,4,1,0,0,-1)"
             )
+            previous.execSQL(
+                "INSERT INTO offline_catalog VALUES('p','song','music',NULL,'track','Édith ＡＢＣ',0,0,0,0,0,'{}','',0,0)"
+            )
+            previous.execSQL(
+                "INSERT INTO offline_assets VALUES('p','asset','song','q','s','r',1,'','','{}','local','complete',1,0)"
+            )
+
             previous.version = 1
         } finally {
             previous.close()
@@ -53,6 +60,7 @@ class OfflineMigrationTest {
                     OfflineDatabase.MIGRATION_4_5,
                     OfflineDatabase.MIGRATION_5_6,
                     OfflineDatabase.MIGRATION_6_7,
+                    OfflineDatabase.MIGRATION_7_8,
                 )
                 .build()
         try {
@@ -61,13 +69,21 @@ class OfflineMigrationTest {
             assertEquals(42L, profile?.nextSequence)
             assertEquals(3L, profile?.historyEpoch)
             assertEquals(4L, profile?.privacyEpoch)
-            assertEquals(7, current.openHelper.readableDatabase.version)
+            assertEquals(8, current.openHelper.readableDatabase.version)
             current
                 .offline()
                 .putMaintenance(OfflineAssetMaintenance("p", "asset", lastSuccess = 123))
             assertEquals(123L, current.offline().maintenance("p", "asset")?.lastSuccess)
             assertFalse(requireNotNull(profile).deletePending)
-            assertTrue(current.offline().downloadedLibraries("p").first().isEmpty())
+            val saved =
+                current
+                    .offline()
+                    .searchDownloadsByLibrary("p", "music", searchPattern("ÉDITH ABC"), 10, 0)
+                    .single()
+            assertEquals("Édith ＡＢＣ", saved.name)
+            assertEquals("song", saved.id)
+
+            assertEquals("music", current.offline().downloadedLibraries("p").first().single().id)
             assertNull(current.offline().playbackState("p", "item"))
         } finally {
             current.close()

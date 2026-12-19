@@ -6,6 +6,7 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.Library
 import com.zenstream.zenstreammobile.model.MediaItem
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -94,8 +95,11 @@ internal fun requireOfflineCapabilities(capabilities: JSONObject) {
 
 internal fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
+internal fun offlineSearchName(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase()
+
 internal fun searchPattern(value: String): String =
-    "%" + value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    "%" + offlineSearchName(value).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
 
 internal fun presentationRevision(item: JSONObject): String {
     val copy = JSONObject(item.toString()).apply { remove("userState") }
