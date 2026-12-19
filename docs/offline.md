@@ -10,6 +10,8 @@ The offline feature lives in `app/src/main/java/com/zenstream/zenstreammobile/of
 - `PlaybackSourceResolver` verifies local assets and must not silently stream when an offline source is absent or corrupt.
 - `ConnectionCoordinator`, `OfflineAccountSyncCoordinator`, and `OfflineMetadataRefreshCoordinator` own offline-mode policy, account reconciliation, and metadata refresh.
 
+Offline Search, Downloads and the playlist picker compare names using Unicode NFKC normalization and locale-independent lowercase. Room migration 7 to 8 fills the search column for existing catalog rows while preserving display names and file references. Search escapes literal `%`, `_` and `!` after normalization.
+
 Keep media in app-private storage. Scope local profiles by server instance and account, and keep downloaded files separate from server-issued playback URLs.
 
 Restoring an authenticated activity reuses an existing download job for the same profile and network constraints. The legacy foreground service also keeps its current runner on repeated starts. When Android assigns a different network to a transfer job, cancel and join the previous runner before resuming on that network. Binary calls must close their sockets on coroutine cancellation so a blocked response cannot retain the queue or staging-file writer. Interrupted transfers resume from the actual staging-file length with Range/If-Range checks and verify the completed digest before publication.
