@@ -5,6 +5,7 @@ package com.zenstream.zenstreammobile.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -48,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +60,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -80,9 +86,11 @@ import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
 import com.zenstream.zenstreammobile.ui.musicAlbumSharePath
 import com.zenstream.zenstreammobile.ui.musicArtistSharePath
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private val MUSIC_DETAIL_TOP_CONTENT_PADDING = 96.dp
+private const val ALBUM_TRACK_LOCATOR_DURATION_MS = 5_000L
 
 private fun withPrimaryArtworkFallback(track: MediaItem, fallback: MediaItem): MediaItem {
     if (!track.imageTags["Primary"].isNullOrBlank() || track.primaryArtworkFallback != null)
@@ -174,6 +182,11 @@ fun MusicAlbumScreen(
     val state by vm.uiState.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     var detailScrolled by remember(albumId) { mutableStateOf(false) }
+    var topOverlayHeightPx by remember { mutableStateOf(0) }
+    val bottomOverlayOverlap =
+        (LocalBottomOverlayHeight.current - outerPadding.calculateBottomPadding()).coerceAtLeast(
+            0.dp
+        )
     Box(
         modifier =
             Modifier.fillMaxSize()
@@ -197,6 +210,8 @@ fun MusicAlbumScreen(
                     repository = repository,
                     session = session,
                     selectedTrackId = selectedTrackId,
+                    topOverlayHeightPx = topOverlayHeightPx,
+                    bottomOverlayOverlap = bottomOverlayOverlap,
                     padding = PaddingValues(),
                     onArtistClick = onOpenArtist,
                     onAlbumClick = onOpenAlbum,
@@ -213,6 +228,7 @@ fun MusicAlbumScreen(
         DetailOverlayTopBar(
             title = state.data?.album?.name ?: stringResource(R.string.music_album),
             downloadItem = state.data?.album,
+            modifier = Modifier.onSizeChanged { topOverlayHeightPx = it.height },
             visible = true,
             scrolled = detailScrolled,
             backOnly = state.data == null,
@@ -233,6 +249,8 @@ private fun AlbumContent(
     repository: MusicDataSource,
     session: AuthSession,
     selectedTrackId: String?,
+    topOverlayHeightPx: Int,
+    bottomOverlayOverlap: Dp,
     padding: PaddingValues,
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
@@ -272,17 +290,39 @@ private fun AlbumContent(
         remember(selectedTrackId, tracks) {
             albumTrackListIndex(grouped, selectedTrackId)
         }
-    LaunchedEffect(data.album.id, selectedTrackId, selectedListIndex) {
+    val requestedLocatorId = selectedTrackId.takeIf { selectedListIndex >= 0 }
+    var locatorTrackId by
+        remember(data.album.id, requestedLocatorId) {
+            mutableStateOf(requestedLocatorId)
+        }
+    val bottomOverlayHeightPx = with(LocalDensity.current) { bottomOverlayOverlap.roundToPx() }
+    LaunchedEffect(data.album.id, locatorTrackId, topOverlayHeightPx, bottomOverlayHeightPx) {
+        val trackId = locatorTrackId ?: return@LaunchedEffect
+        if (topOverlayHeightPx == 0) return@LaunchedEffect
+        snapshotFlow {
+                listState.layoutInfo.isAlbumTrackUnobscured(
+                    trackId,
+                    topOverlayHeightPx,
+                    bottomOverlayHeightPx,
+                )
+            }
+            .first { it }
+        delay(ALBUM_TRACK_LOCATOR_DURATION_MS)
+        locatorTrackId = null
+    }
+    val locatorColor = MaterialTheme.colorScheme.tertiary
+    LaunchedEffect(data.album.id, selectedTrackId, selectedListIndex, topOverlayHeightPx) {
         if (!listResetForAlbum) {
             onDetailScrolled(false)
             listState.scrollToItem(0)
             listResetForAlbum = true
         }
-        if (selectedListIndex >= 0) {
+        if (selectedListIndex >= 0 && topOverlayHeightPx > 0) {
             // Wait until the LazyColumn has measured its items before jumping to a deep track.
             snapshotFlow { listState.layoutInfo.totalItemsCount }
                 .first { itemCount -> itemCount > selectedListIndex }
-            listState.animateScrollToItem(selectedListIndex)
+            // The fixed album bar shares the list origin and draws above its first rows.
+            listState.animateScrollToItem(selectedListIndex, scrollOffset = -topOverlayHeightPx)
         }
     }
     LazyColumn(
@@ -316,10 +356,12 @@ private fun AlbumContent(
                 }
             }
             itemsIndexed(discTracks, key = { _, track -> "track-${track.id}" }) { _, track ->
+                val isLocated = track.id == locatorTrackId
                 AudioTrackRow(
                     item = track,
                     isCurrent = track.id == currentTrackId,
                     onClick = {
+                        if (isLocated) locatorTrackId = null
                         onPlayTracks(
                             tracks,
                             tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0),
@@ -331,7 +373,14 @@ private fun AlbumContent(
                         PlaylistPickerButton(repository, session, track, listOf(track))
                     },
                     accentColor = accent,
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier =
+                        Modifier.padding(horizontal = 12.dp)
+                            .then(
+                                if (isLocated) {
+                                    Modifier.testTag("album-search-track-${track.id}")
+                                        .border(2.dp, locatorColor, RoundedCornerShape(10.dp))
+                                } else Modifier
+                            ),
                 )
             }
         }
@@ -1149,6 +1198,16 @@ private fun MusicSheetAction(icon: Int, label: String, onClick: () -> Unit) {
 private fun releaseLabel(item: MediaItem): String {
     val secondary = item.albumSecondaryTypes.firstOrNull()?.trim().orEmpty()
     return secondary.ifBlank { item.albumType?.trim().orEmpty() }
+}
+
+private fun LazyListLayoutInfo.isAlbumTrackUnobscured(
+    trackId: String,
+    topOverlayHeightPx: Int,
+    bottomOverlayHeightPx: Int,
+): Boolean {
+    val item = visibleItemsInfo.firstOrNull { it.key == "track-$trackId" } ?: return false
+    return item.offset >= viewportStartOffset + topOverlayHeightPx &&
+        item.offset + item.size <= viewportEndOffset - bottomOverlayHeightPx
 }
 
 private fun albumTrackListIndex(
