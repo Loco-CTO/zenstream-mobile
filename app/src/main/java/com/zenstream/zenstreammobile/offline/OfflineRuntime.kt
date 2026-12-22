@@ -576,11 +576,12 @@ class OfflineRuntime private constructor(context: Context) {
         if (connection.state.value.profile == profile.id) connection.selectProfile(null)
     }
 
-    private fun stopPlaybackForIdentityChange() {
-        if (AudioServiceBridge.state.value.queue.isNotEmpty())
-            AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_CLEAR_QUEUE)
-        VideoPlaybackSessions.close()
-    }
+    private suspend fun stopPlaybackForIdentityChange() =
+        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+            if (AudioServiceBridge.state.value.queue.isNotEmpty())
+                AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_CLEAR_QUEUE)
+            VideoPlaybackSessions.close()
+        }
 
     suspend fun matchesCurrentServerIdentity(
         profileId: String,

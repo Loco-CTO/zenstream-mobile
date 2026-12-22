@@ -8,6 +8,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoPlaybackSessionTest {
+    @Test
+    fun staleCloseCannotDismissReplacement() {
+        val auth = AuthSession("http://localhost", "token", "user", "User")
+        val old = VideoPlaybackSessions.open(PlaybackLaunchArgs("one", "One"), auth)
+        old.presentation = VideoPresentation.MINI
+        val next = VideoPlaybackSessions.open(PlaybackLaunchArgs("two", "Two"), auth)
+        VideoPlaybackSessions.close(old)
+        assertSame(next, VideoPlaybackSessions.active)
+    }
+
+    @Test
+    fun sameItemSwitchingBetweenStreamAndDownloadUsesDistinctOwners() {
+        val auth = AuthSession("http://localhost", "token", "user", "User")
+        val stream = PlaybackLaunchArgs("item", "Item")
+        val online = VideoPlaybackSessions.open(stream, auth)
+        val saved =
+            VideoPlaybackSessions.open(
+                stream.copy(offlineProfileId = "profile"),
+                auth,
+                reopenFromDownloads = true,
+            )
+        assertNotSame(online, saved)
+        assertNotEquals(online.miniPipId, saved.miniPipId)
+        val resumed = VideoPlaybackSessions.open(stream, auth)
+        VideoPlaybackSessions.close(saved)
+        assertNotSame(saved, resumed)
+        assertSame(resumed, VideoPlaybackSessions.active)
+    }
+
     @After
     fun cleanup() {
         VideoPlaybackSessions.close()

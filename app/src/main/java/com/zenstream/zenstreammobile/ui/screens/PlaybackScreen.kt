@@ -185,10 +185,15 @@ fun PlaybackScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val owner = playbackOwner as? VideoPlaybackSession
+    if (owner != null && owner !== VideoPlaybackSessions.active) return
     val vm: PlaybackViewModel =
         viewModel(
             viewModelStoreOwner = playbackOwner ?: checkNotNull(LocalViewModelStoreOwner.current),
-            key = "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
+            key =
+                if (owner != null) "video-session"
+                else
+                    "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
             factory =
                 PlaybackViewModel.Factory(
                     repository,
@@ -271,7 +276,11 @@ fun PlaybackScreen(
     LaunchedEffect(vm, pipInstanceId) {
         val instanceId = pipInstanceId ?: return@LaunchedEffect
         PlaybackPipActionBus.actions.collect { event ->
-            if (event.instanceId != instanceId) return@collect
+            if (
+                event.instanceId != instanceId ||
+                    (owner != null && VideoPlaybackSessions.active !== owner)
+            )
+                return@collect
             when (event.action) {
                 PlaybackPipAction.Toggle -> vm.syncplayToggle(manager)
                 PlaybackPipAction.Previous -> vm.syncplayPrevious(manager)
@@ -354,13 +363,14 @@ fun PlaybackScreen(
         }
 
         val observer = LifecycleEventObserver { _, event ->
+            if (owner != null && VideoPlaybackSessions.active !== owner)
+                return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     backgroundPresenceSent = false
                     playerVisible = true
                     val recoveryLoading =
-                        if (VideoPlaybackSessions.active?.handingOff == true) false
-                        else vm.recoverFromBackground()
+                        if (owner?.handingOff == true) false else vm.recoverFromBackground()
                     reportPresence(
                         viewing = true,
                         immediate = true,
@@ -375,10 +385,7 @@ fun PlaybackScreen(
                 Lifecycle.Event.ON_STOP -> {
                     // PiP remains active through ON_PAUSE, but ON_STOP means it is no longer
                     // visible (including when the system close button dismisses the PiP window).
-                    if (
-                        VideoPlaybackSessions.active?.handingOff != true &&
-                            shouldPauseForBackground()
-                    )
+                    if (owner?.handingOff != true && shouldPauseForBackground())
                         pauseForBackground()
                     vm.flushProgress()
                 }
@@ -389,7 +396,10 @@ fun PlaybackScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             timelineScheduler.cancel()
-            if (VideoPlaybackSessions.active?.handingOff != true)
+            if (
+                owner?.handingOff != true &&
+                    (owner == null || VideoPlaybackSessions.active === owner)
+            )
                 reportPresence(viewing = false, immediate = true, pauseRoom = false)
             vm.flushProgress()
         }
@@ -502,7 +512,7 @@ fun PlaybackScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         playerView?.let { view ->
-            androidx.compose.runtime.key(state.engineType, state.engineInstance) {
+            androidx.compose.runtime.key(vm, view) {
                 AndroidView(
                     factory = {
                         (view.parent as? android.view.ViewGroup)?.removeView(view)

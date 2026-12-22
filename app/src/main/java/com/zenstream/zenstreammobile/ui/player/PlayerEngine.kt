@@ -262,6 +262,7 @@ class MpvPlaybackEngine(
     private val initialSeek = InitialSeekController()
     private val endFileGate = MpvEndFileGate()
     private var released = false
+    @Volatile private var sourceGeneration = 0L
     private var playWhenReady = false
     private var sourceReady = false
     private var sourceLoadPending = false
@@ -278,6 +279,13 @@ class MpvPlaybackEngine(
             override fun eventProperty(property: String, value: Double) = Unit
 
             override fun event(eventId: Int) {
+                val generation = sourceGeneration
+                handler.post {
+                    if (!released && generation == sourceGeneration) handleEvent(eventId)
+                }
+            }
+
+            private fun handleEvent(eventId: Int) {
                 if (!released && sourceLoadPending && eventId in MPV_READY_EVENTS) {
                     sourceReady = true
                     sourceLoadPending = false
@@ -385,6 +393,7 @@ class MpvPlaybackEngine(
         playWhenReady: Boolean,
     ) {
         if (released) return
+        sourceGeneration++
         localRecovery.source(url)
         lastRequest = PendingPlayback(url, startPositionSeconds, mimeType, playWhenReady)
         audioOrdinal = null
@@ -414,6 +423,7 @@ class MpvPlaybackEngine(
     }
 
     override fun stop() {
+        sourceGeneration++
         pending = null
         sourceReady = false
         sourceLoadPending = false
@@ -452,7 +462,6 @@ class MpvPlaybackEngine(
         private val playWhenReady: () -> Boolean,
     ) : BaseMPVView(context, null) {
         private val lifecycle = MpvSurfaceLifecycle()
-        private var destroyAfterSurfaceTeardown = false
 
         override fun initOptions() {
             mpvVideoRenderingOptions(settings).forEach { (name, value) ->
@@ -503,13 +512,16 @@ class MpvPlaybackEngine(
 
         override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
             if (!lifecycle.canUseSurface()) return
-            destroyAfterSurfaceTeardown = lifecycle.markSurfaceDestroyed()
+            val destroy = lifecycle.markSurfaceDestroyed()
             super.surfaceDestroyed(holder)
-            if (destroyAfterSurfaceTeardown) post { destroyNow() }
+            if (destroy) destroyNow()
         }
 
         fun requestDestroy() {
-            if (lifecycle.requestDestroy()) destroyNow()
+            if (!lifecycle.canUseSurface()) return
+            // MPVLib owns one process-wide native handle. Drain the attached surface
+            // before another engine can initialize, even if Compose still holds this view.
+            if (lifecycle.requestDestroy()) destroyNow() else surfaceDestroyed(holder)
         }
 
         private fun destroyNow() {

@@ -1,6 +1,7 @@
 package com.zenstream.zenstreammobile.offline
 
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,15 +18,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.audio.AudioCommandResult
+import com.zenstream.zenstreammobile.audio.AudioServiceBridge
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
-import com.zenstream.zenstreammobile.ui.components.AppDialog
 import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.AppOverlayTheme
 import com.zenstream.zenstreammobile.ui.components.CardBadgeSurface
 import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
@@ -227,6 +229,7 @@ private fun downloadStatuses(
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun OfflineDownloadHost(
     runtime: OfflineRuntime?,
@@ -238,29 +241,44 @@ fun OfflineDownloadHost(
     content: @Composable () -> Unit,
 ) {
     var selected by remember { mutableStateOf<DownloadSpec?>(null) }
-    var open by remember { mutableStateOf(false) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var localMusic by remember { mutableStateOf<Pair<OfflineProfile, MediaItem>?>(null) }
     var localQueue by remember { mutableStateOf<List<MediaItem>?>(null) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    var pendingVideo by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val playSaved: (OfflineProfile, MediaItem) -> Unit =
         onSavedItem
             ?: { profile, item ->
+                pendingVideo?.cancel()
                 if (item.isOfflineMusic()) {
                     localQueue = null
                     localMusic = profile to item
                 } else if (item.type in setOf("Movie", "Episode")) {
-                    com.zenstream.zenstreammobile.launchPlayback(
-                        context,
-                        item.id,
-                        item.name,
-                        offlineProfileId = profile.id,
-                        reopenFromDownloads = true,
-                    )
+                    pendingVideo = scope.launch {
+                        val result =
+                            AudioServiceBridge.commandAndAwait(
+                                context,
+                                AudioServiceBridge.ACTION_PAUSE_FOR_VIDEO,
+                            )
+                        if (result != AudioCommandResult.Applied) {
+                            snackbar.showSnackbar(
+                                resources.getString(R.string.audio_video_handoff_failed)
+                            )
+                            return@launch
+                        }
+                        com.zenstream.zenstreammobile.launchPlayback(
+                            context,
+                            item.id,
+                            item.name,
+                            offlineProfileId = profile.id,
+                            reopenFromDownloads = true,
+                        )
+                    }
                 }
             }
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val resources = LocalResources.current
     val recoverNotifications = rememberNotificationPermissionHandler(requestNotificationsOnStartup)
     val requireBatteryExemption = rememberDownloadBatteryGate()
     val actions =
@@ -327,6 +345,7 @@ fun OfflineDownloadHost(
                             OnlineAuthentication.NEEDS_SIGN_IN
                 },
                 playSavedQueue = { profile, item, queue ->
+                    pendingVideo?.cancel()
                     if (onSavedItem != null) onSavedItem(profile, item)
                     else {
                         localQueue = queue
@@ -352,59 +371,51 @@ fun OfflineDownloadHost(
     ) {
         Box(Modifier.fillMaxSize()) {
             content()
+            if (open && runtime != null) {
+                val dismissDownloads = {
+                    pendingVideo?.cancel()
+                    open = false
+                }
+                AppOverlayTheme {
+                    BackHandler(onBack = dismissDownloads)
+                    Surface(Modifier.fillMaxSize()) {
+                        DownloadsScreen(
+                            runtime,
+                            onBack = dismissDownloads,
+                            onOnline = dismissDownloads,
+                            onItem = playSaved,
+                        )
+                    }
+                }
+            }
+            localMusic?.let { (profile, item) ->
+                if (runtime != null)
+                    AppOverlayTheme {
+                        BackHandler(onBack = { localMusic = null })
+                        Surface(Modifier.fillMaxSize()) {
+                            OfflineSavedMusicScreen(
+                                runtime,
+                                profile,
+                                item,
+                                onBack = { localMusic = null },
+                                onGoOnline = {
+                                    localMusic = null
+                                    localQueue = null
+                                    open = false
+                                },
+                                initialQueue = localQueue,
+                                onItem = { next, queue ->
+                                    localQueue = queue
+                                    localMusic = profile to next
+                                },
+                            )
+                        }
+                    }
+            }
             SnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
             )
-        }
-        if (open && runtime != null) {
-            AppDialog(
-                onDismissRequest = { open = false },
-                properties =
-                    DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        decorFitsSystemWindows = false,
-                    ),
-            ) {
-                Surface(Modifier.fillMaxSize()) {
-                    DownloadsScreen(
-                        runtime,
-                        onBack = { open = false },
-                        onOnline = { open = false },
-                        onItem = playSaved,
-                    )
-                }
-            }
-        }
-        localMusic?.let { (profile, item) ->
-            if (runtime != null)
-                AppDialog(
-                    onDismissRequest = { localMusic = null },
-                    properties =
-                        DialogProperties(
-                            usePlatformDefaultWidth = false,
-                            decorFitsSystemWindows = false,
-                        ),
-                ) {
-                    Surface(Modifier.fillMaxSize()) {
-                        OfflineSavedMusicScreen(
-                            runtime,
-                            profile,
-                            item,
-                            onBack = { localMusic = null },
-                            onGoOnline = {
-                                localMusic = null
-                                localQueue = null
-                                open = false
-                            },
-                            initialQueue = localQueue,
-                            onItem = { next, queue ->
-                                localQueue = queue
-                                localMusic = profile to next
-                            },
-                        )
-                    }
-                }
         }
         selected?.let { spec ->
             if (runtime != null && session != null)

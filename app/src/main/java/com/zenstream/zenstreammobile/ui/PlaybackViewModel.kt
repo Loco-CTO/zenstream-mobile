@@ -76,6 +76,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -409,6 +410,7 @@ class PlaybackViewModel(
                         }
                     },
                 )
+            ensureActive()
             playbackPreference = startupPlaybackPreference
             _uiState.value =
                 _uiState.value.copy(
@@ -424,6 +426,7 @@ class PlaybackViewModel(
                 if (!localRequested && initialAudioStreamId == null) {
                     resolvePreferredVideoAudio(remoteSession, currentItemId)
                 } else null
+            ensureActive()
             loadPlayback(
                 PlaybackOptions(
                     audioStreamId = initialAudioStreamId ?: preferredAudio?.second,
@@ -560,7 +563,7 @@ class PlaybackViewModel(
 
     private fun createEngine(type: PlayerEngine) {
         engineJob?.cancel()
-        runCatching { playbackEngine?.release() }
+        playbackEngine?.release()
         playbackEngine =
             createPlaybackEngine(
                 type,
