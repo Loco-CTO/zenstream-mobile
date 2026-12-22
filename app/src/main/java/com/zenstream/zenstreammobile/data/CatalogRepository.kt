@@ -496,7 +496,7 @@ class CatalogRepository(
         val value: PlaybackPreference,
     )
 
-    private var playbackPreferenceCache: CachedPlaybackPreference? = null
+    @Volatile private var playbackPreferenceCache: CachedPlaybackPreference? = null
     private val _catalogRefreshRevision = MutableStateFlow(0L)
     override val catalogRefreshRevision: StateFlow<Long> = _catalogRefreshRevision
     val serverUrl: Flow<String?> = sessionStore.serverUrl
@@ -1920,14 +1920,19 @@ class CatalogRepository(
         invalidateCatalogState()
     }
 
+    internal fun freshPlaybackPreference(session: AuthSession): PlaybackPreference? =
+        playbackPreferenceCache
+            ?.takeIf {
+                it.session == session &&
+                    System.currentTimeMillis() - it.timestamp in 0L until 30_000L
+            }
+            ?.value
+
     override suspend fun loadPlaybackPreference(): PlaybackPreference =
         playbackPreferenceMutex.withLock {
             val current = session.first() ?: error("Authentication required")
-            val cached = playbackPreferenceCache
-            if (
-                cached?.session == current && cached.timestamp > System.currentTimeMillis() - 30_000
-            ) {
-                return@withLock cached.value
+            freshPlaybackPreference(current)?.let {
+                return@withLock it
             }
             authenticatedOrchestratorRequest(current) { value ->
                     orchestratorApi.fetchPlaybackPreference(value.serverUrl, value.token)
