@@ -172,6 +172,7 @@ fun DetailScreen(
                     onToggleFollowing = vm::toggleFollowing,
                     onToggleSeasonPlayed = vm::toggleSeasonPlayed,
                     onToggleSeasonFavorite = vm::toggleSeasonFavorite,
+                    trackError = state.trackError,
                     trackSource = state.trackSource,
                     trackSelection = state.trackSelection,
                     onSelectAudioTrack = vm::selectAudioTrack,
@@ -226,6 +227,7 @@ internal fun DetailContent(
     onToggleFollowing: () -> Unit = {},
     onToggleSeasonPlayed: (String) -> Unit = {},
     onToggleSeasonFavorite: (String) -> Unit = {},
+    trackError: Boolean = false,
     trackSource: MediaSource? = null,
     trackSelection: PlaybackTrackSelection? = null,
     onSelectAudioTrack: (Int) -> Unit = {},
@@ -285,6 +287,18 @@ internal fun DetailContent(
                             bazarrError = bazarrError,
                             onSearchBazarr = onSearchBazarr,
                             onDownloadBazarr = onDownloadBazarr,
+                        )
+                    }
+                    if (trackError) {
+                        Text(
+                            stringResource(R.string.detail_tracks_failed),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else if (trackSource == null && mediaItem.type in setOf("Movie", "Episode")) {
+                        Text(
+                            stringResource(R.string.loading),
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     if (actionError) {

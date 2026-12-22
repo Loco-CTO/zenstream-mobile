@@ -465,6 +465,7 @@
     <string name="clear_watch_history_failed">視聴履歴を消去できませんでした。もう一度お試しください。</string>
     <string name="detail_title">詳細</string>
     <string name="detail_load_failed">このタイトルを読み込めませんでした。</string>
+    <string name="detail_tracks_failed">トラックまたは言語設定を読み込めませんでした。</string>
     <string name="detail_action_failed">このタイトルを更新できませんでした。</string>
     <string name="bazarr_subtitles">字幕ダウンローダー</string>
     <string name="bazarr_find_subtitles">字幕を検索</string>

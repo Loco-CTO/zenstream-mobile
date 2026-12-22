@@ -51,6 +51,7 @@ import java.security.GeneralSecurityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1484,6 +1485,7 @@ data class DetailUiState(
     val seasonLoading: Boolean = false,
     val actionBusy: Boolean = false,
     val actionError: Boolean = false,
+    val trackError: Boolean = false,
     val trackSource: MediaSource? = null,
     val trackSelection: PlaybackTrackSelection? = null,
     val bazarrStatus: BazarrStatus? = null,
@@ -1549,7 +1551,7 @@ class DetailViewModel(
                     if (generation != loadGeneration) return@onSuccess
                     val data = keepSelectedSeason(it, requestedSeasonId)
                     _uiState.value = DetailUiState(loading = false, data = data)
-                    loadTrackSource(generation, data.item)
+                    loadTrackSource(generation, data)
                 }
                 .onFailure {
                     if (generation != loadGeneration) return@onFailure
@@ -1589,7 +1591,7 @@ class DetailViewModel(
                     if (generation != loadGeneration) return@onSuccess
                     val data = keepSelectedSeason(it, seasonId)
                     _uiState.value = DetailUiState(loading = false, data = data)
-                    loadTrackSource(generation, data.item)
+                    loadTrackSource(generation, data)
                 }
                 .onFailure {
                     if (generation != loadGeneration) return@onFailure
@@ -1747,24 +1749,34 @@ class DetailViewModel(
         }
     }
 
-    private fun loadTrackSource(generation: Long, item: MediaItem) {
+    private fun loadTrackSource(generation: Long, data: DetailData) {
         trackLoadJob?.cancel()
+        val item = data.item
         if (item.type !in setOf("Movie", "Episode")) return
         trackLoadJob = viewModelScope.launch {
+            val preference = async { runCatching { repository.loadPlaybackPreference() } }
             val source =
-                runCatching { repository.playbackSource(session, item.id) }.getOrNull()
-                    ?: return@launch
-            if (generation != loadGeneration || _uiState.value.data?.item?.id != item.id)
+                data.playbackSource
+                    ?: runCatching { repository.playbackSource(session, item.id) }.getOrNull()
+            if (generation != loadGeneration) return@launch
+            if (source == null) {
+                preference.cancel()
+                _uiState.update { it.copy(trackError = true) }
                 return@launch
-            _uiState.value =
-                _uiState.value.copy(
-                    trackSource = source,
+            }
+            val initial = defaultTrackSelection(source)
+            _uiState.update { it.copy(trackSource = source, trackSelection = initial) }
+            val defaults = preference.await()
+            if (generation != loadGeneration) return@launch
+            _uiState.update {
+                it.copy(
+                    trackError = defaults.isFailure,
                     trackSelection =
-                        defaultTrackSelection(
-                            source,
-                            runCatching { repository.loadPlaybackPreference() }.getOrNull(),
-                        ),
+                        if (it.trackSelection === initial)
+                            defaultTrackSelection(source, defaults.getOrNull())
+                        else it.trackSelection,
                 )
+            }
             if (item.type in setOf("Movie", "Episode") && source.id != null) {
                 val bazarrStatus =
                     runCatching { repository.bazarrStatus(session, item.id, source.id) }.getOrNull()

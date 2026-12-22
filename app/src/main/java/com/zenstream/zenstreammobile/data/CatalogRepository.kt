@@ -489,7 +489,14 @@ class CatalogRepository(
     private val _authRefreshState = MutableStateFlow<AuthRefreshState>(AuthRefreshState.Idle)
     val authRefreshState: StateFlow<AuthRefreshState> = _authRefreshState.asStateFlow()
     private var homeCache: Pair<Long, HomeData>? = null
-    private var playbackPreferenceCache: Pair<Long, PlaybackPreference>? = null
+
+    private data class CachedPlaybackPreference(
+        val session: AuthSession,
+        val timestamp: Long,
+        val value: PlaybackPreference,
+    )
+
+    private var playbackPreferenceCache: CachedPlaybackPreference? = null
     private val _catalogRefreshRevision = MutableStateFlow(0L)
     override val catalogRefreshRevision: StateFlow<Long> = _catalogRefreshRevision
     val serverUrl: Flow<String?> = sessionStore.serverUrl
@@ -1917,14 +1924,17 @@ class CatalogRepository(
         playbackPreferenceMutex.withLock {
             val current = session.first() ?: error("Authentication required")
             val cached = playbackPreferenceCache
-            if (cached != null && cached.first > System.currentTimeMillis() - 30_000) {
-                return@withLock cached.second
+            if (
+                cached?.session == current && cached.timestamp > System.currentTimeMillis() - 30_000
+            ) {
+                return@withLock cached.value
             }
             authenticatedOrchestratorRequest(current) { value ->
                     orchestratorApi.fetchPlaybackPreference(value.serverUrl, value.token)
                 }
                 .also {
-                    playbackPreferenceCache = System.currentTimeMillis() to it
+                    playbackPreferenceCache =
+                        CachedPlaybackPreference(current, System.currentTimeMillis(), it)
                     runCatching {
                         sessionStore.cachePlaybackPreference(
                             current.serverUrl,
@@ -1959,7 +1969,8 @@ class CatalogRepository(
                 )
             }
             .also {
-                playbackPreferenceCache = System.currentTimeMillis() to it
+                playbackPreferenceCache =
+                    CachedPlaybackPreference(current, System.currentTimeMillis(), it)
                 runCatching {
                     sessionStore.cachePlaybackPreference(
                         current.serverUrl,
