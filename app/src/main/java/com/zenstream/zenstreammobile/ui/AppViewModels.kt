@@ -50,6 +50,7 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -1772,7 +1773,11 @@ class DetailViewModel(
         if (item.type != "Movie" && item.type != "Episode") return
         if (ready.trackSource != null && cached != null) return
         trackLoadJob = viewModelScope.launch {
-            val preference = async { runCatching { cached ?: repository.loadPlaybackPreference() } }
+            // Reading the session on a cache miss must not compete with the first detail draw.
+            val preference =
+                async(Dispatchers.IO) {
+                    runCatching { cached ?: repository.loadPlaybackPreference() }
+                }
             val source =
                 ready.trackSource
                     ?: runCatching { repository.playbackSource(session, item.id) }.getOrNull()
