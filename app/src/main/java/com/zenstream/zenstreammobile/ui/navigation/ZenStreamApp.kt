@@ -341,7 +341,9 @@ fun ZenStreamApp(
             onDismiss = appViewModel::dismissAvailableUpdate,
             onOpenRelease = {
                 appViewModel.dismissAvailableUpdate()
-                openReleasePage(context, update.releaseUrl)
+                if (!openReleasePage(context, update.releaseNotesUrl)) {
+                    openReleasePage(context, update.releaseUrl)
+                }
             },
         )
     }
