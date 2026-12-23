@@ -12,10 +12,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,11 +39,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.VideoPlaybackSession
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.VideoPresentation
@@ -105,9 +110,24 @@ internal fun VideoMiniPlayerHost(
             retainedAllowed,
             authorized,
         )
-        if (!authorized || !playback.isPresentedInMiniPlayer()) return
-        RestoreMiniVideoPlaybackOnDispose(playback)
-        VideoMiniPlayerFrame(systemPip = systemPip) {
+        val inline = playback.hostedInMain
+        if (!authorized || (!inline && !playback.isPresentedInMiniPlayer())) return
+        val host = androidx.activity.compose.LocalActivity.current as? MainActivity
+        val full = inline && playback.presentation == VideoPresentation.FULL
+        if (!inline) RestoreMiniVideoPlaybackOnDispose(playback)
+        if (full && !systemPip && host != null) {
+            DisposableEffect(host) {
+                val bars = WindowCompat.getInsetsController(host.window, host.window.decorView)
+                bars.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(WindowInsetsCompat.Type.systemBars())
+                onDispose {
+                    bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                    bars.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+        VideoMiniPlayerFrame(systemPip = systemPip, fullscreen = full) {
             PlaybackScreen(
                 repository = repository,
                 session = currentSession,
@@ -119,14 +139,22 @@ internal fun VideoMiniPlayerHost(
                 offlineOnly = playback.args.offlineProfileId != null,
                 itemId = playback.args.itemId,
                 initialItemName = playback.args.itemName,
-                enterPictureInPicture = { false },
+                initialAudioStreamId = playback.args.audioStreamId,
+                initialSubtitleStreamIndex = playback.args.subtitleStreamIndex,
+                hasInitialSubtitleSelection = playback.args.hasSubtitleSelection,
+                enterPictureInPicture = { host?.enterHostedPip() == true },
                 shouldPauseForBackground = { true },
                 onBack = { VideoPlaybackSessions.close(playback) },
                 pipInstanceId = playback.miniPipId,
                 isInPictureInPictureMode = systemPip,
                 onPictureInPicturePlaybackChanged = onPipPlaybackChanged,
-                miniPlayer = !systemPip,
-                onRestore = { playback.presentation = VideoPresentation.TO_FULL },
+                miniPlayer = !systemPip && !full,
+                onMinimize =
+                    if (full) ({ playback.presentation = VideoPresentation.MINI }) else null,
+                onRestore = {
+                    playback.presentation =
+                        if (inline) VideoPresentation.FULL else VideoPresentation.TO_FULL
+                },
                 playbackOwner = playback,
             )
         }
@@ -213,6 +241,7 @@ private fun RestoreMiniVideoPlaybackOnDispose(playback: VideoPlaybackSession) {
 @Composable
 internal fun VideoMiniPlayerFrame(
     systemPip: Boolean = false,
+    fullscreen: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -230,11 +259,27 @@ internal fun VideoMiniPlayerFrame(
     var isGesturing by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val gestureScope = rememberCoroutineScope()
-    BoxWithConstraints(
-        if (systemPip) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()
-    ) {
-        val screenWidth = maxWidth.value
-        val screenHeight = maxHeight.value
+    val expanded = fullscreen || systemPip
+    val progress = remember { Animatable(if (expanded) 1f else 0f) }
+    LaunchedEffect(expanded, systemPip) {
+        if (systemPip) progress.snapTo(1f)
+        else
+            progress.animateTo(
+                if (expanded) 1f else 0f,
+                tween(380, easing = CubicBezierEasing(.32f, .08f, .24f, 1f)),
+            )
+    }
+    val safe = WindowInsets.safeDrawing
+    val direction = LocalLayoutDirection.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val left = safe.getLeft(density, direction)
+        val top = safe.getTop(density)
+        val screenWidth =
+            (constraints.maxWidth - left - safe.getRight(density, direction)).coerceAtLeast(1) /
+                density.density
+        val screenHeight =
+            (constraints.maxHeight - top - safe.getBottom(density)).coerceAtLeast(1) /
+                density.density
         val bounds = miniVideoBounds(width, screenWidth, screenHeight, right, bottom, 12f)
         val latestBounds = rememberUpdatedState(bounds)
         val animatedX = remember { Animatable(bounds.x) }
@@ -257,97 +302,106 @@ internal fun VideoMiniPlayerFrame(
                 }
         }
 
-        if (systemPip) {
-            Box(
-                Modifier.fillMaxSize().testTag("video-mini-player").clip(RoundedCornerShape(12.dp))
-            ) {
-                CompositionLocalProvider(LocalMiniVideoControlScale provides 1f) { content() }
-            }
-        } else {
-            val frameModifier =
-                Modifier.offset {
-                        val displayed =
-                            gestureBounds
-                                ?: MiniVideoBounds(
-                                    bounds.width,
-                                    bounds.height,
-                                    animatedX.value,
-                                    animatedY.value,
-                                )
-                        IntOffset(
-                            with(density) { displayed.x.dp.roundToPx() },
-                            with(density) { displayed.y.dp.roundToPx() },
-                        )
-                    }
-                    .miniVideoResizeGestures(
-                        screenWidth = screenWidth,
-                        screenHeight = screenHeight,
-                        density = density,
-                        latestBounds = latestBounds,
-                        currentGestureBounds = { gestureBounds },
-                        currentAnimatedX = { animatedX.value },
-                        currentAnimatedY = { animatedY.value },
-                        right = right,
-                        bottom = bottom,
-                        onGesturingChanged = { isGesturing = it },
-                        onGestureBoundsChanged = { gestureBounds = it },
-                        onResizeCompleted = { current, position ->
-                            gestureScope.launch {
-                                animatedX.snapTo(position.x)
-                                animatedY.snapTo(position.y)
-                                width = current.width
-                                right = position.x + current.width / 2 >= screenWidth / 2
-                                bottom = position.y + current.height / 2 >= screenHeight / 2
-                                preferences
-                                    .edit()
-                                    .putFloat("width_dp", width)
-                                    .putBoolean("right", right)
-                                    .putBoolean("bottom", bottom)
-                                    .apply()
-                                gestureBounds = null
-                                isGesturing = false
-                            }
-                        },
-                    )
-                    .testTag("video-mini-player")
-            val baseWidthPx = with(density) { MIN_VIDEO_MINI_PLAYER_WIDTH_DP.dp.roundToPx() }
-            val baseHeightPx =
-                with(density) { (MIN_VIDEO_MINI_PLAYER_WIDTH_DP * 9f / 16f).dp.roundToPx() }
-            val displayWidth = gestureBounds?.width ?: bounds.width
-            val controlScale = displayWidth / MIN_VIDEO_MINI_PLAYER_WIDTH_DP
-
-            Layout(
-                content = {
-                    Box(
-                        Modifier.size(
-                                MIN_VIDEO_MINI_PLAYER_WIDTH_DP.dp,
-                                (MIN_VIDEO_MINI_PLAYER_WIDTH_DP * 9f / 16f).dp,
-                            )
-                            .graphicsLayer {
-                                scaleX = controlScale
-                                scaleY = controlScale
-                                transformOrigin = TransformOrigin.Center
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                    ) {
-                        CompositionLocalProvider(LocalMiniVideoControlScale provides controlScale) {
-                            content()
+        val miniModifier =
+            Modifier.miniVideoResizeGestures(
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    density = density,
+                    latestBounds = latestBounds,
+                    currentGestureBounds = { gestureBounds },
+                    currentAnimatedX = { animatedX.value },
+                    currentAnimatedY = { animatedY.value },
+                    right = right,
+                    bottom = bottom,
+                    onGesturingChanged = { isGesturing = it },
+                    onGestureBoundsChanged = { gestureBounds = it },
+                    onResizeCompleted = { current, position ->
+                        gestureScope.launch {
+                            animatedX.snapTo(position.x)
+                            animatedY.snapTo(position.y)
+                            width = current.width
+                            right = position.x + current.width / 2 >= screenWidth / 2
+                            bottom = position.y + current.height / 2 >= screenHeight / 2
+                            preferences
+                                .edit()
+                                .putFloat("width_dp", width)
+                                .putBoolean("right", right)
+                                .putBoolean("bottom", bottom)
+                                .apply()
+                            gestureBounds = null
+                            isGesturing = false
                         }
+                    },
+                )
+                .testTag("video-mini-player")
+        val miniature by remember {
+            androidx.compose.runtime.derivedStateOf { progress.value == 0f }
+        }
+        val compact = miniature && !expanded
+        val displayWidth = gestureBounds?.width ?: bounds.width
+        val scale = if (compact) displayWidth / MIN_VIDEO_MINI_PLAYER_WIDTH_DP else 1f
+        val portrait = constraints.maxHeight > constraints.maxWidth && !systemPip
+        val fullWidth = if (portrait) constraints.maxHeight else constraints.maxWidth
+        val fullHeight = if (portrait) constraints.maxWidth else constraints.maxHeight
+        val miniWidth = displayWidth * density.density
+        val miniHeight = miniWidth * 9f / 16f
+        // Keep the native buffer at a stable size during motion. Interpolate only
+        // the composited layer so the decoder continues presenting at frame rate.
+        val targetScale = maxOf(miniWidth / fullWidth, miniHeight / fullHeight)
+        Layout(
+            content = {
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            val f = progress.value
+                            val zoom = if (compact) scale else targetScale + (1f - targetScale) * f
+                            scaleX = zoom
+                            scaleY = zoom
+                            rotationZ = if (portrait) 90f * f else 0f
+                            transformOrigin = TransformOrigin.Center
+                            if (!compact) {
+                                val x =
+                                    (gestureBounds?.x ?: animatedX.value) * density.density + left
+                                val y =
+                                    (gestureBounds?.y ?: animatedY.value) * density.density + top
+                                translationX =
+                                    (x + miniWidth / 2 - constraints.maxWidth / 2f) * (1f - f)
+                                translationY =
+                                    (y + miniHeight / 2 - constraints.maxHeight / 2f) * (1f - f)
+                            }
+                        }
+                        .clip(RoundedCornerShape(if (compact) 12.dp else 0.dp))
+                ) {
+                    CompositionLocalProvider(LocalMiniVideoControlScale provides scale) {
+                        content()
                     }
-                },
-                modifier = frameModifier,
-            ) { measurables, _ ->
-                val frameWidthDp = gestureBounds?.width ?: bounds.width
-                val frameWidthPx = with(density) { frameWidthDp.dp.roundToPx() }
-                val frameHeightPx = with(density) { (frameWidthDp * 9f / 16f).dp.roundToPx() }
-                val player =
-                    measurables.single().measure(Constraints.fixed(baseWidthPx, baseHeightPx))
-                layout(frameWidthPx, frameHeightPx) {
-                    player.placeRelative(
-                        (frameWidthPx - baseWidthPx) / 2,
-                        (frameHeightPx - baseHeightPx) / 2,
-                    )
                 }
+            },
+            modifier =
+                if (compact)
+                    Modifier.offset {
+                            IntOffset(
+                                ((gestureBounds?.x ?: animatedX.value) * density.density).toInt() +
+                                    left,
+                                ((gestureBounds?.y ?: animatedY.value) * density.density).toInt() +
+                                    top,
+                            )
+                        }
+                        .then(miniModifier)
+                else Modifier,
+        ) { measurables, size ->
+            val widthPx =
+                if (compact) miniWidth.toInt().coerceIn(1, size.maxWidth) else size.maxWidth
+            val heightPx =
+                if (compact) miniHeight.toInt().coerceIn(1, size.maxHeight) else size.maxHeight
+            val childWidth =
+                if (compact) MIN_VIDEO_MINI_PLAYER_WIDTH_DP.dp.roundToPx() else fullWidth
+            val childHeight =
+                if (compact) (MIN_VIDEO_MINI_PLAYER_WIDTH_DP * 9f / 16f).dp.roundToPx()
+                else fullHeight
+            val player = measurables.single().measure(Constraints.fixed(childWidth, childHeight))
+            layout(widthPx, heightPx) {
+                player.place((widthPx - childWidth) / 2, (heightPx - childHeight) / 2)
             }
         }
     }

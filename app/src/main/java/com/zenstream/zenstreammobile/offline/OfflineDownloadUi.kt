@@ -245,6 +245,7 @@ fun OfflineDownloadHost(
     var localMusic by remember { mutableStateOf<Pair<OfflineProfile, MediaItem>?>(null) }
     var localQueue by remember { mutableStateOf<List<MediaItem>?>(null) }
     val context = LocalContext.current
+    val playbackHost = androidx.activity.compose.LocalActivity.current ?: context
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -270,7 +271,7 @@ fun OfflineDownloadHost(
                             return@launch
                         }
                         com.zenstream.zenstreammobile.launchPlayback(
-                            context,
+                            playbackHost,
                             item.id,
                             item.name,
                             offlineProfileId = profile.id,

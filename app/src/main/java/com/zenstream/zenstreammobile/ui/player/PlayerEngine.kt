@@ -10,7 +10,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlaybackException
 import com.zenstream.zenstreammobile.model.MpvPlaybackSettings
 import com.zenstream.zenstreammobile.model.PlayerEngine
-import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.MPVLib
 import java.io.File
 import java.net.URI
@@ -31,38 +30,6 @@ internal fun mpvVideoRenderingOptions(settings: MpvPlaybackSettings = MpvPlaybac
         "scale" to settings.scaler.storageValue,
         "cscale" to settings.scaler.storageValue,
     )
-
-internal class MpvSurfaceLifecycle {
-    private var surfaceReady = false
-    private var destroyRequested = false
-    private var destroyed = false
-
-    fun canUseSurface(): Boolean = !destroyed
-
-    fun hasSurface(): Boolean = surfaceReady
-
-    fun markSurfaceCreated() {
-        if (!destroyed) surfaceReady = true
-    }
-
-    fun requestDestroy(): Boolean {
-        if (destroyed) return false
-        destroyRequested = true
-        return !surfaceReady
-    }
-
-    fun markSurfaceDestroyed(): Boolean {
-        if (destroyed) return false
-        surfaceReady = false
-        return destroyRequested
-    }
-
-    fun markDestroyed(): Boolean {
-        if (destroyed) return false
-        destroyed = true
-        return true
-    }
-}
 
 internal fun mpvPlaybackPath(source: String): String =
     if (source.startsWith("file:", ignoreCase = true))
@@ -190,6 +157,11 @@ interface PlaybackEngine {
 
     fun stop() = pause()
 
+    fun stopAndThen(after: () -> Unit) {
+        stop()
+        after()
+    }
+
     fun seekTo(positionSeconds: Double)
 
     fun setSpeed(value: Float)
@@ -206,18 +178,105 @@ interface PlaybackEngine {
 private fun redactPlaybackUrl(value: String): String =
     value.replace(Regex("(?i)([?&]access=)[^&\\s\\\"']+"), "$1<redacted>")
 
+// Only accessed by the native owner. mpv_command("stop") requests termination.
+// END_FILE (or completed native destruction) is the file ownership boundary.
+internal class MpvSourceQueue(private val stopNative: () -> Unit) {
+    private var next: (() -> Unit)? = null
+    private val completions = mutableListOf<() -> Unit>()
+    private var active = false
+    private var stopping = false
+    private var destroyed = false
+    var started = false
+        private set
+
+    fun replace(load: () -> Unit) {
+        if (destroyed) return
+        next = load
+        if (active) requestStop() else advance()
+    }
+
+    fun stop(after: () -> Unit) {
+        next = null
+        if (!active) return after()
+        completions += after
+        requestStop()
+    }
+
+    private fun requestStop() {
+        if (stopping) return
+        stopping = true
+        started = false
+        stopNative()
+    }
+
+    fun onStart() {
+        started = active && !stopping
+    }
+
+    fun onEnd() {
+        if (!active) return
+        active = false
+        started = false
+        stopping = false
+        val callbacks = completions.toList()
+        completions.clear()
+        callbacks.forEach { it() }
+        advance()
+    }
+
+    private fun advance() {
+        val load = next ?: return
+        next = null
+        active = true
+        load()
+    }
+
+    fun destroyed() {
+        destroyed = true
+        next = null
+        onEnd()
+    }
+}
+
+// The JNI handle is process-wide. All engines share one FIFO, including final teardown.
+private object MpvOwner {
+    val handler by lazy {
+        Handler(android.os.HandlerThread("ZenStream-mpv").apply { start() }.looper)
+    }
+}
+
 class MpvPlaybackEngine(
-    private val context: Context,
+    context: Context,
     private val settings: MpvPlaybackSettings = MpvPlaybackSettings(),
 ) : PlaybackEngine {
+    private val context = context.applicationContext
     private val _state = MutableStateFlow(EngineState())
     override val state: StateFlow<EngineState> = _state
-    private val handler = Handler(Looper.getMainLooper())
-    private var view: MpvSurfaceView? = null
-    private var pending: PendingPlayback? = null
+    private val handler = MpvOwner.handler
+    private val main = Handler(Looper.getMainLooper())
+    private val sources = MpvSourceQueue { MPVLib.command(arrayOf("stop")) }
+
+    // UI-owned fields. Never wait for the native worker from a view callback.
+    private var view: MpvTexture? = null
     private var lastRequest: PendingPlayback? = null
-    private var knownHdr = false
     private val localRecovery = LocalDecoderRecovery()
+    private var knownHdr = false
+    @Volatile private var released = false
+    @Volatile private var detectedHdr = false
+    @Volatile private var sourceGeneration = 0L
+
+    // Mutable native state is confined to the handler, including observer processing.
+    private var created = false
+    private var initialized = false
+    private var pending: PendingPlayback? = null
+    private var software = false
+    private var audioOrdinal: Int? = null
+    private var sourceReady = false
+    private var sourceLoadPending = false
+    private var generation = 0L
+    private var speed = 1.0
+    private val initialSeek = InitialSeekController()
+    private val endFileGate = MpvEndFileGate()
 
     override fun setKnownHdr(value: Boolean) {
         knownHdr = value
@@ -225,24 +284,25 @@ class MpvPlaybackEngine(
 
     override fun recoverLocal(trackType: Int?): Boolean {
         val request = lastRequest?.takeIf { it.url.startsWith("file:") } ?: return false
-        if (trackType == C.TRACK_TYPE_AUDIO || view == null) return false
-        val hdr =
-            knownHdr ||
-                MPVLib.getPropertyString("video-params/gamma") in
-                    setOf("pq", "hlg", "smpte2084", "arib-std-b67")
-        if (!localRecovery.attempt(trackType, hdr)) return false
-        val position = currentPositionSeconds()
-        val ordinal = audioOrdinal
-        MPVLib.setPropertyString("hwdec", "no")
-        prepare(request.url, position, request.mimeType, request.playWhenReady)
-        ordinal?.let(::selectAudioTrack)
+        if (released || trackType == C.TRACK_TYPE_AUDIO || view == null) return false
+        if (!localRecovery.attempt(trackType, knownHdr || detectedHdr)) return false
+        prepare(request.url, currentPositionSeconds(), request.mimeType, request.playWhenReady)
+        request.audioOrdinal?.let(::selectAudioTrack)
         return true
     }
 
-    private var audioOrdinal: Int? = null
+    override fun selectAudioTrack(ordinal: Int) {
+        require(ordinal >= 0)
+        if (released) return
+        lastRequest = lastRequest?.copy(audioOrdinal = ordinal)
+        handler.post {
+            audioOrdinal = ordinal
+            if (!released && sources.started) applyAudioSelection()
+        }
+    }
 
     private fun applyAudioSelection() {
-        if (!sourceReady || view == null) return
+        if (!sourceReady || !initialized) return
         val ordinal = audioOrdinal ?: return
         val count = MPVLib.getPropertyInt("track-list/count") ?: return
         val index =
@@ -252,20 +312,6 @@ class MpvPlaybackEngine(
         MPVLib.getPropertyInt("track-list/$index/id")?.let { MPVLib.setPropertyInt("aid", it) }
     }
 
-    override fun selectAudioTrack(ordinal: Int) {
-        require(ordinal >= 0)
-        audioOrdinal = ordinal
-        pending = pending?.copy(audioOrdinal = ordinal)
-        applyAudioSelection()
-    }
-
-    private val initialSeek = InitialSeekController()
-    private val endFileGate = MpvEndFileGate()
-    private var released = false
-    @Volatile private var sourceGeneration = 0L
-    private var playWhenReady = false
-    private var sourceReady = false
-    private var sourceLoadPending = false
     private val eventObserver =
         object : MPVLib.EventObserver {
             override fun eventProperty(property: String) = Unit
@@ -279,14 +325,19 @@ class MpvPlaybackEngine(
             override fun eventProperty(property: String, value: Double) = Unit
 
             override fun event(eventId: Int) {
-                val generation = sourceGeneration
                 handler.post {
-                    if (!released && generation == sourceGeneration) handleEvent(eventId)
+                    if (released) return@post
+                    if (eventId == MPVLib.MpvEvent.MPV_EVENT_START_FILE) sources.onStart()
+                    if (sources.started && generation == sourceGeneration) handleEvent(eventId)
+                    if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) sources.onEnd()
                 }
             }
 
             private fun handleEvent(eventId: Int) {
                 if (!released && sourceLoadPending && eventId in MPV_READY_EVENTS) {
+                    detectedHdr =
+                        MPVLib.getPropertyString("video-params/gamma") in
+                            setOf("pq", "hlg", "smpte2084", "arib-std-b67")
                     sourceReady = true
                     sourceLoadPending = false
                     endFileGate.onSourceReady()
@@ -312,7 +363,10 @@ class MpvPlaybackEngine(
         object : Runnable {
             override fun run() {
                 if (released) return
-                if (view == null) return
+                if (!sources.started || generation != sourceGeneration || !sourceReady) {
+                    handler.postDelayed(this, 250L)
+                    return
+                }
                 val position =
                     runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
                 val duration =
@@ -322,6 +376,10 @@ class MpvPlaybackEngine(
                 // EOF property too, but ignore the outgoing file while a source is loading.
                 val eofReached =
                     runCatching { MPVLib.getPropertyBoolean("eof-reached") }.getOrNull()
+                if (released || generation != sourceGeneration) {
+                    if (!released) handler.postDelayed(this, 100L)
+                    return
+                }
                 if (duration > 0.0) {
                     initialSeek.consume()?.let {
                         MPVLib.command(arrayOf("seek", it.toString(), "absolute+exact"))
@@ -349,41 +407,149 @@ class MpvPlaybackEngine(
                         ready = sourceReady,
                         ended = mpvPlaybackEnded(_state.value, sourceReady, eofReached),
                     )
-                handler.postDelayed(this, 250L)
+                handler.postDelayed(this, 100L)
             }
         }
 
     override fun createView(context: Context): View {
-        check(!released) { "Playback engine has been released" }
-        if (view == null) {
-            val configDir = context.filesDir.resolve("mpv-config").apply { mkdirs() }
-            val cacheDir = context.cacheDir.resolve("mpv-cache").apply { mkdirs() }
-            view =
-                MpvSurfaceView(context, settings) { playWhenReady }
-                    .also {
-                        it.initialize(configDir.absolutePath, cacheDir.absolutePath)
-                    }
-            MPVLib.addObserver(eventObserver)
-            handler.post(ticker)
+        check(!released)
+        return view ?: MpvTexture(context).also { view = it }
+    }
+
+    // The surface belongs to this session, not to either Activity window. TextureView
+    // detaches its GL consumer on removal. Give the same texture to the new window.
+    private inner class MpvTexture(context: Context) :
+        android.view.TextureView(context), android.view.TextureView.SurfaceTextureListener {
+        private var retained: android.graphics.SurfaceTexture? = null
+        private var output: android.view.Surface? = null
+        private var nativeFinished = false
+
+        init {
+            surfaceTextureListener = this
         }
-        return view!!.also {
-            pending?.let { request ->
-                prepare(
-                    request.url,
-                    request.startPositionSeconds,
-                    request.mimeType,
-                    request.playWhenReady,
-                )
-                request.audioOrdinal?.let(::selectAudioTrack)
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (!released)
+                retained?.let {
+                    if (surfaceTexture !== it) setSurfaceTexture(it)
+                }
+        }
+
+        override fun onSurfaceTextureAvailable(
+            texture: android.graphics.SurfaceTexture,
+            width: Int,
+            height: Int,
+        ) {
+            if (released || retained != null) return
+            retained = texture
+            val surface = android.view.Surface(texture)
+            output = surface
+            handler.post {
+                if (!released) {
+                    try {
+                        initialize(surface, width, height)
+                    } catch (failure: Exception) {
+                        reportInitializationFailure(failure)
+                    } catch (failure: LinkageError) {
+                        reportInitializationFailure(failure)
+                    }
+                }
+            }
+        }
+
+        override fun onSurfaceTextureSizeChanged(
+            texture: android.graphics.SurfaceTexture,
+            width: Int,
+            height: Int,
+        ) {
+            if (texture === retained && !released)
+                handler.post {
+                    if (initialized && !released) resize(width, height)
+                }
+        }
+
+        override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) = Unit
+
+        override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture): Boolean {
+            if (texture !== retained) return true
+            if (!nativeFinished) return false
+            retained = null
+            return true
+        }
+
+        fun finished() {
+            nativeFinished = true
+            output?.release()
+            output = null
+            if (surfaceTexture !== retained) {
+                retained?.release()
+                retained = null
             }
         }
     }
 
-    override fun currentPositionSeconds(): Double {
-        if (released || view == null) return _state.value.positionSeconds
-        return runCatching { MPVLib.getPropertyDouble("time-pos") }
-            .getOrNull()
-            ?.takeIf { it.isFinite() && it >= 0.0 } ?: _state.value.positionSeconds
+    private fun resize(width: Int, height: Int) {
+        if (width > 0 && height > 0)
+            MPVLib.setPropertyString("android-surface-size", "${width}x$height")
+    }
+
+    private fun reportInitializationFailure(failure: Throwable) {
+        Log.e("ZenStreamPlayback", "mpv initialization failed: " + failure.javaClass.simpleName)
+        if (!released) _state.value = EngineState(error = "mpv initialization failed")
+    }
+
+    private fun initialize(surface: android.view.Surface, width: Int, height: Int) {
+        val configDir = context.filesDir.resolve("mpv-config").apply { mkdirs() }
+        val cacheDir = context.cacheDir.resolve("mpv-cache").apply { mkdirs() }
+        MPVLib.create(context)
+        created = true
+        MPVLib.setOptionString("config", "yes")
+        MPVLib.setOptionString("config-dir", configDir.absolutePath)
+        for (opt in arrayOf("gpu-shader-cache-dir", "icc-cache-dir")) MPVLib.setOptionString(
+            opt,
+            cacheDir.absolutePath,
+        )
+        mpvVideoRenderingOptions(settings).forEach { (name, value) ->
+            MPVLib.setOptionString(name, value)
+        }
+        MPVLib.setOptionString("vo", settings.videoOutput.storageValue)
+        MPVLib.setOptionString("ao", "aaudio")
+        MPVLib.setOptionString("gpu-context", "android")
+        MPVLib.setOptionString("opengl-es", "yes")
+        MPVLib.setOptionString("hwdec", "mediacodec")
+        MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
+        MPVLib.setOptionString("keep-open", "always")
+        MPVLib.setOptionString("audio-client-name", "ZenStream")
+        mpvCaptionOptions.forEach { (name, value) -> MPVLib.setOptionString(name, value) }
+
+        MPVLib.init()
+        MPVLib.setOptionString("vo", settings.videoOutput.storageValue)
+        MPVLib.setOptionString("force-window", "no")
+        MPVLib.setOptionString("idle", "yes")
+        MPVLib.addObserver(eventObserver)
+        MPVLib.attachSurface(surface)
+        MPVLib.setOptionString("force-window", "yes")
+        resize(width, height)
+        initialized = true
+        loadPending()
+        handler.post(ticker)
+    }
+
+    private fun loadPending() {
+        if (!initialized || pending == null) return
+        sources.replace {
+            val request = pending
+            pending = null
+            if (request != null) {
+                MPVLib.setPropertyString("hwdec", if (software) "no" else "mediacodec")
+                MPVLib.setPropertyString("aid", "auto")
+                endFileGate.onSourceLoading()
+                MPVLib.command(arrayOf("loadfile", mpvPlaybackPath(request.url), "replace"))
+                MPVLib.setPropertyBoolean("pause", !request.playWhenReady)
+                MPVLib.setPropertyDouble("speed", speed)
+            }
+        }
     }
 
     override fun prepare(
@@ -393,139 +559,102 @@ class MpvPlaybackEngine(
         playWhenReady: Boolean,
     ) {
         if (released) return
-        sourceGeneration++
+        val id = ++sourceGeneration
         localRecovery.source(url)
-        lastRequest = PendingPlayback(url, startPositionSeconds, mimeType, playWhenReady)
-        audioOrdinal = null
-        this.playWhenReady = playWhenReady
-        pending = PendingPlayback(url, startPositionSeconds, mimeType, playWhenReady)
-        sourceReady = false
-        sourceLoadPending = true
-        initialSeek.schedule(startPositionSeconds)
-        val current = view ?: return
-        pending = null
-        MPVLib.setPropertyString("hwdec", if (localRecovery.softwareVideo) "no" else "mediacodec")
-        MPVLib.setPropertyString("aid", "auto")
-        endFileGate.onSourceLoading()
-        current.load(mpvPlaybackPath(url))
-        if (current.hasSurface()) MPVLib.setPropertyBoolean("pause", !playWhenReady)
+        val useSoftware = localRecovery.softwareVideo
+        val request = PendingPlayback(url, startPositionSeconds, mimeType, playWhenReady)
+        lastRequest = request
         _state.value = EngineState()
+        handler.post {
+            if (released || sourceGeneration != id) return@post
+            generation = id
+            detectedHdr = false
+            software = useSoftware
+            pending = request
+            audioOrdinal = null
+            sourceReady = false
+            sourceLoadPending = true
+            initialSeek.schedule(startPositionSeconds)
+            loadPending()
+        }
     }
 
-    override fun play() {
-        playWhenReady = true
-        if (!released && view != null) MPVLib.setPropertyBoolean("pause", false)
+    private fun setPlaying(value: Boolean) {
+        if (released) return
+        lastRequest = lastRequest?.copy(playWhenReady = value)
+        handler.post {
+            pending = pending?.copy(playWhenReady = value)
+            if (!released && initialized && pending == null)
+                MPVLib.setPropertyBoolean("pause", !value)
+        }
     }
 
-    override fun pause() {
-        playWhenReady = false
-        if (!released && view != null) MPVLib.setPropertyBoolean("pause", true)
-    }
+    override fun play() = setPlaying(true)
 
-    override fun stop() {
+    override fun pause() = setPlaying(false)
+
+    override fun stop() = stopAndThen {}
+
+    override fun stopAndThen(after: () -> Unit) {
+        if (released) {
+            handler.post { main.post { after() } }
+            return
+        }
         sourceGeneration++
-        pending = null
-        sourceReady = false
-        sourceLoadPending = false
-        if (!released && view != null) MPVLib.command(arrayOf("stop"))
+        lastRequest = null
         _state.value = EngineState()
+        handler.post {
+            pending = null
+            sourceReady = false
+            sourceLoadPending = false
+            initialSeek.cancel()
+            sources.stop { main.post { after() } }
+        }
     }
 
     override fun seekTo(positionSeconds: Double) {
         if (released) return
-        initialSeek.cancel()
-        if (view != null) {
-            MPVLib.command(arrayOf("seek", max(0.0, positionSeconds).toString(), "absolute+exact"))
+        handler.post {
+            if (released) return@post
+            if (!sourceReady) initialSeek.schedule(positionSeconds)
+            else {
+                initialSeek.cancel()
+                MPVLib.command(
+                    arrayOf("seek", max(0.0, positionSeconds).toString(), "absolute+exact")
+                )
+            }
         }
     }
 
     override fun setSpeed(value: Float) {
-        if (!released && view != null) {
-            MPVLib.setPropertyDouble("speed", value.coerceIn(.25f, 3f).toDouble())
+        if (released) return
+        handler.post {
+            speed = value.coerceIn(.25f, 3f).toDouble()
+            if (initialized && !released) MPVLib.setPropertyDouble("speed", speed)
         }
     }
 
     override fun release() {
         if (released) return
         released = true
-        sourceLoadPending = false
-        handler.removeCallbacks(ticker)
-        MPVLib.removeObserver(eventObserver)
-        initialSeek.cancel()
-        endFileGate.clear()
-        view?.requestDestroy() ?: Unit
-    }
-
-    private class MpvSurfaceView(
-        context: Context,
-        private val settings: MpvPlaybackSettings,
-        private val playWhenReady: () -> Boolean,
-    ) : BaseMPVView(context, null) {
-        private val lifecycle = MpvSurfaceLifecycle()
-
-        override fun initOptions() {
-            mpvVideoRenderingOptions(settings).forEach { (name, value) ->
-                MPVLib.setOptionString(name, value)
+        sourceGeneration++
+        val retiring = view
+        view = null
+        handler.post {
+            handler.removeCallbacks(ticker)
+            if (initialized) {
+                MPVLib.removeObserver(eventObserver)
+                MPVLib.setPropertyString("force-window", "no")
+                MPVLib.setPropertyString("vo", "null")
+                MPVLib.detachSurface()
+                initialized = false
             }
-            MPVLib.setOptionString("vo", settings.videoOutput.storageValue)
-            MPVLib.setOptionString("ao", "aaudio")
-            MPVLib.setOptionString("gpu-context", "android")
-            MPVLib.setOptionString("opengl-es", "yes")
-            MPVLib.setOptionString("hwdec", "mediacodec")
-            MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
-            MPVLib.setOptionString("keep-open", "always")
-            MPVLib.setOptionString("audio-client-name", "ZenStream")
-            mpvCaptionOptions.forEach { (name, value) -> MPVLib.setOptionString(name, value) }
-        }
-
-        override fun postInitOptions() {
-            setVo(settings.videoOutput.storageValue)
-        }
-
-        override fun observeProperties() = Unit
-
-        fun hasSurface(): Boolean = lifecycle.hasSurface()
-
-        fun load(url: String) {
-            if (lifecycle.hasSurface()) {
-                MPVLib.command(arrayOf("loadfile", url, "replace"))
-            } else {
-                playFile(url)
+            if (created) {
+                MPVLib.destroy()
+                created = false
             }
-        }
-
-        override fun surfaceChanged(
-            holder: android.view.SurfaceHolder,
-            format: Int,
-            width: Int,
-            height: Int,
-        ) {
-            if (lifecycle.canUseSurface()) super.surfaceChanged(holder, format, width, height)
-        }
-
-        override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-            if (!lifecycle.canUseSurface()) return
-            super.surfaceCreated(holder)
-            lifecycle.markSurfaceCreated()
-            MPVLib.setPropertyBoolean("pause", !playWhenReady())
-        }
-
-        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
-            if (!lifecycle.canUseSurface()) return
-            val destroy = lifecycle.markSurfaceDestroyed()
-            super.surfaceDestroyed(holder)
-            if (destroy) destroyNow()
-        }
-
-        fun requestDestroy() {
-            if (!lifecycle.canUseSurface()) return
-            // MPVLib owns one process-wide native handle. Drain the attached surface
-            // before another engine can initialize, even if Compose still holds this view.
-            if (lifecycle.requestDestroy()) destroyNow() else surfaceDestroyed(holder)
-        }
-
-        private fun destroyNow() {
-            if (lifecycle.markDestroyed()) super.destroy()
+            sources.destroyed()
+            main.post { retiring?.finished() }
         }
     }
 }

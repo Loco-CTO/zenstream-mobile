@@ -32,6 +32,7 @@ internal class VideoPlaybackSession(
     val miniPipId = java.util.UUID.randomUUID().toString()
     override val viewModelStore = ViewModelStore()
     var playbackModel: PlaybackViewModel? = null
+    var hostedInMain by mutableStateOf(false)
     var presentation by mutableStateOf(VideoPresentation.FULL)
     val handingOff: Boolean
         get() =

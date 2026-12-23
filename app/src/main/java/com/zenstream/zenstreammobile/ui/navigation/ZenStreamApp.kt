@@ -528,6 +528,7 @@ private fun MainScaffold(
     onAvatarPickerResultConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    val playbackHost = androidx.activity.compose.LocalActivity.current ?: context
     val audio =
         remember(session.serverUrl, session.userId) { AudioPlayerCoordinator(context, session) }
     val audioState by audio.state.collectAsStateWithLifecycle()
@@ -630,7 +631,7 @@ private fun MainScaffold(
         state = syncplayState,
         currentState = { syncplay.state.value },
         pauseAudio = { audio.pauseForVideoAndDetach() == AudioCommandResult.Applied },
-        openPlayer = { itemId -> launchPlayback(context, itemId, "") },
+        openPlayer = { itemId -> launchPlayback(playbackHost, itemId, "") },
         onHandoffFailed = { queueSnackbarHostState.showSnackbar(videoHandoffError) },
     )
     val bottomBarVisibility =
@@ -726,7 +727,7 @@ private fun MainScaffold(
                     group.mediaItemId()?.let { itemId ->
                         scope.launch {
                             if (audio.pauseForVideoAndDetach() == AudioCommandResult.Applied) {
-                                launchPlayback(context, itemId, "")
+                                launchPlayback(playbackHost, itemId, "")
                             } else {
                                 queueSnackbarHostState.showSnackbar(videoHandoffError)
                             }
@@ -1047,7 +1048,7 @@ private fun MainScaffold(
                                                 }
                                             if (
                                                 launchPlayback(
-                                                    context,
+                                                    playbackHost,
                                                     item.id,
                                                     item.name,
                                                     tracks,

@@ -491,7 +491,7 @@ fun PlaybackScreen(
         }
     }
 
-    val playerView = vm.createView(context.applicationContext)
+    val playerView = vm.createView(context.applicationContext, owner?.hostedInMain == true)
     val watchingTogether = syncplayState.currentMember()?.watchingTogether == true
     val canControlPlayback =
         !watchingTogether || syncplayState.canControl(session?.userId.orEmpty())
@@ -515,6 +515,10 @@ fun PlaybackScreen(
             androidx.compose.runtime.key(vm, view) {
                 AndroidView(
                     factory = {
+                        android.util.Log.d(
+                            "ZenStreamPlayback",
+                            "present view=" + System.identityHashCode(view),
+                        )
                         (view.parent as? android.view.ViewGroup)?.removeView(view)
                         view
                     },

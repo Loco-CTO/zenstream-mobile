@@ -184,6 +184,24 @@ fun launchPlayback(
     reopenFromDownloads: Boolean = false,
 ): Boolean {
     if (!playbackActivityLaunchGate.beginLaunch()) return false
+    val host = context.findActivity() as? MainActivity
+    if (host != null) {
+        val args =
+            parsePlaybackLaunchArgs(
+                itemId,
+                itemName,
+                tracks?.audioStreamId,
+                tracks?.subtitleStreamIndex,
+                tracks?.hasSubtitleSelection ?: false,
+                offlineProfileId,
+            )
+        if (args == null) {
+            playbackActivityLaunchGate.cancelLaunch()
+            return false
+        }
+        host.openVideo(args, reopenFromDownloads) { playbackActivityLaunchGate.cancelLaunch() }
+        return true
+    }
     val intent =
         playbackIntent(
             context,

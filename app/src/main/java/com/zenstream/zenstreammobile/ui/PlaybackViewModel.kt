@@ -821,10 +821,14 @@ class PlaybackViewModel(
         }
     }
 
-    fun createView(context: Context): View? {
+    fun createView(context: Context, hosted: Boolean = false): View? {
+        (playbackEngine as? com.zenstream.zenstreammobile.ui.player.Media3PlaybackEngine)?.hosted =
+            hosted
         return runCatching { playbackEngine?.createView(context) }
             .getOrElse {
                 fallbackToMedia3()
+                (playbackEngine as? com.zenstream.zenstreammobile.ui.player.Media3PlaybackEngine)
+                    ?.hosted = hosted
                 playbackEngine?.createView(context)
             }
     }
@@ -1110,10 +1114,9 @@ class PlaybackViewModel(
                 disconnectedAtRecoveryEpoch = null
             }
             val data = local?.videoData() ?: resolved.data
-            val outgoingSource = resolvedSource
+            if (resolvedSource != null) releaseResolvedSource()
             resolvedSource = resolved
             if (local == null && !streamingNetworkPolicy.allowsStreaming()) {
-                outgoingSource?.close()
                 viewModelScope.launch { cancelPlaybackSession(data) }
                 stopVideoForWifi()
                 return@launch
@@ -1215,7 +1218,7 @@ class PlaybackViewModel(
                 playbackEngine?.selectAudioTrack(
                     data.audioTracks.indexOfFirst { it.index == selectedAudio }.coerceAtLeast(0)
                 )
-            outgoingSource?.close()
+
             handledCompletionGeneration = -1L
             transitionInProgress = false
             loadSubtitle(loadGeneration, subtitleLoadGeneration)
@@ -2326,9 +2329,10 @@ class PlaybackViewModel(
     }
 
     internal fun releaseResolvedSource() {
-        playbackEngine?.stop()
-        resolvedSource?.close()
+        val outgoing = resolvedSource
         resolvedSource = null
+        val engine = playbackEngine
+        if (engine == null) outgoing?.close() else engine.stopAndThen { outgoing?.close() }
     }
 
     private fun invalidateActivePlaybackLoad() {
