@@ -16,12 +16,16 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.PlaybackActivity
+import com.zenstream.zenstreammobile.PlaybackActivityContract
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.VideoPresentation
 import com.zenstream.zenstreammobile.audio.AudioPlayerCoordinator
 import com.zenstream.zenstreammobile.audio.AudioServiceBridge
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.INSTRUMENTATION_SESSION_DATA_STORE_NAME
+import com.zenstream.zenstreammobile.data.SessionStore
+import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.playbackIntent
 import com.zenstream.zenstreammobile.ui.player.createPlaybackEngine
@@ -31,6 +35,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -54,7 +63,12 @@ class OfflineVideoPlaybackTest {
 
     @Test fun replaceMedia3Download() = exercise(PlayerEngine.MEDIA3, Scenario.REPLACE)
 
+    @Test fun mixedMedia3() = exercise(PlayerEngine.MEDIA3, Scenario.MIXED)
+
+    @Test fun mixedMpv() = exercise(PlayerEngine.MPV, Scenario.MIXED)
+
     private enum class Scenario {
+        MIXED,
         SEEK,
         REPLACE,
         IMMEDIATE,
@@ -73,7 +87,8 @@ class OfflineVideoPlaybackTest {
         val previous = runtime.connection.state.first { it.initialized }
         val preferences = CatalogRepository(CatalogApi(), runtime.sessionStore, offline = runtime)
         val previousEngine = preferences.playerEngine.first()
-        val replace = scenario != Scenario.SEEK
+        val server = if (scenario == Scenario.MIXED) MockWebServer().apply { start() } else null
+        val replace = scenario != Scenario.SEEK && server == null
         val music = scenario == Scenario.MUSIC
         val serverId = "video-service-test-" + java.util.UUID.randomUUID()
         val profile =
@@ -81,7 +96,7 @@ class OfflineVideoPlaybackTest {
                 OfflineProfile.identity(serverId, "user"),
                 serverId,
                 "user",
-                "https://example.invalid",
+                server?.url("/")?.toString()?.trimEnd('/') ?: "https://example.invalid",
                 "Offline video test",
             )
         val dao = runtime.database.offline()
@@ -229,6 +244,111 @@ class OfflineVideoPlaybackTest {
                 )
             )
             runtime.connection.selectProfile(profile.id)
+            if (server != null) {
+                val store =
+                    SessionStore(context, dataStoreName = INSTRUMENTATION_SESSION_DATA_STORE_NAME)
+                val bytes =
+                    instrumentation.context.assets.open("offline/video.mp4").use { it.readBytes() }
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            val path = request.requestUrl!!.encodedPath
+                            if (path == "/stream.mp4") {
+                                val offset =
+                                    request
+                                        .getHeader("Range")
+                                        ?.substringAfter("bytes=")
+                                        ?.substringBefore("-")
+                                        ?.toIntOrNull() ?: 0
+                                val response =
+                                    MockResponse()
+                                        .setHeader("Content-Type", "video/mp4")
+                                        .setHeader("Accept-Ranges", "bytes")
+                                        .setBody(Buffer().write(bytes, offset, bytes.size - offset))
+                                if (offset > 0)
+                                    response
+                                        .setResponseCode(206)
+                                        .setHeader(
+                                            "Content-Range",
+                                            "bytes $offset-${bytes.lastIndex}/${bytes.size}",
+                                        )
+                                return response
+                            }
+                            val body =
+                                when {
+                                    path.endsWith("/negotiate") ->
+                                        """{"mode":"direct","sessionState":"ready","url":"/stream.mp4","durationSeconds":12,"source":{"id":"source","container":"mp4","streams":[{"index":0,"codec_type":"video","codec_name":"h264"},{"index":1,"codec_type":"audio","codec_name":"aac"}]}}"""
+                                    path.startsWith("/api/catalog/items/") ->
+                                        """{"id":"${path.substringAfterLast('/')}","type":"movie","libraryId":"qa","durationSeconds":12,"metadata":{"title":"Stream"}}"""
+                                    path.startsWith("/api/auth/") ->
+                                        """{"user":{"id":"user","username":"QA"}}"""
+                                    path.endsWith("/watch-history") -> """{"enabled":false}"""
+                                    else -> "{}"
+                                }
+                            return MockResponse()
+                                .setHeader("Content-Type", "application/json")
+                                .setBody(body)
+                        }
+                    }
+                try {
+                    store.clearAll()
+                    store.saveServerConfig(profile.serverUrl)
+                    store.saveSession(AuthSession(profile.serverUrl, "qa-token", "user", "QA"))
+                    store.savePlayerEngine(engine)
+                    store.saveAutomaticPictureInPicture(false)
+                    runtime.connection.setModeAndAwait(ConnectionMode.AUTOMATIC)
+                    for (id in listOf("stream-a", "stream-b", "video", "stream-c")) {
+                        val local = id == "video"
+                        val intent =
+                            playbackIntent(
+                                    context,
+                                    id,
+                                    id,
+                                    offlineProfileId = if (local) profile.id else null,
+                                )
+                                .putExtra(
+                                    PlaybackActivityContract.EXTRA_SESSION_DATA_STORE,
+                                    INSTRUMENTATION_SESSION_DATA_STORE_NAME,
+                                )
+                        val outgoing = VideoPlaybackSessions.active
+                        val screen = ActivityScenario.launch<PlaybackActivity>(intent)
+                        activity = screen
+                        val model =
+                            withTimeout(20000) {
+                                while (
+                                    VideoPlaybackSessions.active
+                                        ?.playbackModel
+                                        ?.uiState
+                                        ?.value
+                                        ?.itemId != id
+                                ) delay(50)
+                                requireNotNull(VideoPlaybackSessions.active?.playbackModel)
+                            }
+                        instrumentation.runOnMainSync { VideoPlaybackSessions.close(outgoing) }
+                        val state =
+                            awaitState(id, model) {
+                                it.local == local &&
+                                    it.engine.ready &&
+                                    it.engine.positionSeconds > .3
+                            }
+                        assertEquals(engine, state.engineType)
+                        if (id == "stream-b") screen.recreate()
+                        assertRendered(screen, engine, id)
+                        if (!local) assertEquals(0, runtime.storage.leaseCount(profile.id, asset))
+                        screen.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                        withTimeout(15000) {
+                            while (
+                                VideoPlaybackSessions.active?.presentation != VideoPresentation.MINI
+                            ) delay(50)
+                        }
+                        screen.close()
+                        activity = null
+                    }
+                } finally {
+                    store.clearAll()
+                }
+                return@runBlocking
+            }
             runtime.connection.setModeAndAwait(ConnectionMode.OFFLINE)
             if (replace) {
                 publish("second", "e".repeat(64))
@@ -417,6 +537,7 @@ class OfflineVideoPlaybackTest {
                 audio?.release()
             }
             host?.close()
+            server?.shutdown()
             if (music) runtime.storage.removeSelection(profile.id, "song-selection")
             if (replace) runtime.storage.removeSelection(profile.id, "second-selection")
             runtime.storage.removeSelection(profile.id, "video-selection")
