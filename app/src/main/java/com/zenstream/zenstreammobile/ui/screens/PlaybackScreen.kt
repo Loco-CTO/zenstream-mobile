@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -513,6 +514,7 @@ fun PlaybackScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         playerView?.let { view ->
             androidx.compose.runtime.key(vm, view) {
+                val buffer = com.zenstream.zenstreammobile.ui.player.LocalVideoBufferSize.current
                 AndroidView(
                     factory = {
                         android.util.Log.d(
@@ -523,7 +525,35 @@ fun PlaybackScreen(
                         view
                     },
                     update = { it.keepScreenOn = state.engine.isPlaying },
-                    modifier = Modifier.fillMaxSize(),
+                    // Keep the texture's measured size unchanged even at rest in the mini-player.
+                    modifier =
+                        Modifier.fillMaxSize().layout { child, bounds ->
+                            val w = bounds.maxWidth
+                            val h = bounds.maxHeight
+                            val surface =
+                                child.measure(
+                                    if (buffer.width > 0 && buffer.height > 0)
+                                        androidx.compose.ui.unit.Constraints.fixed(
+                                            buffer.width,
+                                            buffer.height,
+                                        )
+                                    else bounds
+                                )
+                            val fit =
+                                minOf(
+                                    w.toFloat() / surface.width.coerceAtLeast(1),
+                                    h.toFloat() / surface.height.coerceAtLeast(1),
+                                )
+                            layout(w, h) {
+                                surface.placeWithLayer(
+                                    (w - surface.width) / 2,
+                                    (h - surface.height) / 2,
+                                ) {
+                                    scaleX = fit
+                                    scaleY = fit
+                                }
+                            }
+                        },
                 )
             }
         }

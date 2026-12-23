@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
 
 private const val MIN_VIDEO_MINI_PLAYER_WIDTH_DP = 192f
 
+internal val LocalVideoBufferSize =
+    androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.unit.IntSize.Zero }
+
 internal data class MiniVideoBounds(val width: Float, val height: Float, val x: Float, val y: Float)
 
 internal fun miniVideoBounds(
@@ -347,7 +350,7 @@ internal fun VideoMiniPlayerFrame(
         val miniHeight = miniWidth * 9f / 16f
         // Keep the native buffer at a stable size during motion. Interpolate only
         // the composited layer so the decoder continues presenting at frame rate.
-        val targetScale = maxOf(miniWidth / fullWidth, miniHeight / fullHeight)
+        val targetScale = minOf(miniWidth / fullWidth, miniHeight / fullHeight)
         Layout(
             content = {
                 Box(
@@ -372,7 +375,11 @@ internal fun VideoMiniPlayerFrame(
                         }
                         .clip(RoundedCornerShape(if (compact) 12.dp else 0.dp))
                 ) {
-                    CompositionLocalProvider(LocalMiniVideoControlScale provides scale) {
+                    CompositionLocalProvider(
+                        LocalMiniVideoControlScale provides scale,
+                        LocalVideoBufferSize provides
+                            androidx.compose.ui.unit.IntSize(fullWidth, fullHeight),
+                    ) {
                         content()
                     }
                 }
