@@ -47,6 +47,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private enum class SavedList {
+    FAVORITES,
+    WATCHLIST,
+    HISTORY,
+}
+
 internal enum class LocalDestination(val label: Int, val icon: Int) {
     HOME(R.string.home, LucideR.drawable.lucide_ic_house),
     LISTS(R.string.my_lists, LucideR.drawable.lucide_ic_layout_grid),
@@ -550,10 +556,11 @@ private fun ColumnScope.SavedDownloadLibrary(
 ) {
     var libraryId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    var history by rememberSaveable { mutableStateOf(false) }
-    var page by rememberSaveable(libraryId, query, history) { mutableIntStateOf(0) }
-    var rows by remember(libraryId, query, history) { mutableStateOf(emptyList<MediaItem>()) }
-    var loading by remember(libraryId, query, history) { mutableStateOf(true) }
+    var list by rememberSaveable { mutableStateOf(SavedList.FAVORITES) }
+    val history = list == SavedList.HISTORY
+    var page by rememberSaveable(libraryId, query, list) { mutableIntStateOf(0) }
+    var rows by remember(libraryId, query, list) { mutableStateOf(emptyList<MediaItem>()) }
+    var loading by remember(libraryId, query, list) { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var canLoadMore by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -584,7 +591,7 @@ private fun ColumnScope.SavedDownloadLibrary(
         parent?.id,
         libraryId,
         downloadedLibraries,
-        history,
+        list,
         query,
         page,
         revision,
@@ -618,8 +625,8 @@ private fun ColumnScope.SavedDownloadLibrary(
                                 it.played ||
                                     it.lastPlayedAt != null ||
                                     (it.playbackPositionTicks ?: 0) > 0
-                            else ->
-                                it.favorite || it.watchlistStatus != null || it.following == true
+                            list == SavedList.WATCHLIST -> it.following == true
+                            else -> it.favorite
                         }
                     }
                     .let { visible ->
@@ -653,16 +660,26 @@ private fun ColumnScope.SavedDownloadLibrary(
         }
     }
     if (destination == LocalDestination.LISTS) {
-        Row(
-            Modifier.padding(horizontal = 16.dp),
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(!history, { history = false }, { Text(stringResource(R.string.favorites)) })
-            FilterChip(
-                history,
-                { history = true },
-                { Text(stringResource(R.string.watch_history)) },
-            )
+            items(SavedList.entries) { choice ->
+                val label =
+                    when (choice) {
+                        SavedList.FAVORITES -> R.string.favorites
+                        SavedList.WATCHLIST -> R.string.watchlist
+                        SavedList.HISTORY -> R.string.watch_history
+                    }
+                FilterChip(
+                    list == choice,
+                    {
+                        list = choice
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    { Text(stringResource(label)) },
+                )
+            }
         }
     }
     if (searching)
