@@ -216,18 +216,70 @@ fun ZenStreamApp(
             LoadingScreen(showIndicator = !startupInProgress)
             return
         }
-        val localEntry =
-            com.zenstream.zenstreammobile.offline.shouldOpenOfflineEntry(
-                mode = requireNotNull(offlineConnection).mode,
-                hasRetainedProfile = offlineProfiles.any { !it.locked },
-                showMain = appState.showMain,
-                onlineRequested = onlineRequested,
+        val state = requireNotNull(offlineConnection)
+        val retained =
+            com.zenstream.zenstreammobile.offline.retainedForLibrary(
+                offlineProfiles,
+                state.profile,
+                appState.session?.serverUrl ?: appState.serverUrl,
+                appState.session?.userId,
             )
+        val unavailable =
+            appState.showAuthRecovery ||
+                appState.authState.phase ==
+                    com.zenstream.zenstreammobile.data.AuthPhase.TEMPORARILY_UNAVAILABLE
+        val automatic = state.mode == com.zenstream.zenstreammobile.offline.ConnectionMode.AUTOMATIC
+        val denied =
+            appState.showLogin ||
+                appState.showSetup ||
+                state.authentication ==
+                    com.zenstream.zenstreammobile.offline.OnlineAuthentication.NEEDS_SIGN_IN
+        val unreachable =
+            state.reachability ==
+                com.zenstream.zenstreammobile.offline.ServerReachability.UNREACHABLE
+        var disconnected by remember(retained?.id, automatic, denied) { mutableStateOf(false) }
+        LaunchedEffect(
+            retained?.id,
+            unreachable,
+            automatic,
+            denied,
+            unavailable,
+            localNetworkPermissionGranted,
+        ) {
+            if (retained == null || !automatic || denied) return@LaunchedEffect
+            if (
+                !localNetworkPermissionGranted &&
+                    serverRequiresLocalNetworkPermission(retained.serverUrl)
+            ) {
+                disconnected = true
+                return@LaunchedEffect
+            }
+            if (unreachable || unavailable) {
+                kotlinx.coroutines.delay(3500)
+                disconnected = true
+                while (true) {
+                    kotlinx.coroutines.delay(20000)
+                    appViewModel.retryAuthentication()
+                }
+            } else disconnected = false
+        }
+        val localEntry =
+            !denied &&
+                (disconnected ||
+                    com.zenstream.zenstreammobile.offline.shouldOpenOfflineEntry(
+                        mode = requireNotNull(offlineConnection).mode,
+                        hasRetainedProfile =
+                            retained != null && !denied && appState.showAuthRecovery,
+                        showMain = appState.showMain,
+                        onlineRequested = onlineRequested,
+                    ))
         if (localEntry) {
             if (startupInProgress) SideEffect { onStartupDestinationReady(true) }
             com.zenstream.zenstreammobile.offline.OfflineEntryScreen(
                 offline,
+                activeProfile = if (denied) null else retained?.id,
                 onOnline = {
+                    disconnected = false
                     onlineRequested = true
                     appViewModel.retryAuthentication()
                 },
@@ -1342,15 +1394,16 @@ internal fun mainNavigationDestinations(): List<NavigationDestination> =
 @Composable
 internal fun MainNavigationBar(
     currentRoute: String,
-    session: AuthSession,
+    session: AuthSession?,
     onDestinationClick: (String) -> Unit,
+    destinations: List<NavigationDestination> = mainNavigationDestinations(),
 ) {
     androidx.compose.material3.NavigationBar(
         containerColor = MaterialTheme.colorScheme.background,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        mainNavigationDestinations().forEach { destination ->
+        destinations.forEach { destination ->
             NavigationBarItem(
                 selected = currentRoute == destination.route,
                 onClick = { onDestinationClick(destination.route) },
@@ -1363,7 +1416,7 @@ internal fun MainNavigationBar(
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                 icon = {
-                    if (destination.route == MYPAGE) {
+                    if (destination.route == MYPAGE && session != null) {
                         Box(Modifier.size(24.dp)) {
                             UserAvatar(
                                 session = session,
@@ -1387,7 +1440,9 @@ internal fun MainNavigationBar(
                         destination.icon?.let { icon ->
                             Icon(
                                 painter = painterResource(icon),
-                                contentDescription = null,
+                                contentDescription =
+                                    if (session == null) stringResource(destination.label)
+                                    else null,
                             )
                         }
                     }

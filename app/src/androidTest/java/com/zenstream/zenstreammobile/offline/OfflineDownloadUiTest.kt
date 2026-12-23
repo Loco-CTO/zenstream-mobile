@@ -271,7 +271,12 @@ class OfflineDownloadUiTest {
     }
 
     @Test
-    fun groupedTitlesOpenLocallyAndBackRestoresMusicFilterAfterRecreation() {
+    fun groupedTitlesOpenLocallyAndBackRestoresMusicFilterAfterRecreation() =
+        verifySavedNavigation(false)
+
+    @Test fun normalNavigationOpensLocalSeriesAndDetails() = verifySavedNavigation(true)
+
+    private fun verifySavedNavigation(shell: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val runtime = OfflineRuntime.get(context)
         val dao = runtime.database.offline()
@@ -373,12 +378,40 @@ class OfflineDownloadUiTest {
                     DownloadsScreen(
                         runtime,
                         onOnline = {},
+                        libraryShell = shell,
+                        activeProfile = id,
                         onItem = { _, item -> played = item.id },
                     )
                 }
             }
             compose.waitUntil(10000) {
                 runCatching { compose.onNodeWithText("series").assertIsDisplayed() }.isSuccess
+            }
+            if (shell) {
+                compose.onNodeWithText(context.getString(R.string.library)).performClick()
+                compose.waitUntil(10000) {
+                    runCatching { compose.onNodeWithText("TV Library A").assertIsDisplayed() }
+                        .isSuccess
+                }
+                compose.onNodeWithText(context.getString(R.string.search)).performClick()
+                compose
+                    .onNodeWithText(context.getString(R.string.offline_search))
+                    .performTextInput("epis")
+                compose.waitUntil(10000) {
+                    runCatching { compose.onNodeWithText("episode").assertIsDisplayed() }.isSuccess
+                }
+                compose.onNodeWithText("episode").performClick()
+                compose.waitUntil(10000) {
+                    runCatching {
+                            compose
+                                .onNodeWithText(context.getString(R.string.play))
+                                .assertIsDisplayed()
+                        }
+                        .isSuccess
+                }
+                compose.onNodeWithText(context.getString(R.string.play)).performClick()
+                compose.runOnIdle { assertEquals("episode", played) }
+                return
             }
             compose.onNodeWithText("series-b").assertIsDisplayed()
             compose.onNodeWithText("TV Library A").assertIsDisplayed()

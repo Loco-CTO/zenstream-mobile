@@ -381,6 +381,7 @@ fun OfflineDownloadHost(
                     Surface(Modifier.fillMaxSize()) {
                         DownloadsScreen(
                             runtime,
+                            owner = session,
                             onBack = dismissDownloads,
                             onOnline = dismissDownloads,
                             onItem = playSaved,

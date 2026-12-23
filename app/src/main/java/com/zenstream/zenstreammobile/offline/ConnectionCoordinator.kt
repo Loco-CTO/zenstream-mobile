@@ -71,6 +71,20 @@ internal fun reportedServerReachability(status: Int?, error: Throwable?): Server
         else -> null
     }
 
+/** Never pick another account just because it happens to have downloads. */
+internal fun retainedForLibrary(
+    rows: List<OfflineProfile>,
+    selected: String?,
+    server: String?,
+    account: String?,
+): OfflineProfile? = rows.singleOrNull { row ->
+    !row.locked &&
+        row.serverUrl == server &&
+        (selected == null || row.id == selected) &&
+        (account == null || row.account == account) &&
+        (account != null || selected != null)
+}
+
 internal fun shouldOpenOfflineEntry(
     mode: ConnectionMode,
     hasRetainedProfile: Boolean,

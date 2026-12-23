@@ -407,6 +407,7 @@ class OfflineCatalogRepository(
         query: String,
         parent: MediaItem? = null,
         offset: Int = 0,
+        includeDescendants: Boolean = false,
     ): List<MediaItem> =
         readCatalogPage(profile, fallbackSeriesName = true) {
             require((libraryId == null || libraryId.isNotBlank()) && offset >= 0)
@@ -425,7 +426,7 @@ class OfflineCatalogRepository(
                         OFFLINE_CATALOG_PAGE_SIZE,
                         offset,
                     )
-                query.isNotBlank() ->
+                includeDescendants || query.isNotBlank() ->
                     dao.searchDownloadsByLibrary(
                         profile,
                         libraryId,
