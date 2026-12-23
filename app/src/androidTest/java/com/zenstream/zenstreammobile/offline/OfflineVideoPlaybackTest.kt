@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.offline
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
@@ -8,16 +9,22 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.media3.common.C
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.PlaybackActivity
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
+import com.zenstream.zenstreammobile.VideoPresentation
+import com.zenstream.zenstreammobile.audio.AudioPlayerCoordinator
+import com.zenstream.zenstreammobile.audio.AudioServiceBridge
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.model.PlayerEngine
 import com.zenstream.zenstreammobile.playbackIntent
+import com.zenstream.zenstreammobile.ui.player.createPlaybackEngine
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -37,7 +44,27 @@ class OfflineVideoPlaybackTest {
 
     @Test fun mpvRendersAndSeeksDownloadedVideoWithLocalSubtitles() = exercise(PlayerEngine.MPV)
 
-    private fun exercise(engine: PlayerEngine): Unit = runBlocking {
+    @Test fun replaceAttachedMpvBeforeNextFrame() = exercise(PlayerEngine.MPV, Scenario.IMMEDIATE)
+
+    @Test fun downloadedVideoToMusicAndBack() = exercise(PlayerEngine.MEDIA3, Scenario.MUSIC)
+
+    @Test fun mpvDownloadToMusicAndBack() = exercise(PlayerEngine.MPV, Scenario.MUSIC)
+
+    @Test fun replaceMpvDownload() = exercise(PlayerEngine.MPV, Scenario.REPLACE)
+
+    @Test fun replaceMedia3Download() = exercise(PlayerEngine.MEDIA3, Scenario.REPLACE)
+
+    private enum class Scenario {
+        SEEK,
+        REPLACE,
+        IMMEDIATE,
+        MUSIC,
+    }
+
+    private fun exercise(
+        engine: PlayerEngine,
+        scenario: Scenario = Scenario.SEEK,
+    ): Unit = runBlocking {
         assumeTrue("Offline playback must remain enabled", OfflineRuntime.ENABLED)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -46,127 +73,142 @@ class OfflineVideoPlaybackTest {
         val previous = runtime.connection.state.first { it.initialized }
         val preferences = CatalogRepository(CatalogApi(), runtime.sessionStore, offline = runtime)
         val previousEngine = preferences.playerEngine.first()
+        val replace = scenario != Scenario.SEEK
+        val music = scenario == Scenario.MUSIC
+        val serverId = "video-service-test-" + java.util.UUID.randomUUID()
         val profile =
             OfflineProfile(
-                OfflineProfile.identity("video-service-test", "user"),
-                "video-service-test",
+                OfflineProfile.identity(serverId, "user"),
+                serverId,
                 "user",
                 "https://example.invalid",
                 "Offline video test",
             )
         val dao = runtime.database.offline()
         val asset = "d".repeat(64)
+        var audio: AudioPlayerCoordinator? = null
+        var host: ActivityScenario<MainActivity>? = null
         var activity: ActivityScenario<PlaybackActivity>? = null
         try {
             preferences.savePlayerEngine(engine)
             dao.putProfile(profile)
-            dao.putSelection(
-                OfflineSelection(
-                    profile.id,
-                    "video-selection",
-                    "video",
-                    "catalog",
-                    "Video",
-                    "{}",
-                    state = "queued",
-                    itemCount = 1,
+            suspend fun publish(id: String, asset: String) {
+                val song = id == "song"
+                val bytes =
+                    instrumentation.context.assets
+                        .open(if (song) "offline/multi.m4a" else "offline/video.mp4")
+                        .use { it.readBytes() }
+                dao.putSelection(
+                    OfflineSelection(
+                        profile.id,
+                        "$id-selection",
+                        id,
+                        "catalog",
+                        "Video",
+                        "{}",
+                        state = "queued",
+                        itemCount = 1,
+                    )
                 )
-            )
-            runtime.catalog.ingestItems(
-                profile.id,
-                listOf(
+                runtime.catalog.ingestItems(
+                    profile.id,
+                    listOf(
+                        JSONObject()
+                            .put("id", id)
+                            .put("type", if (song) "track" else "movie")
+                            .put("metadata", JSONObject().put("title", "Local $id fixture"))
+                    ),
+                )
+                dao.putTransfer(
+                    OfflineTransfer(
+                        profile.id,
+                        "$id-transfer",
+                        "$id-selection",
+                        id,
+                        "{}",
+                        state = "publishing",
+                        assetId = asset,
+                        bytes = bytes.size.toLong(),
+                        total = bytes.size.toLong(),
+                    )
+                )
+                runtime.storage.staging(profile.id, asset).apply {
+                    parentFile!!.mkdirs()
+                    writeBytes(bytes)
+                }
+                val manifest =
+                    JSONArray()
+                        .put(
+                            JSONObject()
+                                .put("index", 0)
+                                .put("type", "video")
+                                .put("codec", "h264")
+                                .put("isHdr", false)
+                        )
+                        .put(
+                            JSONObject()
+                                .put("index", 1)
+                                .put("type", "audio")
+                                .put("codec", "aac")
+                                .put("language", "eng")
+                        )
+                        .put(
+                            JSONObject()
+                                .put("index", 2)
+                                .put("type", "audio")
+                                .put("codec", "aac")
+                                .put("language", "jpn")
+                        )
+                val descriptor =
                     JSONObject()
-                        .put("id", "video")
-                        .put("type", "movie")
-                        .put("metadata", JSONObject().put("title", "Local video fixture"))
-                ),
-            )
-            val bytes =
-                instrumentation.context.assets.open("offline/video.mp4").use { it.readBytes() }
-            dao.putTransfer(
-                OfflineTransfer(
-                    profile.id,
-                    "video-transfer",
-                    "video-selection",
-                    "video",
-                    "{}",
-                    state = "publishing",
-                    assetId = asset,
-                    bytes = bytes.size.toLong(),
-                    total = bytes.size.toLong(),
+                        .put("durationSeconds", 12)
+                        .put("trackManifest", manifest)
+                        .put("downloadOptions", JSONObject().put("audioStreamId", 2))
+                        .put(
+                            "bundle",
+                            JSONObject()
+                                .put(
+                                    "chapters",
+                                    JSONArray()
+                                        .put(
+                                            JSONObject()
+                                                .put("startSeconds", 0)
+                                                .put("name", "Local chapter")
+                                        ),
+                                )
+                                .put(
+                                    "segments",
+                                    JSONArray()
+                                        .put(
+                                            JSONObject()
+                                                .put("type", "intro")
+                                                .put("startSeconds", 0)
+                                                .put("endSeconds", 1)
+                                        ),
+                                ),
+                        )
+                if (song) {
+                    manifest.remove(0)
+                    descriptor.put("downloadOptions", JSONObject().put("audioStreamId", 1))
+                }
+                runtime.storage.publish(
+                    OfflineAsset(
+                        profile.id,
+                        asset,
+                        id,
+                        "original",
+                        "source",
+                        "revision",
+                        bytes.size.toLong(),
+                        digest(bytes),
+                        if (song) "audio/mp4" else "video/mp4",
+                        descriptor.toString(),
+                        "",
+                    ),
+                    "$id-transfer",
                 )
-            )
-            runtime.storage.staging(profile.id, asset).apply {
-                parentFile!!.mkdirs()
-                writeBytes(bytes)
             }
-            val manifest =
-                JSONArray()
-                    .put(
-                        JSONObject()
-                            .put("index", 0)
-                            .put("type", "video")
-                            .put("codec", "h264")
-                            .put("isHdr", false)
-                    )
-                    .put(
-                        JSONObject()
-                            .put("index", 1)
-                            .put("type", "audio")
-                            .put("codec", "aac")
-                            .put("language", "eng")
-                    )
-                    .put(
-                        JSONObject()
-                            .put("index", 2)
-                            .put("type", "audio")
-                            .put("codec", "aac")
-                            .put("language", "jpn")
-                    )
-            val descriptor =
-                JSONObject()
-                    .put("durationSeconds", 12)
-                    .put("trackManifest", manifest)
-                    .put("downloadOptions", JSONObject().put("audioStreamId", 2))
-                    .put(
-                        "bundle",
-                        JSONObject()
-                            .put(
-                                "chapters",
-                                JSONArray()
-                                    .put(
-                                        JSONObject()
-                                            .put("startSeconds", 0)
-                                            .put("name", "Local chapter")
-                                    ),
-                            )
-                            .put(
-                                "segments",
-                                JSONArray()
-                                    .put(
-                                        JSONObject()
-                                            .put("type", "intro")
-                                            .put("startSeconds", 0)
-                                            .put("endSeconds", 1)
-                                    ),
-                            ),
-                    )
-            runtime.storage.publish(
-                OfflineAsset(
-                    profile.id,
-                    asset,
-                    "video",
-                    "original",
-                    "source",
-                    "revision",
-                    bytes.size.toLong(),
-                    digest(bytes),
-                    "video/mp4",
-                    descriptor.toString(),
-                    "",
-                ),
-                "video-transfer",
-            )
+            publish("video", asset)
             val subtitle =
                 "WEBVTT\n\n00:00:00.000 --> 00:00:11.900\nSaved local subtitle\n".toByteArray()
             val relative = runtime.storage.paths.relative(profile.id, digest(subtitle), "vtt")
@@ -188,6 +230,122 @@ class OfflineVideoPlaybackTest {
             )
             runtime.connection.selectProfile(profile.id)
             runtime.connection.setModeAndAwait(ConnectionMode.OFFLINE)
+            if (replace) {
+                publish("second", "e".repeat(64))
+                host =
+                    ActivityScenario.launch(
+                        Intent(context, MainActivity::class.java).putExtra("open_downloads", true)
+                    )
+                val main = requireNotNull(host)
+                suspend fun start(id: String): PlaybackActivity {
+                    val monitor =
+                        instrumentation.addMonitor(PlaybackActivity::class.java.name, null, false)
+                    withTimeout(20000) {
+                        while (true) {
+                            val root = instrumentation.uiAutomation.rootInActiveWindow
+                            fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                                if (node == null || !node.isVisibleToUser) return null
+                                if (node.text?.toString() == "Local $id fixture") return node
+                                return (0 until node.childCount).firstNotNullOfOrNull {
+                                    find(node.getChild(it))
+                                }
+                            }
+                            var row = find(root)
+                            while (row != null && !row.isClickable) row = row.parent
+                            if (row?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+                                break
+                            delay(100)
+                        }
+                    }
+                    val screen =
+                        instrumentation.waitForMonitorWithTimeout(monitor, 20000)
+                            as PlaybackActivity
+                    val model =
+                        withTimeout(20000) {
+                            while (
+                                VideoPlaybackSessions.active
+                                    ?.playbackModel
+                                    ?.uiState
+                                    ?.value
+                                    ?.itemId != id
+                            ) delay(50)
+                            requireNotNull(VideoPlaybackSessions.active?.playbackModel)
+                        }
+                    val state =
+                        awaitState(id, model) {
+                            it.local && it.engine.ready && it.engine.positionSeconds > .5
+                        }
+                    assertEquals(engine, state.engineType)
+                    return screen
+                }
+                val first = start("video")
+                val original = VideoPlaybackSessions.active
+                instrumentation.runOnMainSync { first.onBackPressedDispatcher.onBackPressed() }
+                withTimeout(15000) {
+                    while (
+                        VideoPlaybackSessions.active?.presentation != VideoPresentation.MINI
+                    ) delay(50)
+                }
+                assertRendered(engine, "mini") {
+                    main.onActivity { screen -> it(screen.window.decorView) }
+                }
+                main.onActivity {
+                    assertTrue("Downloads opened another window", it.hasWindowFocus())
+                }
+                assertSame(original, VideoPlaybackSessions.active)
+                val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                File(context.cacheDir, "downloads-mini-$engine.png").outputStream().use {
+                    screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                screenshot.recycle()
+                if (scenario == Scenario.IMMEDIATE) {
+                    // Keep the outgoing Compose view attached until after native initialization.
+                    val next =
+                        createPlaybackEngine(
+                            engine,
+                            context,
+                        )
+                    try {
+                        instrumentation.runOnMainSync {
+                            VideoPlaybackSessions.open(
+                                requireNotNull(original).args.copy(itemId = "second"),
+                                null,
+                                profile,
+                            )
+                            next.createView(context)
+                        }
+                        instrumentation.waitForIdleSync()
+                        instrumentation.runOnMainSync { next.currentPositionSeconds() }
+                    } finally {
+                        instrumentation.runOnMainSync { next.release() }
+                    }
+                    return@runBlocking
+                }
+                if (music) {
+                    publish("song", "f".repeat(64))
+                    val track = requireNotNull(runtime.catalog.item(profile.id, "song"))
+                    withContext(Dispatchers.Main) {
+                        audio =
+                            AudioPlayerCoordinator(context, profile).also {
+                                it.playTracks(listOf(track))
+                            }
+                    }
+                    withTimeout(20000) {
+                        AudioServiceBridge.state.first {
+                            it.isPlaying && it.playbackMode == "local"
+                        }
+                    }
+                    assertNull(VideoPlaybackSessions.active)
+                }
+                val second = start("second")
+                if (music) assertFalse(AudioServiceBridge.state.value.isPlaying)
+                assertRendered(engine, "replacement") {
+                    instrumentation.runOnMainSync { it(second.window.decorView) }
+                }
+                assertEquals(0, runtime.storage.leaseCount(profile.id, asset))
+                instrumentation.runOnMainSync { second.finish() }
+                return@runBlocking
+            }
             activity =
                 ActivityScenario.launch(
                     playbackIntent(
@@ -254,6 +412,13 @@ class OfflineVideoPlaybackTest {
         } finally {
             instrumentation.runOnMainSync { VideoPlaybackSessions.close() }
             activity?.close()
+            withContext(Dispatchers.Main) {
+                audio?.stopAndClear()
+                audio?.release()
+            }
+            host?.close()
+            if (music) runtime.storage.removeSelection(profile.id, "song-selection")
+            if (replace) runtime.storage.removeSelection(profile.id, "second-selection")
             runtime.storage.removeSelection(profile.id, "video-selection")
             for (table in
                 listOf(
@@ -265,6 +430,7 @@ class OfflineVideoPlaybackTest {
                 "DELETE FROM $table WHERE profile=?",
                 arrayOf(profile.id),
             )
+            dao.deleteAllOperations(profile.id)
             dao.deleteProfileRecord(profile.id)
             preferences.savePlayerEngine(previousEngine)
             runtime.connection.selectProfile(previous.profile)
@@ -323,15 +489,23 @@ class OfflineVideoPlaybackTest {
         engine: PlayerEngine,
         stage: String,
     ) {
-        withTimeout(10000) {
+        assertRendered(engine, stage) { read -> activity.onActivity { read(it.window.decorView) } }
+    }
+
+    private suspend fun assertRendered(
+        engine: PlayerEngine,
+        stage: String,
+        withRoot: ((View) -> Unit) -> Unit,
+    ) {
+        withTimeout(20000) {
             while (true) {
                 var surface: SurfaceView? = null
-                activity.onActivity { screen -> surface = surface(screen.window.decorView) }
+                withRoot { surface = surface(it) }
                 val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
                 val latch = CountDownLatch(1)
                 var result = -1
                 val selected = surface
-                if (selected != null)
+                if (selected != null && selected.holder.surface.isValid)
                     InstrumentationRegistry.getInstrumentation().runOnMainSync {
                         PixelCopy.request(
                             selected,

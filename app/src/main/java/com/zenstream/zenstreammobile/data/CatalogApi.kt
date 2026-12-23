@@ -2260,6 +2260,12 @@ internal fun parseDetailData(payload: JSONObject): DetailData {
     val item = catalogMediaItem(payload.getJSONObject("item"))
     return DetailData(
         item = item,
+        playbackSourcePending = payload.optBoolean("playbackSourcePending"),
+        playbackSource =
+            payload
+                .optJSONObject("playbackSource")
+                ?.takeIf { it.optString("id").isNotBlank() && it.optJSONArray("streams") != null }
+                ?.let(::parseMediaSource),
         parentSeries = payload.optJSONObject("backgroundItem")?.let(::catalogMediaItem),
         seasons = catalogItems(payload, "seasons"),
         episodes = catalogItems(payload, "episodes"),

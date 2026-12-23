@@ -187,6 +187,7 @@ class MainActivity : ComponentActivity() {
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun miniPipParams(): PictureInPictureParams {
+        val instanceId = VideoPlaybackSessions.active?.miniPipId
         val actions =
             listOf(
                     Triple(
@@ -215,14 +216,14 @@ class MainActivity : ComponentActivity() {
                     val intent =
                         Intent(this, PlaybackPipActionReceiver::class.java)
                             .setAction(action)
-                            .putExtra(PlaybackPipActionReceiver.EXTRA_INSTANCE_ID, "in-app-mini")
+                            .putExtra(PlaybackPipActionReceiver.EXTRA_INSTANCE_ID, instanceId)
                     RemoteAction(
                         Icon.createWithResource(this, icon),
                         label,
                         label,
                         PendingIntent.getBroadcast(
                             this,
-                            action.hashCode(),
+                            (instanceId + action).hashCode(),
                             intent,
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                         ),

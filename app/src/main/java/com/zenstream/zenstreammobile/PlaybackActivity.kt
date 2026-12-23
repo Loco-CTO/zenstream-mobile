@@ -303,6 +303,8 @@ class PlaybackActivity : ComponentActivity() {
                 finish()
                 return@launch
             }
+            val locale = repository.locale.first()
+            if (isFinishing) return@launch
             videoSession =
                 VideoPlaybackSessions.open(
                     args,
@@ -314,10 +316,13 @@ class PlaybackActivity : ComponentActivity() {
                             false,
                         ),
                 )
-            val locale = repository.locale.first()
             setContent {
                 ZenStreamTheme {
                     ZenStreamLocale(locale) {
+                        if (videoSession !== VideoPlaybackSessions.active) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) { finish() }
+                            return@ZenStreamLocale
+                        }
                         PlaybackScreen(
                             repository = repository,
                             session = session,

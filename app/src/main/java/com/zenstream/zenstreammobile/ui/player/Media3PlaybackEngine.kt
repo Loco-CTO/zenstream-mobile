@@ -582,6 +582,8 @@ class Media3PlaybackEngine(
         generation++
         handler.removeCallbacksAndMessages(null)
         surface?.holder?.removeCallback(surfaceCallback)
+        player?.removeListener(listener)
+        player?.removeAnalyticsListener(analytics)
         manager?.detach()
         playerView?.player = null
         playerView = null

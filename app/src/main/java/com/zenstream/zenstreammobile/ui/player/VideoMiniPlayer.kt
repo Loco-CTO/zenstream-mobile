@@ -93,35 +93,43 @@ internal fun VideoMiniPlayerHost(
     onPipPlaybackChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
     val playback = VideoPlaybackSessions.active ?: return
-    val currentSession = session ?: playback.session.takeUnless { sessionResolved }
-    val profile = playback.profile
-    val retainedAllowed by rememberRetainedMiniVideoPlaybackAccess(repository, playback, session)
-    val authorized = isMiniVideoPlaybackAuthorized(playback, currentSession, retainedAllowed)
-    CloseUnauthorizedMiniVideoPlaybackEffect(currentSession, playback, retainedAllowed, authorized)
-    if (!authorized || !playback.isPresentedInMiniPlayer()) return
-    RestoreMiniVideoPlaybackOnDispose(playback)
-    VideoMiniPlayerFrame(systemPip = systemPip) {
-        PlaybackScreen(
-            repository = repository,
-            session = currentSession,
-            syncplay =
-                currentSession
-                    ?.takeIf { OfflineNetworkPolicy.allowed }
-                    ?.let(repository::syncplayManager),
-            offlineProfileId = profile?.id,
-            offlineOnly = playback.args.offlineProfileId != null,
-            itemId = playback.args.itemId,
-            initialItemName = playback.args.itemName,
-            enterPictureInPicture = { false },
-            shouldPauseForBackground = { true },
-            onBack = { VideoPlaybackSessions.close() },
-            pipInstanceId = "in-app-mini",
-            isInPictureInPictureMode = systemPip,
-            onPictureInPicturePlaybackChanged = onPipPlaybackChanged,
-            miniPlayer = !systemPip,
-            onRestore = { playback.presentation = VideoPresentation.TO_FULL },
-            playbackOwner = playback,
+    androidx.compose.runtime.key(playback) {
+        val currentSession = session ?: playback.session.takeUnless { sessionResolved }
+        val profile = playback.profile
+        val retainedAllowed by
+            rememberRetainedMiniVideoPlaybackAccess(repository, playback, session)
+        val authorized = isMiniVideoPlaybackAuthorized(playback, currentSession, retainedAllowed)
+        CloseUnauthorizedMiniVideoPlaybackEffect(
+            currentSession,
+            playback,
+            retainedAllowed,
+            authorized,
         )
+        if (!authorized || !playback.isPresentedInMiniPlayer()) return
+        RestoreMiniVideoPlaybackOnDispose(playback)
+        VideoMiniPlayerFrame(systemPip = systemPip) {
+            PlaybackScreen(
+                repository = repository,
+                session = currentSession,
+                syncplay =
+                    currentSession
+                        ?.takeIf { OfflineNetworkPolicy.allowed }
+                        ?.let(repository::syncplayManager),
+                offlineProfileId = profile?.id,
+                offlineOnly = playback.args.offlineProfileId != null,
+                itemId = playback.args.itemId,
+                initialItemName = playback.args.itemName,
+                enterPictureInPicture = { false },
+                shouldPauseForBackground = { true },
+                onBack = { VideoPlaybackSessions.close(playback) },
+                pipInstanceId = playback.miniPipId,
+                isInPictureInPictureMode = systemPip,
+                onPictureInPicturePlaybackChanged = onPipPlaybackChanged,
+                miniPlayer = !systemPip,
+                onRestore = { playback.presentation = VideoPresentation.TO_FULL },
+                playbackOwner = playback,
+            )
+        }
     }
 }
 
@@ -162,12 +170,12 @@ private fun CloseUnauthorizedMiniVideoPlaybackEffect(
     authorized: Boolean,
 ) {
     LaunchedEffect(currentSession, playback, retainedAllowed) {
-        if (retainedAllowed != null && !authorized) VideoPlaybackSessions.close()
+        if (retainedAllowed != null && !authorized) VideoPlaybackSessions.close(playback)
     }
 }
 
 private fun VideoPlaybackSession.isPresentedInMiniPlayer(): Boolean =
-    presentation == VideoPresentation.TO_MINI || presentation == VideoPresentation.MINI
+    presentation == VideoPresentation.MINI
 
 @Composable
 private fun RestoreMiniVideoPlaybackOnDispose(playback: VideoPlaybackSession) {
@@ -179,7 +187,10 @@ private fun RestoreMiniVideoPlaybackOnDispose(playback: VideoPlaybackSession) {
                     VideoPlaybackSessions.active === playback
             ) {
                 Handler(Looper.getMainLooper()).post {
-                    if (VideoPlaybackSessions.active === playback) {
+                    if (
+                        VideoPlaybackSessions.active === playback &&
+                            playback.presentation == VideoPresentation.TO_FULL
+                    ) {
                         val args = playback.args
                         launchPlayback(
                             context,

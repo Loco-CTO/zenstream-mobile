@@ -549,6 +549,7 @@
     <string name="clear_watch_history_failed">Could not clear watch history. Please try again.</string>
     <string name="detail_title">Details</string>
     <string name="detail_load_failed">Could not load this title.</string>
+    <string name="detail_tracks_failed">Could not load tracks or language preferences.</string>
     <string name="detail_action_failed">Could not update this title.</string>
     <string name="bazarr_subtitles">Subtitle downloader</string>
     <string name="bazarr_find_subtitles">Find subtitles</string>

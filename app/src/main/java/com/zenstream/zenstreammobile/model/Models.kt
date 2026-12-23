@@ -335,6 +335,8 @@ data class DetailData(
     val collectionItems: List<MediaItem> = emptyList(),
     val similar: List<MediaItem> = emptyList(),
     val selectedSeasonId: String? = null,
+    val playbackSource: MediaSource? = null,
+    val playbackSourcePending: Boolean = false,
 )
 
 data class MusicAlbumData(

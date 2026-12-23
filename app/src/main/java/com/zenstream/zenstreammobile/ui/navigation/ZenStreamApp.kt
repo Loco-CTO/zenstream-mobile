@@ -74,7 +74,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,7 +83,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.composables.icons.lucide.R as LucideR
@@ -724,16 +722,7 @@ private fun MainScaffold(
                                 )
                             }
                         }
-                        dialog(
-                            SEARCH,
-                            dialogProperties =
-                                DialogProperties(
-                                    usePlatformDefaultWidth = false,
-                                    decorFitsSystemWindows = false,
-                                    dismissOnBackPress = true,
-                                    dismissOnClickOutside = false,
-                                ),
-                        ) {
+                        composable(SEARCH) {
                             AppOverlayTheme {
                                 SearchOverlayScreen(
                                     repository = repository,
@@ -1031,7 +1020,10 @@ private fun MainScaffold(
                 }
         ) {
             AnimatedVisibility(
-                visible = audioState.currentEntry != null && currentRoute != NOW_PLAYING,
+                visible =
+                    audioState.currentEntry != null &&
+                        currentRoute != NOW_PLAYING &&
+                        currentRoute != SEARCH,
                 enter =
                     slideInVertically(
                         initialOffsetY = { it },

@@ -995,7 +995,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         currentState.copy(isLoading = true, error = null, isPlaying = false)
                     publishAudioState()
                 } else {
-                    player.play()
+                    playAudio()
                     publishPlayerState()
                 }
             }
@@ -1003,6 +1003,11 @@ class AudioPlaybackService : MediaLibraryService() {
         progress?.let(::enqueueProgress)
         if (shouldPersist) persistSnapshot()
         request?.let(::launchLoad)
+    }
+
+    private fun playAudio() {
+        com.zenstream.zenstreammobile.VideoPlaybackSessions.close()
+        player.play()
     }
 
     private suspend fun setSessionPlayback(playWhenReady: Boolean) {
@@ -1422,7 +1427,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         playbackMode = data.mode,
                     )
                 shouldPlay = lastAutoplay
-                if (shouldPlay) player.play()
+                if (shouldPlay) playAudio()
                 if (!transactionController.isCurrent(request, currentState.currentEntry?.entryId)) {
                     return@withLock
                 }
@@ -1626,7 +1631,7 @@ class AudioPlaybackService : MediaLibraryService() {
                     )
                     player.prepare()
                     player.seekTo(positionMs)
-                    if (shouldPlay) player.play() else player.pause()
+                    if (shouldPlay) playAudio() else player.pause()
                 }
                 expiresInSeconds = refreshed.expiresInSeconds
             }
@@ -1818,7 +1823,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         rememberPosition(target.entryId, position)
                         if (position == 0L) resetPlayStartId(target.entryId)
                     }
-                    player.play()
+                    playAudio()
                     publishPlayerState()
                 }
                 return@withLock

@@ -50,7 +50,9 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1484,6 +1486,7 @@ data class DetailUiState(
     val seasonLoading: Boolean = false,
     val actionBusy: Boolean = false,
     val actionError: Boolean = false,
+    val trackError: Boolean = false,
     val trackSource: MediaSource? = null,
     val trackSelection: PlaybackTrackSelection? = null,
     val bazarrStatus: BazarrStatus? = null,
@@ -1502,6 +1505,18 @@ internal fun defaultTrackSelection(
         audioStreamId = preferredTrackIndex(audio, preference?.audioLanguage),
         subtitleStreamIndex = preferredSubtitleIndex(subtitles, preference?.subtitleLanguage),
         hasSubtitleSelection = subtitles.isNotEmpty(),
+    )
+}
+
+internal fun loadedDetailState(data: DetailData, preference: PlaybackPreference?): DetailUiState {
+    val source =
+        data.playbackSource?.takeIf { data.item.type == "Movie" || data.item.type == "Episode" }
+    return DetailUiState(
+        loading = false,
+        data = data,
+        trackError = data.playbackSourcePending && source == null,
+        trackSource = source,
+        trackSelection = source?.let { defaultTrackSelection(it, preference) },
     )
 }
 
@@ -1548,8 +1563,7 @@ class DetailViewModel(
                 .onSuccess {
                     if (generation != loadGeneration) return@onSuccess
                     val data = keepSelectedSeason(it, requestedSeasonId)
-                    _uiState.value = DetailUiState(loading = false, data = data)
-                    loadTrackSource(generation, data.item)
+                    publishDetail(generation, data)
                 }
                 .onFailure {
                     if (generation != loadGeneration) return@onFailure
@@ -1588,8 +1602,7 @@ class DetailViewModel(
                 .onSuccess {
                     if (generation != loadGeneration) return@onSuccess
                     val data = keepSelectedSeason(it, seasonId)
-                    _uiState.value = DetailUiState(loading = false, data = data)
-                    loadTrackSource(generation, data.item)
+                    publishDetail(generation, data)
                 }
                 .onFailure {
                     if (generation != loadGeneration) return@onFailure
@@ -1747,31 +1760,70 @@ class DetailViewModel(
         }
     }
 
-    private fun loadTrackSource(generation: Long, item: MediaItem) {
+    private fun publishDetail(generation: Long, data: DetailData) {
         trackLoadJob?.cancel()
-        if (item.type !in setOf("Movie", "Episode")) return
+        val cached = repository.freshPlaybackPreference(session)
+        val ready = loadedDetailState(data, cached)
+        // Play can use the selection immediately. On a new screen keep selector layout
+        // off the first frame. Refreshes can reuse the already composed controls.
+        _uiState.value =
+            if (_uiState.value.data == null && ready.trackSource != null)
+                ready.copy(trackSource = null)
+            else ready
+        val item = data.item
+        if (item.type != "Movie" && item.type != "Episode") return
+        if (ready.trackError || (ready.trackSource != null && cached != null)) return
         trackLoadJob = viewModelScope.launch {
+            // Reading the session on a cache miss must not compete with the first detail draw.
+            val preference =
+                async(Dispatchers.IO) {
+                    runCatching { cached ?: repository.loadPlaybackPreference() }
+                }
             val source =
-                runCatching { repository.playbackSource(session, item.id) }.getOrNull()
-                    ?: return@launch
-            if (generation != loadGeneration || _uiState.value.data?.item?.id != item.id)
+                ready.trackSource
+                    ?: runCatching { repository.playbackSource(session, item.id) }.getOrNull()
+            if (generation != loadGeneration) return@launch
+            if (source == null) {
+                preference.cancel()
+                _uiState.update { it.copy(trackError = true) }
                 return@launch
-            _uiState.value =
-                _uiState.value.copy(
-                    trackSource = source,
-                    trackSelection =
-                        defaultTrackSelection(
-                            source,
-                            runCatching { repository.loadPlaybackPreference() }.getOrNull(),
-                        ),
-                )
-            if (item.type in setOf("Movie", "Episode") && source.id != null) {
-                val bazarrStatus =
-                    runCatching { repository.bazarrStatus(session, item.id, source.id) }.getOrNull()
-                if (generation == loadGeneration && _uiState.value.data?.item?.id == item.id) {
-                    _uiState.value = _uiState.value.copy(bazarrStatus = bazarrStatus)
+            }
+            val initial = ready.trackSelection ?: defaultTrackSelection(source, cached)
+            if (ready.trackSource == null) {
+                _uiState.update { it.copy(trackSource = source, trackSelection = initial) }
+            }
+            val defaults = preference.await()
+            if (generation != loadGeneration) return@launch
+            val preferred = defaults.getOrNull()?.let { defaultTrackSelection(source, it) }
+            if (preferred != initial) {
+                _uiState.update {
+                    it.copy(
+                        trackError = defaults.isFailure,
+                        trackSelection =
+                            if (it.trackSelection === initial && preferred != null) preferred
+                            else it.trackSelection,
+                    )
                 }
             }
+        }
+    }
+
+    fun onDetailComposed() {
+        _uiState.update { state ->
+            val source = state.data?.playbackSource
+            if (state.trackSelection != null && state.trackSource == null && source != null)
+                state.copy(trackSource = source)
+            else state
+        }
+    }
+
+    suspend fun loadSubtitleAvailability(source: MediaSource) {
+        val id = source.id ?: return
+        val generation = loadGeneration
+        if (_uiState.value.trackSource !== source) return
+        val status = runCatching { repository.bazarrStatus(session, itemId, id) }.getOrNull()
+        if (generation == loadGeneration && status != null) {
+            _uiState.update { it.copy(bazarrStatus = status) }
         }
     }
 
