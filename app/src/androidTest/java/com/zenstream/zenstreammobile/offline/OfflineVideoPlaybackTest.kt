@@ -357,9 +357,7 @@ class OfflineVideoPlaybackTest {
                         Intent(context, MainActivity::class.java).putExtra("open_downloads", true)
                     )
                 val main = requireNotNull(host)
-                suspend fun start(id: String): PlaybackActivity {
-                    val monitor =
-                        instrumentation.addMonitor(PlaybackActivity::class.java.name, null, false)
+                suspend fun start(id: String) {
                     withTimeout(20000) {
                         while (true) {
                             val root = instrumentation.uiAutomation.rootInActiveWindow
@@ -377,30 +375,29 @@ class OfflineVideoPlaybackTest {
                             delay(100)
                         }
                     }
-                    val screen =
-                        instrumentation.waitForMonitorWithTimeout(monitor, 20000)
-                            as PlaybackActivity
-                    val model =
+                    val opened =
                         withTimeout(20000) {
-                            while (
-                                VideoPlaybackSessions.active
-                                    ?.playbackModel
-                                    ?.uiState
-                                    ?.value
-                                    ?.itemId != id
-                            ) delay(50)
-                            requireNotNull(VideoPlaybackSessions.active?.playbackModel)
+                            var playback = VideoPlaybackSessions.active
+                            while (playback?.playbackModel?.uiState?.value?.itemId != id) {
+                                delay(50)
+                                playback = VideoPlaybackSessions.active
+                            }
+                            requireNotNull(playback)
                         }
+                    assertTrue(
+                        "Downloads playback should stay in MainActivity",
+                        opened.hostedInMain,
+                    )
+                    assertEquals(VideoPresentation.FULL, opened.presentation)
                     val state =
-                        awaitState(id, model) {
+                        awaitState(id, requireNotNull(opened.playbackModel)) {
                             it.local && it.engine.ready && it.engine.positionSeconds > .5
                         }
                     assertEquals(engine, state.engineType)
-                    return screen
                 }
-                val first = start("video")
+                start("video")
                 val original = VideoPlaybackSessions.active
-                instrumentation.runOnMainSync { first.onBackPressedDispatcher.onBackPressed() }
+                main.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 withTimeout(15000) {
                     while (
                         VideoPlaybackSessions.active?.presentation != VideoPresentation.MINI
@@ -457,13 +454,12 @@ class OfflineVideoPlaybackTest {
                     }
                     assertNull(VideoPlaybackSessions.active)
                 }
-                val second = start("second")
+                start("second")
                 if (music) assertFalse(AudioServiceBridge.state.value.isPlaying)
                 assertRendered(engine, "replacement") {
-                    instrumentation.runOnMainSync { it(second.window.decorView) }
+                    main.onActivity { screen -> it(screen.window.decorView) }
                 }
                 assertEquals(0, runtime.storage.leaseCount(profile.id, asset))
-                instrumentation.runOnMainSync { second.finish() }
                 return@runBlocking
             }
             activity =
