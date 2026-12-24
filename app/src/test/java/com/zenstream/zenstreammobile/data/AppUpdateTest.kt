@@ -23,6 +23,20 @@ private const val PREVIEW_COMMIT = "preview-tip"
 
 class AppUpdateTest {
     @Test
+    fun stableMinorUpgradeKeepsGithubAssetsAndUsesOfficialNotes() {
+        val update = checkNotNull(parseLatestReleaseUpdate(releaseJson("v1.13.0"), "1.12.1"))
+        assertEquals("https://zenstream.dev/download/android/#v1.13.0", update.releaseNotesUrl)
+        assertEquals(
+            "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/v1.13.0",
+            update.releaseUrl,
+        )
+        assertEquals(
+            "https://github.com/Loco-CTO/zenstream-mobile/releases/download/v1.13.0/zenstream-mobile-v1.13.0.apk",
+            update.downloadUrl,
+        )
+    }
+
+    @Test
     fun startupUpdateCheckTreatsNetworkFailureAsNoUpdate() = runTest {
         val updateSource =
             object : UpdateSource {

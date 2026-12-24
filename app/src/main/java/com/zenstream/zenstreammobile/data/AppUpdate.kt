@@ -14,7 +14,10 @@ data class AppUpdate(
     val version: String,
     val releaseUrl: String,
     val downloadUrl: String,
-)
+) {
+    val releaseNotesUrl: String
+        get() = "https://zenstream.dev/download/android/#v$version"
+}
 
 enum class UpdateChannel {
     STABLE,

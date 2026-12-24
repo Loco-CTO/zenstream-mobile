@@ -184,6 +184,24 @@ fun launchPlayback(
     reopenFromDownloads: Boolean = false,
 ): Boolean {
     if (!playbackActivityLaunchGate.beginLaunch()) return false
+    val host = context.findActivity() as? MainActivity
+    if (host != null) {
+        val args =
+            parsePlaybackLaunchArgs(
+                itemId,
+                itemName,
+                tracks?.audioStreamId,
+                tracks?.subtitleStreamIndex,
+                tracks?.hasSubtitleSelection ?: false,
+                offlineProfileId,
+            )
+        if (args == null) {
+            playbackActivityLaunchGate.cancelLaunch()
+            return false
+        }
+        host.openVideo(args, reopenFromDownloads) { playbackActivityLaunchGate.cancelLaunch() }
+        return true
+    }
     val intent =
         playbackIntent(
             context,
@@ -303,6 +321,8 @@ class PlaybackActivity : ComponentActivity() {
                 finish()
                 return@launch
             }
+            val locale = repository.locale.first()
+            if (isFinishing) return@launch
             videoSession =
                 VideoPlaybackSessions.open(
                     args,
@@ -314,10 +334,13 @@ class PlaybackActivity : ComponentActivity() {
                             false,
                         ),
                 )
-            val locale = repository.locale.first()
             setContent {
                 ZenStreamTheme {
                     ZenStreamLocale(locale) {
+                        if (videoSession !== VideoPlaybackSessions.active) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) { finish() }
+                            return@ZenStreamLocale
+                        }
                         PlaybackScreen(
                             repository = repository,
                             session = session,

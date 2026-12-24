@@ -40,15 +40,9 @@ class ConnectionReachabilityTest {
     }
 
     @Test
-    fun anAuthenticatedScreenIsNotReplacedByAutomaticOfflineEntry() {
-        assertFalse(shouldOpenOfflineEntry(ConnectionMode.AUTOMATIC, true, true, false))
-        assertTrue(shouldOpenOfflineEntry(ConnectionMode.OFFLINE, true, true, false))
-    }
-
-    @Test
-    fun retainedStartupAndExplicitOnlineRecoveryRemainAvailable() {
-        assertTrue(shouldOpenOfflineEntry(ConnectionMode.AUTOMATIC, true, false, false))
-        assertFalse(shouldOpenOfflineEntry(ConnectionMode.AUTOMATIC, true, false, true))
-        assertFalse(shouldOpenOfflineEntry(ConnectionMode.AUTOMATIC, false, false, false))
+    fun aSingleFailureDoesNotPromptAndDismissalSuppressesRepeats() {
+        assertFalse(requiresOfflineChoice(1, false))
+        assertTrue(requiresOfflineChoice(2, false))
+        assertFalse(requiresOfflineChoice(4, true))
     }
 }

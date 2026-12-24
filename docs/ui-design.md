@@ -21,6 +21,8 @@ Reuse the relevant shared composable or extend it for a reusable variation. Ordi
 
 ## Navigation and task flow
 
+Search is a Compose navigation destination. Downloads and saved music stay in the activity window above the current route. Keep those full-screen surfaces below the root video mini-player so it remains visible and interactive. Reserve separate dialog windows for modal prompts.
+
 - Preserve the main destinations and their order: Home, Favorites, Library, and My Page. Keep selected states and destination labels consistent.
 - Search remains a full-screen dialog opened from the shared top bar on its supported tabs. Dismissal returns to the originating tab. My Page owns its settings and Services subpages; retain its documented reset behavior when reselected or left.
 - Keep the crossfade between My List or Library and My Page. Measure each tab’s top bar and body together within its own destination so the outgoing content and its status-bar inset stay in place until the fade ends.

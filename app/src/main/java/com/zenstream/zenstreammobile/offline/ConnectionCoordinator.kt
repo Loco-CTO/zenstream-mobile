@@ -53,6 +53,7 @@ enum class OnlineAuthentication {
 }
 
 data class ConnectionState(
+    val availability: Availability = Availability.UNKNOWN,
     val initialized: Boolean = false,
     val mode: ConnectionMode = ConnectionMode.AUTOMATIC,
     val reachability: ServerReachability = ServerReachability.UNKNOWN,
@@ -71,12 +72,22 @@ internal fun reportedServerReachability(status: Int?, error: Throwable?): Server
         else -> null
     }
 
-internal fun shouldOpenOfflineEntry(
-    mode: ConnectionMode,
-    hasRetainedProfile: Boolean,
-    showMain: Boolean,
-    onlineRequested: Boolean,
-): Boolean = mode == ConnectionMode.OFFLINE || !onlineRequested && hasRetainedProfile && !showMain
+/** Never pick another account just because it happens to have downloads. */
+internal fun retainedForLibrary(
+    rows: List<OfflineProfile>,
+    selected: String?,
+    server: String?,
+    account: String?,
+): OfflineProfile? = rows.singleOrNull { row ->
+    !row.locked &&
+        row.serverUrl == server &&
+        (selected == null || row.id == selected) &&
+        (account == null || row.account == account) &&
+        (account != null || selected != null)
+}
+
+internal fun requiresOfflineChoice(consecutiveFailures: Int, dismissed: Boolean): Boolean =
+    consecutiveFailures >= 2 && !dismissed
 
 class OfflinePolicyException : IOException("Network access is disabled in Offline mode.")
 
@@ -187,13 +198,44 @@ class ConnectionCoordinator(context: Context) {
         }
     }
 
+    internal fun noteAvailability(value: Availability, background: Boolean = false) {
+        _state.update {
+            if (
+                background &&
+                    it.availability in setOf(Availability.SIGN_IN, Availability.WRONG_SERVER)
+            )
+                it
+            else it.copy(availability = value)
+        }
+    }
+
     suspend fun setMode(mode: ConnectionMode) {
         if (mode == ConnectionMode.OFFLINE) {
             OfflineNetworkPolicy.publish(false)
-            _state.update { it.copy(mode = mode) }
+            _state.update { it.copy(mode = mode, availability = Availability.UNKNOWN) }
         }
         preferences.edit {
             it[modeKey] = if (mode == ConnectionMode.OFFLINE) "offline" else "automatic"
+        }
+    }
+
+    internal suspend fun retainLibraryOrder(profile: String, ids: List<String>) {
+        if (ids.isNotEmpty())
+            preferences.edit {
+                it[stringPreferencesKey("library_order_" + profile)] =
+                    org.json.JSONArray(ids).toString()
+            }
+    }
+
+    internal suspend fun libraryOrder(profile: String): Map<String, Int> {
+        val saved =
+            preferences.data.first()[stringPreferencesKey("library_order_" + profile)]
+                ?: return emptyMap()
+        return try {
+            val array = org.json.JSONArray(saved)
+            (0 until array.length()).associate { array.getString(it) to it }
+        } catch (_: org.json.JSONException) {
+            emptyMap()
         }
     }
 

@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,7 +62,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -103,12 +103,12 @@ import com.zenstream.zenstreammobile.ui.components.MediaCard
 import com.zenstream.zenstreammobile.ui.components.SheetHeading
 import com.zenstream.zenstreammobile.ui.components.SheetOption
 import com.zenstream.zenstreammobile.ui.components.StatusArt
-import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.components.progressPercent
 import com.zenstream.zenstreammobile.ui.detailPlaybackTarget
 import com.zenstream.zenstreammobile.ui.detailSharePath
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun DetailScreen(
@@ -123,10 +123,21 @@ fun DetailScreen(
 ) {
     val vm: DetailViewModel =
         viewModel(
-            key = "detail-${session.serverUrl}-${session.userId}-$itemId",
+            key =
+                "detail-${session.serverUrl}-${session.userId}-$itemId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = DetailViewModel.Factory(repository, session, itemId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    if (state.data != null) {
+        LaunchedEffect(vm) { vm.onDetailComposed() }
+    }
+    LaunchedEffect(vm, state.trackSource, state.loading) {
+        val source = state.trackSource ?: return@LaunchedEffect
+        if (!state.loading) {
+            withFrameNanos {}
+            vm.loadSubtitleAvailability(source)
+        }
+    }
     val title = state.data?.item?.name.orEmpty()
     val parentSeries = state.data?.takeIf { it.item.type == "Episode" }?.parentSeries
     val isEpisode = state.data?.item?.type == "Episode"
@@ -172,6 +183,7 @@ fun DetailScreen(
                     onToggleFollowing = vm::toggleFollowing,
                     onToggleSeasonPlayed = vm::toggleSeasonPlayed,
                     onToggleSeasonFavorite = vm::toggleSeasonFavorite,
+                    trackError = state.trackError,
                     trackSource = state.trackSource,
                     trackSelection = state.trackSelection,
                     onSelectAudioTrack = vm::selectAudioTrack,
@@ -226,6 +238,7 @@ internal fun DetailContent(
     onToggleFollowing: () -> Unit = {},
     onToggleSeasonPlayed: (String) -> Unit = {},
     onToggleSeasonFavorite: (String) -> Unit = {},
+    trackError: Boolean = false,
     trackSource: MediaSource? = null,
     trackSelection: PlaybackTrackSelection? = null,
     onSelectAudioTrack: (Int) -> Unit = {},
@@ -239,12 +252,10 @@ internal fun DetailContent(
     onDetailScrolled: (Boolean) -> Unit = {},
 ) {
     val mediaItem = data.item
-    val listState = rememberLazyListState()
-    LaunchedEffect(mediaItem.id) {
-        onDetailScrolled(false)
-        listState.scrollToItem(0)
-    }
+    val listState = androidx.compose.runtime.key(mediaItem.id) { rememberLazyListState() }
     ObserveDetailScroll(listState, onDetailScrolled)
+    val restoredScroll = remember(listState) { listState.firstVisibleItemIndex > 0 }
+    val deferBelowTracks = !restoredScroll && trackSelection != null && trackSource == null
     PullToRefreshLayout(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
@@ -258,9 +269,8 @@ internal fun DetailContent(
         ) {
             item {
                 DetailHero(mediaItem, data.parentSeries, session)
-            }
-            if (mediaItem.type != "BoxSet") {
-                item {
+                if (mediaItem.type != "BoxSet") {
+                    Spacer(Modifier.height(18.dp))
                     DetailActions(
                         item = mediaItem,
                         busy = actionBusy,
@@ -287,6 +297,18 @@ internal fun DetailContent(
                             onDownloadBazarr = onDownloadBazarr,
                         )
                     }
+                    if (trackError) {
+                        Text(
+                            stringResource(R.string.detail_tracks_failed),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else if (trackSource == null && mediaItem.type in setOf("Movie", "Episode")) {
+                        Text(
+                            stringResource(R.string.loading),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     if (actionError) {
                         Text(
                             stringResource(R.string.detail_action_failed),
@@ -297,6 +319,8 @@ internal fun DetailContent(
                     }
                 }
             }
+            // Keep everything below the pending selectors in place until their layout is known.
+            if (deferBelowTracks) return@LazyColumn
             if (mediaItem.genres.isNotEmpty()) {
                 item { GenreRow(mediaItem.genres) }
             }
@@ -479,8 +503,9 @@ private fun DetailTrackChoices(
     onSearchBazarr: () -> Unit,
     onDownloadBazarr: (String) -> Unit,
 ) {
-    val audio = source.mediaStreams.filter { it.type.equals("audio", true) }
-    val subtitles = source.mediaStreams.filter { it.type.equals("subtitle", true) }
+    val audio = remember(source) { source.mediaStreams.filter { it.type.equals("audio", true) } }
+    val subtitles =
+        remember(source) { source.mediaStreams.filter { it.type.equals("subtitle", true) } }
     val subtitleDownloaderAvailable = isSubtitleDownloaderAvailable(bazarrStatus)
     var picker by remember(source.id) { mutableStateOf<DetailTrackPicker?>(null) }
     Column(
@@ -862,7 +887,9 @@ private fun DetailHero(item: MediaItem, parentSeries: MediaItem?, session: AuthS
     Box(Modifier.fillMaxWidth().height(290.dp).background(Color.Black)) {
         AuthenticatedImage(
             url = backdrop,
+            item = backdropItem ?: item,
             session = session,
+            kind = "Backdrop",
             blurHash = backdropItem?.let { imageBlurHash(it, "Backdrop") },
             description = null,
             modifier = Modifier.fillMaxSize().alpha(.52f),
@@ -879,6 +906,7 @@ private fun DetailHero(item: MediaItem, parentSeries: MediaItem?, session: AuthS
         ) {
             AuthenticatedImage(
                 url = artwork,
+                item = item,
                 session = session,
                 blurHash = artworkType?.let { imageBlurHash(item, it) },
                 description = stringResource(R.string.poster_description, item.name),
@@ -1285,6 +1313,7 @@ private fun EpisodeRow(item: MediaItem, session: AuthSession, onClick: () -> Uni
                     Modifier.fillMaxSize(),
                     ContentScale.Fit,
                     blurHash = type?.let { imageBlurHash(item, it) },
+                    item = item,
                 )
                 DownloadedBadge(item.id, Modifier.align(Alignment.TopStart).padding(5.dp))
                 if (item.played) {
@@ -1396,8 +1425,11 @@ private fun AuthenticatedImage(
     modifier: Modifier,
     scale: ContentScale,
     blurHash: String? = null,
+    item: MediaItem? = null,
+    kind: String = "Primary",
 ) {
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request =
+        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, url, session, kind)
     BlurHashAsyncImage(
         model = request,
         imageKey = url,
@@ -1410,6 +1442,13 @@ private fun AuthenticatedImage(
 
 @Composable
 private fun CenterLoading(padding: PaddingValues) {
+    // Avoid starting an infinite animation for details that arrive within a few frames.
+    var showSpinner by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(120)
+        showSpinner = true
+    }
+    if (!showSpinner) return
     Box(
         Modifier.fillMaxSize().padding(padding),
         contentAlignment = Alignment.Center,

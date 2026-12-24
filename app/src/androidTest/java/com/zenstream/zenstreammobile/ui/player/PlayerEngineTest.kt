@@ -10,10 +10,8 @@ import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,6 +30,22 @@ class PlayerEngineTest {
         assertNotNull(playerView?.subtitleView)
         assertEquals(View.GONE, playerView?.subtitleView?.visibility)
         InstrumentationRegistry.getInstrumentation().runOnMainSync { engine.release() }
+    }
+
+    @Test
+    fun hostedMedia3TransformsItsVideoTogetherWithTheControls() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val engine = Media3PlaybackEngine().apply { hosted = true }
+            try {
+                val view = engine.createView(instrumentation.targetContext) as PlayerView
+                org.junit.Assert.assertTrue(view.videoSurfaceView is android.view.TextureView)
+                org.junit.Assert.assertSame(view, engine.createView(instrumentation.targetContext))
+                assertEquals(View.GONE, view.subtitleView?.visibility)
+            } finally {
+                engine.release()
+            }
+        }
     }
 
     @Test
@@ -99,6 +113,20 @@ class PlayerEngineTest {
     }
 
     @Test
+    fun mpvPresentationReusesOneTextureViewAndRejectsAReleasedOwner() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val engine = MpvPlaybackEngine(context)
+            val fullscreen = engine.createView(context)
+            org.junit.Assert.assertTrue(fullscreen is android.view.TextureView)
+            org.junit.Assert.assertSame(fullscreen, engine.createView(context))
+            engine.release()
+            org.junit.Assert.assertTrue(runCatching { engine.createView(context) }.isFailure)
+        }
+    }
+
+    @Test
     fun releasedMpvEngineDoesNotTouchNativeState() {
         val engine = MpvPlaybackEngine(InstrumentationRegistry.getInstrumentation().targetContext)
 
@@ -110,25 +138,5 @@ class PlayerEngineTest {
         engine.setSpeed(1.25f)
 
         assertEquals(0.0, engine.currentPositionSeconds(), 0.0)
-    }
-
-    @Test
-    fun mpvSurfaceReleaseWaitsForSurfaceTeardown() {
-        val lifecycle = MpvSurfaceLifecycle()
-
-        lifecycle.markSurfaceCreated()
-        assertFalse(lifecycle.requestDestroy())
-        assertTrue(lifecycle.markSurfaceDestroyed())
-        assertTrue(lifecycle.markDestroyed())
-        assertFalse(lifecycle.markDestroyed())
-    }
-
-    @Test
-    fun mpvSurfaceReleaseDestroysImmediatelyWithoutSurface() {
-        val lifecycle = MpvSurfaceLifecycle()
-
-        assertTrue(lifecycle.requestDestroy())
-        assertTrue(lifecycle.markDestroyed())
-        assertFalse(lifecycle.canUseSurface())
     }
 }

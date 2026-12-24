@@ -74,7 +74,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,7 +83,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.composables.icons.lucide.R as LucideR
@@ -109,6 +107,9 @@ import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.SyncplayGroup
 import com.zenstream.zenstreammobile.model.mediaItemId
+import com.zenstream.zenstreammobile.offline.Availability
+import com.zenstream.zenstreammobile.offline.ServerAvailability
+import com.zenstream.zenstreammobile.offline.reconnect
 import com.zenstream.zenstreammobile.ui.AppUiState
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.AppViewModel
@@ -186,6 +187,7 @@ fun ZenStreamApp(
 ) {
     val context = LocalContext.current
     val offline = repository.offline
+    var localSession: AuthSession? = null
     val offlineConnection by
         offline?.connection?.state?.collectAsStateWithLifecycle()
             ?: remember {
@@ -200,7 +202,7 @@ fun ZenStreamApp(
             ?: remember {
                 mutableStateOf(emptyList<com.zenstream.zenstreammobile.offline.OfflineProfile>())
             }
-    var onlineRequested by remember { mutableStateOf(false) }
+
     // Retained downloads render first; automatic authentication may restore independently.
     LaunchedEffect(appState.serverUrl, offlineConnection?.mode, localNetworkPermissionGranted) {
         if (
@@ -218,23 +220,128 @@ fun ZenStreamApp(
             LoadingScreen(showIndicator = !startupInProgress)
             return
         }
-        val localEntry =
-            com.zenstream.zenstreammobile.offline.shouldOpenOfflineEntry(
-                mode = requireNotNull(offlineConnection).mode,
-                hasRetainedProfile = offlineProfiles.any { !it.locked },
-                showMain = appState.showMain,
-                onlineRequested = onlineRequested,
+        val state = requireNotNull(offlineConnection)
+        val retained =
+            com.zenstream.zenstreammobile.offline.retainedForLibrary(
+                offlineProfiles,
+                state.profile,
+                appState.session?.serverUrl ?: appState.serverUrl,
+                appState.session?.userId,
             )
-        if (localEntry) {
-            if (startupInProgress) SideEffect { onStartupDestinationReady(true) }
-            com.zenstream.zenstreammobile.offline.OfflineEntryScreen(
-                offline,
-                onOnline = {
-                    onlineRequested = true
-                    appViewModel.retryAuthentication()
+        val unavailable =
+            appState.showAuthRecovery ||
+                appState.authState.phase ==
+                    com.zenstream.zenstreammobile.data.AuthPhase.TEMPORARILY_UNAVAILABLE
+        val automatic = state.mode == com.zenstream.zenstreammobile.offline.ConnectionMode.AUTOMATIC
+        val denied =
+            appState.showLogin ||
+                appState.showSetup ||
+                state.authentication ==
+                    com.zenstream.zenstreammobile.offline.OnlineAuthentication.NEEDS_SIGN_IN
+        val unreachable =
+            state.reachability ==
+                com.zenstream.zenstreammobile.offline.ServerReachability.UNREACHABLE
+        val scope = rememberCoroutineScope()
+        var prompt by remember(retained?.id, automatic, denied) { mutableStateOf(false) }
+        var dismissed by remember(retained?.id, automatic, denied) { mutableStateOf(false) }
+        LaunchedEffect(
+            retained?.id,
+            automatic,
+            denied,
+            localNetworkPermissionGranted,
+            unreachable,
+            unavailable,
+        ) {
+            if (
+                retained == null ||
+                    denied ||
+                    (!localNetworkPermissionGranted &&
+                        serverRequiresLocalNetworkPermission(retained.serverUrl))
+            )
+                return@LaunchedEffect
+            if (!automatic) {
+                while (true) {
+                    offline.connection.noteAvailability(
+                        ServerAvailability.check(retained.serverUrl),
+                        background = true,
+                    )
+                    kotlinx.coroutines.delay(60000)
+                }
+            }
+            if (!unreachable && !unavailable) {
+                prompt = false
+                dismissed = false
+                return@LaunchedEffect
+            }
+            var misses = 0
+            while (true) {
+                kotlinx.coroutines.delay(if (misses < 2) 4000L else 30000L)
+                when (ServerAvailability.check(retained.serverUrl)) {
+                    Availability.UNAVAILABLE -> {
+                        misses++
+                        if (
+                            com.zenstream.zenstreammobile.offline.requiresOfflineChoice(
+                                misses,
+                                dismissed,
+                            )
+                        )
+                            prompt = true
+                    }
+                    Availability.AVAILABLE -> {
+                        prompt = false
+                        if (unavailable) appViewModel.retryAuthentication()
+                        else offline.connection.report(retained.serverUrl, 200, null)
+                        return@LaunchedEffect
+                    }
+                    else -> {
+                        prompt = false
+                        return@LaunchedEffect
+                    }
+                }
+            }
+        }
+        if (prompt && automatic && retained != null && !denied) {
+            AppAlertDialog(
+                onDismissRequest = {
+                    prompt = false
+                    dismissed = true
+                },
+                title = { Text(stringResource(R.string.offline_unreachable_label)) },
+                text = { Text(stringResource(R.string.offline_server_unavailable)) },
+                confirmButton = {
+                    PrimaryDialogButton(
+                        onClick = {
+                            prompt = false
+                            dismissed = true
+                            appViewModel.retryAuthentication()
+                        }
+                    ) {
+                        Text(stringResource(R.string.retry))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                offline.connection.selectProfile(retained.id)
+                                offline.connection.setMode(
+                                    com.zenstream.zenstreammobile.offline.ConnectionMode.OFFLINE
+                                )
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.offline_choose_local))
+                    }
                 },
             )
-            return
+        }
+        if (!automatic && !denied && retained != null && !retained.deletePending) {
+            val stored by
+                offline.sessionStore.session.collectAsStateWithLifecycle(initialValue = null)
+            localSession =
+                (appState.session ?: stored)?.takeIf {
+                    it.serverUrl == retained.serverUrl && it.userId == retained.account
+                }
         }
     }
     val activeServerUrl = appState.session?.serverUrl ?: appState.serverUrl
@@ -251,24 +358,28 @@ fun ZenStreamApp(
             )
     }
     val canUseActiveServer =
-        canUseServerWithLocalNetworkPermission(
-            localNetworkPermissionStatus,
-            localNetworkPermissionGranted,
-        )
+        localSession != null ||
+            canUseServerWithLocalNetworkPermission(
+                localNetworkPermissionStatus,
+                localNetworkPermissionGranted,
+            )
 
     val showLocalNetworkPermission =
-        shouldGateServerAccess &&
+        localSession == null &&
+            shouldGateServerAccess &&
             localNetworkPermissionStatus == LocalNetworkPermissionStatus.REQUIRED &&
             !localNetworkPermissionGranted
     if (startupInProgress) {
         val destinationReady =
-            appState.showSetup ||
+            localSession != null ||
+                appState.showSetup ||
                 (shouldGateServerAccess && (canUseActiveServer || showLocalNetworkPermission))
         SideEffect { onStartupDestinationReady(destinationReady) }
     }
 
     when {
-        appState.loading -> LoadingScreen(showIndicator = !startupInProgress)
+        appState.loading && localSession == null ->
+            LoadingScreen(showIndicator = !startupInProgress)
         appState.showSetup ->
             ServerSetupScreen(
                 initialServerUrl = appState.pendingDeepLink?.serverUrl ?: appState.orchestratorUrl,
@@ -278,7 +389,7 @@ fun ZenStreamApp(
                 onConfigured = appViewModel::configureServer,
             )
 
-        appState.showAuthRecovery ->
+        appState.showAuthRecovery && localSession == null ->
             if (canUseActiveServer) {
                 AuthRestoreUnavailableScreen(
                     onRetry = appViewModel::retryAuthentication,
@@ -295,11 +406,12 @@ fun ZenStreamApp(
                 LoadingScreen(showIndicator = !startupInProgress)
             }
 
-        appState.showMain -> {
+        appState.showMain || localSession != null -> {
             if (canUseActiveServer) {
                 MainScaffold(
                     repository = repository,
-                    session = requireNotNull(appState.session),
+                    session = requireNotNull(localSession ?: appState.session),
+                    onReconnect = { appViewModel.retryAuthentication() },
                     appUpdateCheckStatus = appState.appUpdateCheckStatus,
                     onCheckForUpdates = appViewModel::checkForUpdatesManually,
                     pendingDeepLink = appState.pendingDeepLink,
@@ -341,7 +453,9 @@ fun ZenStreamApp(
             onDismiss = appViewModel::dismissAvailableUpdate,
             onOpenRelease = {
                 appViewModel.dismissAvailableUpdate()
-                openReleasePage(context, update.releaseUrl)
+                if (!openReleasePage(context, update.releaseNotesUrl)) {
+                    openReleasePage(context, update.releaseUrl)
+                }
             },
         )
     }
@@ -463,6 +577,7 @@ private fun AuthRestoreUnavailableScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MainScaffold(
+    onReconnect: () -> Unit,
     repository: CatalogRepository,
     session: AuthSession,
     appUpdateCheckStatus: AppUpdateCheckStatus,
@@ -476,6 +591,7 @@ private fun MainScaffold(
     onAvatarPickerResultConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    val playbackHost = androidx.activity.compose.LocalActivity.current ?: context
     val audio =
         remember(session.serverUrl, session.userId) { AudioPlayerCoordinator(context, session) }
     val audioState by audio.state.collectAsStateWithLifecycle()
@@ -578,7 +694,7 @@ private fun MainScaffold(
         state = syncplayState,
         currentState = { syncplay.state.value },
         pauseAudio = { audio.pauseForVideoAndDetach() == AudioCommandResult.Applied },
-        openPlayer = { itemId -> launchPlayback(context, itemId, "") },
+        openPlayer = { itemId -> launchPlayback(playbackHost, itemId, "") },
         onHandoffFailed = { queueSnackbarHostState.showSnackbar(videoHandoffError) },
     )
     val bottomBarVisibility =
@@ -656,6 +772,11 @@ private fun MainScaffold(
     val miniPlayerUsesNavigationInset =
         detailRoute || mainRoute == NOTIFICATIONS || currentRoute == SEARCH
 
+    val modeState by
+        repository.offline?.connection?.state?.collectAsStateWithLifecycle()
+            ?: remember {
+                mutableStateOf<com.zenstream.zenstreammobile.offline.ConnectionState?>(null)
+            }
     val tabTopBar: @Composable (String) -> Unit = { route ->
         val content: @Composable () -> Unit = {
             MainTopBar(
@@ -664,6 +785,75 @@ private fun MainScaffold(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 syncplay = syncplay,
                 session = session,
+                connectionAction = {
+                    val runtime = repository.offline
+                    if (runtime != null && modeState?.profile != null) {
+                        val local =
+                            modeState?.mode ==
+                                com.zenstream.zenstreammobile.offline.ConnectionMode.OFFLINE
+                        val label =
+                            when (modeState?.availability) {
+                                Availability.AVAILABLE -> R.string.offline_server_ready
+                                Availability.SIGN_IN -> R.string.offline_sign_in_manage
+                                Availability.WRONG_SERVER -> R.string.offline_wrong_server
+                                Availability.UNAVAILABLE,
+                                Availability.CERTIFICATE -> R.string.offline_unreachable_label
+                                else -> R.string.offline_mode_label
+                            }
+                        var menu by remember { mutableStateOf(false) }
+                        androidx.compose.foundation.layout.Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(
+                                    painterResource(
+                                        if (local) LucideR.drawable.lucide_ic_wifi_off
+                                        else LucideR.drawable.lucide_ic_wifi
+                                    ),
+                                    stringResource(
+                                        if (local) label else R.string.offline_choose_local
+                                    ),
+                                )
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = menu,
+                                onDismissRequest = { menu = false },
+                            ) {
+                                if (local)
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(stringResource(label)) },
+                                        enabled = false,
+                                        onClick = {},
+                                    )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (local) R.string.offline_go_online
+                                                else R.string.offline_choose_local
+                                            )
+                                        )
+                                    },
+                                    onClick = {
+                                        scope.launch {
+                                            if (local) {
+                                                if (runtime.reconnect()) {
+                                                    menu = false
+                                                    onReconnect()
+                                                }
+                                            } else {
+                                                menu = false
+                                                runtime.connection.setMode(
+                                                    com.zenstream.zenstreammobile.offline
+                                                        .ConnectionMode
+                                                        .OFFLINE
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
                 showSearchAction = shouldShowMainSearchAction(route),
                 onSearch = { navigateToSearch(navController) },
                 unreadCount = notificationsState.unreadCount,
@@ -674,7 +864,7 @@ private fun MainScaffold(
                     group.mediaItemId()?.let { itemId ->
                         scope.launch {
                             if (audio.pauseForVideoAndDetach() == AudioCommandResult.Applied) {
-                                launchPlayback(context, itemId, "")
+                                launchPlayback(playbackHost, itemId, "")
                             } else {
                                 queueSnackbarHostState.showSnackbar(videoHandoffError)
                             }
@@ -722,16 +912,7 @@ private fun MainScaffold(
                                 )
                             }
                         }
-                        dialog(
-                            SEARCH,
-                            dialogProperties =
-                                DialogProperties(
-                                    usePlatformDefaultWidth = false,
-                                    decorFitsSystemWindows = false,
-                                    dismissOnBackPress = true,
-                                    dismissOnClickOutside = false,
-                                ),
-                        ) {
+                        composable(SEARCH) {
                             AppOverlayTheme {
                                 SearchOverlayScreen(
                                     repository = repository,
@@ -1004,7 +1185,7 @@ private fun MainScaffold(
                                                 }
                                             if (
                                                 launchPlayback(
-                                                    context,
+                                                    playbackHost,
                                                     item.id,
                                                     item.name,
                                                     tracks,
@@ -1029,7 +1210,10 @@ private fun MainScaffold(
                 }
         ) {
             AnimatedVisibility(
-                visible = audioState.currentEntry != null && currentRoute != NOW_PLAYING,
+                visible =
+                    audioState.currentEntry != null &&
+                        currentRoute != NOW_PLAYING &&
+                        currentRoute != SEARCH,
                 enter =
                     slideInVertically(
                         initialOffsetY = { it },
@@ -1222,6 +1406,7 @@ private fun routeName(route: String?): String? = route?.substringBefore("/")?.su
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MainTopBar(
+    connectionAction: @Composable () -> Unit = {},
     syncplay: SyncplayManager? = null,
     session: AuthSession? = null,
     onReturnToView: (SyncplayGroup) -> Unit = {},
@@ -1273,6 +1458,7 @@ internal fun MainTopBar(
                     }
                 }
             }
+            connectionAction()
             if (showSearchAction) {
                 IconButton(onClick = onSearch) {
                     Icon(
@@ -1348,15 +1534,16 @@ internal fun mainNavigationDestinations(): List<NavigationDestination> =
 @Composable
 internal fun MainNavigationBar(
     currentRoute: String,
-    session: AuthSession,
+    session: AuthSession?,
     onDestinationClick: (String) -> Unit,
+    destinations: List<NavigationDestination> = mainNavigationDestinations(),
 ) {
     androidx.compose.material3.NavigationBar(
         containerColor = MaterialTheme.colorScheme.background,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        mainNavigationDestinations().forEach { destination ->
+        destinations.forEach { destination ->
             NavigationBarItem(
                 selected = currentRoute == destination.route,
                 onClick = { onDestinationClick(destination.route) },
@@ -1369,7 +1556,7 @@ internal fun MainNavigationBar(
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                 icon = {
-                    if (destination.route == MYPAGE) {
+                    if (destination.route == MYPAGE && session != null) {
                         Box(Modifier.size(24.dp)) {
                             UserAvatar(
                                 session = session,
@@ -1393,7 +1580,9 @@ internal fun MainNavigationBar(
                         destination.icon?.let { icon ->
                             Icon(
                                 painter = painterResource(icon),
-                                contentDescription = null,
+                                contentDescription =
+                                    if (session == null) stringResource(destination.label)
+                                    else null,
                             )
                         }
                     }

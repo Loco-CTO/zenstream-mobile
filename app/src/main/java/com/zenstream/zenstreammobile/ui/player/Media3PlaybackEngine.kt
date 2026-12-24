@@ -57,6 +57,14 @@ class Media3PlaybackEngine(
     private val initialSeek = InitialSeekController()
     private var counters: DecoderCounters? = null
     private var pending: (() -> Unit)? = null
+    internal var hosted = false
+
+    private fun hasVideoSurface(): Boolean {
+        val texture =
+            playerView?.videoSurfaceView as? android.view.TextureView ?: return surfaceReady
+        return texture.isAvailable && texture.width > 0 && texture.height > 0
+    }
+
     private var surface: SurfaceView? = null
     private var surfaceReady = false
     private var graceUntil = 0L
@@ -229,7 +237,7 @@ class Media3PlaybackEngine(
                             eligible =
                                 context.expectedVideo &&
                                     !terminalFailure &&
-                                    surfaceReady &&
+                                    hasVideoSurface() &&
                                     now >= graceUntil &&
                                     current.isPlaying &&
                                     current.playbackState == Player.STATE_READY,
@@ -350,7 +358,13 @@ class Media3PlaybackEngine(
         playerView?.let {
             return it
         }
-        return PlayerView(context).apply {
+        val output =
+            if (hosted)
+                android.view.LayoutInflater.from(context)
+                    .inflate(com.zenstream.zenstreammobile.R.layout.hosted_video, null)
+                    as PlayerView
+            else PlayerView(context)
+        return output.apply {
             playerView = this
             useController = false
             subtitleView?.visibility = View.GONE
@@ -582,6 +596,8 @@ class Media3PlaybackEngine(
         generation++
         handler.removeCallbacksAndMessages(null)
         surface?.holder?.removeCallback(surfaceCallback)
+        player?.removeListener(listener)
+        player?.removeAnalyticsListener(analytics)
         manager?.detach()
         playerView?.player = null
         playerView = null

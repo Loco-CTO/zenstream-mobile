@@ -27,18 +27,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.data.ACCESS_LOCAL_NETWORK_PERMISSION
 import com.zenstream.zenstreammobile.data.AuthLifecycleLog
 import com.zenstream.zenstreammobile.data.CatalogApi
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SessionStore
+import com.zenstream.zenstreammobile.offline.OfflineRuntime
 import com.zenstream.zenstreammobile.ui.AppViewModel
 import com.zenstream.zenstreammobile.ui.locale.ZenStreamLocale
 import com.zenstream.zenstreammobile.ui.navigation.ZenStreamApp
 import com.zenstream.zenstreammobile.ui.player.VideoMiniPlayerHost
 import com.zenstream.zenstreammobile.ui.startup.StartupSplash
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private companion object {
@@ -159,13 +163,57 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun openVideo(args: PlaybackLaunchArgs, fromDownloads: Boolean, done: () -> Unit) {
+        lifecycleScope
+            .launch {
+                val session = repository.session.first()
+                val runtime = repository.offline
+                val connection = runtime?.connection?.state?.first { it.initialized }
+                val profile =
+                    if (OfflineRuntime.ENABLED && runtime != null) {
+                        (args.offlineProfileId ?: connection?.profile)
+                            ?.let { runtime.database.offline().profile(it) }
+                            ?.takeIf { !it.locked && it.id == connection?.profile }
+                            ?.takeIf {
+                                session == null ||
+                                    it.account == session.userId &&
+                                        it.serverUrl == session.serverUrl
+                            }
+                    } else null
+                if (
+                    (session == null && profile == null) ||
+                        (args.offlineProfileId != null && profile == null) ||
+                        isFinishing ||
+                        isDestroyed
+                ) {
+                    return@launch
+                }
+
+                VideoPlaybackSessions.open(args, session, profile, fromDownloads).hostedInMain =
+                    true
+            }
+            .invokeOnCompletion { done() }
+    }
+
+    internal fun enterHostedPip(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing) return false
+        miniSystemPip = true
+        if (!enterPictureInPictureMode(miniPipParams())) miniSystemPip = false
+        return miniSystemPip
+    }
+
+    private fun hasHostedVideo() =
+        VideoPlaybackSessions.active?.let {
+            it.hostedInMain || it.presentation == VideoPresentation.MINI
+        } == true
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 miniPlaying &&
                 miniAutomaticPip &&
-                VideoPlaybackSessions.active?.presentation == VideoPresentation.MINI
+                hasHostedVideo()
         ) {
             miniSystemPip = true
             if (!enterPictureInPictureMode(miniPipParams())) miniSystemPip = false
@@ -187,6 +235,7 @@ class MainActivity : ComponentActivity() {
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun miniPipParams(): PictureInPictureParams {
+        val instanceId = VideoPlaybackSessions.active?.miniPipId
         val actions =
             listOf(
                     Triple(
@@ -215,14 +264,14 @@ class MainActivity : ComponentActivity() {
                     val intent =
                         Intent(this, PlaybackPipActionReceiver::class.java)
                             .setAction(action)
-                            .putExtra(PlaybackPipActionReceiver.EXTRA_INSTANCE_ID, "in-app-mini")
+                            .putExtra(PlaybackPipActionReceiver.EXTRA_INSTANCE_ID, instanceId)
                     RemoteAction(
                         Icon.createWithResource(this, icon),
                         label,
                         label,
                         PendingIntent.getBroadcast(
                             this,
-                            action.hashCode(),
+                            (instanceId + action).hashCode(),
                             intent,
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                         ),
@@ -235,11 +284,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (
-            isFinishing &&
-                !isChangingConfigurations &&
-                VideoPlaybackSessions.active?.presentation == VideoPresentation.MINI
-        )
+        if (isFinishing && !isChangingConfigurations && hasHostedVideo())
             VideoPlaybackSessions.close()
         super.onDestroy()
     }

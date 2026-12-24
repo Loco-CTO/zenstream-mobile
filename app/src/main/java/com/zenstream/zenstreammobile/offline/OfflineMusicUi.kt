@@ -131,8 +131,7 @@ internal fun OfflineSavedMusicScreen(
     val scope = rememberCoroutineScope()
     val goOnline: () -> Unit = {
         scope.launch {
-            runtime.connection.setMode(ConnectionMode.AUTOMATIC)
-            onGoOnline()
+            if (runtime.reconnect()) onGoOnline()
         }
     }
     var offset by remember(root.id) { mutableIntStateOf(0) }

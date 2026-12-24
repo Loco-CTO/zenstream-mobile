@@ -83,6 +83,7 @@ import com.zenstream.zenstreammobile.ui.components.MusicArtistCard
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
 import com.zenstream.zenstreammobile.ui.components.MusicCreditLine
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
+import com.zenstream.zenstreammobile.ui.components.musicReleaseYear
 import com.zenstream.zenstreammobile.ui.musicAlbumSharePath
 import com.zenstream.zenstreammobile.ui.musicArtistSharePath
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
@@ -176,7 +177,8 @@ fun MusicAlbumScreen(
 ) {
     val vm: MusicAlbumViewModel =
         viewModel(
-            key = "music-album-${session.serverUrl}-${session.userId}-$albumId",
+            key =
+                "music-album-${session.serverUrl}-${session.userId}-$albumId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = MusicAlbumViewModel.Factory(repository, session, albumId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -424,8 +426,7 @@ private fun AlbumHeader(
     val album = data.album
     var moreOpen by remember(album.id) { mutableStateOf(false) }
     var playlistPickerRequest by remember(album.id) { mutableStateOf(0) }
-    val year =
-        album.releaseDate?.take(4)?.takeIf { it.length == 4 } ?: album.productionYear?.toString()
+    val year = musicReleaseYear(album)
     val palette =
         remember(album.id, album.imageBlurHashes["Primary"]) { musicArtworkPalette(album) }
     val accent = palette.accent
@@ -694,7 +695,8 @@ fun MusicArtistScreen(
 ) {
     val vm: MusicArtistViewModel =
         viewModel(
-            key = "music-artist-${session.serverUrl}-${session.userId}-$artistId",
+            key =
+                "music-artist-${session.serverUrl}-${session.userId}-$artistId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = MusicArtistViewModel.Factory(repository, session, artistId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()

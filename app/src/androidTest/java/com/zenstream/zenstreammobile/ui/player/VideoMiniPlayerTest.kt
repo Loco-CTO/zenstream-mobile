@@ -36,6 +36,43 @@ class VideoMiniPlayerTest {
             .commit()
     }
 
+    @Test
+    fun presentationChangesKeepTheSameLiveViewAttached() {
+        val fullscreen = androidx.compose.runtime.mutableStateOf(true)
+        var creations = 0
+        var detaches = 0
+        lateinit var output: android.view.TextureView
+        compose.setContent {
+            VideoMiniPlayerFrame(fullscreen = fullscreen.value) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { host ->
+                        creations++
+                        object : android.view.TextureView(host) {
+                                override fun onDetachedFromWindow() {
+                                    detaches++
+                                    super.onDetachedFromWindow()
+                                }
+                            }
+                            .also { output = it }
+                    },
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                )
+            }
+        }
+        compose.waitForIdle()
+        val first = output
+        repeat(4) {
+            compose.runOnIdle { fullscreen.value = !fullscreen.value }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertSame(first, output)
+                assertTrue(output.isAttachedToWindow)
+                assertEquals(1, creations)
+                assertEquals(0, detaches)
+            }
+        }
+    }
+
     private fun render(
         playing: Boolean = true,
         canControl: Boolean = true,

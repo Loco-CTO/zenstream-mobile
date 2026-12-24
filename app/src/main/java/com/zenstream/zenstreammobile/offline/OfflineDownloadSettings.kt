@@ -94,10 +94,8 @@ internal fun DownloadSettings(
                         modifier = Modifier.semantics { contentDescription = offlineLabel },
                         onCheckedChange = { enabled ->
                             scope.launch {
-                                runtime.connection.setMode(
-                                    if (enabled) ConnectionMode.OFFLINE
-                                    else ConnectionMode.AUTOMATIC
-                                )
+                                if (enabled) runtime.connection.setMode(ConnectionMode.OFFLINE)
+                                else runtime.reconnect()
                             }
                         },
                     )
