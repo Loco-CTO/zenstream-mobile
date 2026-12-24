@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -614,55 +615,70 @@ class OfflineVideoPlaybackTest {
         stage: String,
         withRoot: ((View) -> Unit) -> Unit,
     ) {
-        withTimeout(20000) {
-            while (true) {
-                var surface: SurfaceView? = null
-                withRoot { surface = surface(it) }
-                val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
-                val latch = CountDownLatch(1)
-                var result = -1
-                val selected = surface
-                if (selected != null && selected.holder.surface.isValid)
-                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                        PixelCopy.request(
-                            selected,
-                            bitmap,
-                            {
-                                result = it
+        val rendered =
+            withTimeoutOrNull<Unit>(20000) {
+                while (true) {
+                    val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+                    val latch = CountDownLatch(1)
+                    var result = -1
+                    withRoot { root ->
+                        when (val selected = videoView(root)) {
+                            is TextureView -> {
+                                if (selected.isAvailable) {
+                                    selected.getBitmap(bitmap)
+                                    result = PixelCopy.SUCCESS
+                                }
                                 latch.countDown()
-                            },
-                            Handler(Looper.getMainLooper()),
-                        )
+                            }
+                            is SurfaceView -> {
+                                if (selected.holder.surface.isValid) {
+                                    PixelCopy.request(
+                                        selected,
+                                        bitmap,
+                                        {
+                                            result = it
+                                            latch.countDown()
+                                        },
+                                        Handler(Looper.getMainLooper()),
+                                    )
+                                } else {
+                                    latch.countDown()
+                                }
+                            }
+                            else -> latch.countDown()
+                        }
                     }
-                else latch.countDown()
-                latch.await(3, TimeUnit.SECONDS)
-                val pixels = IntArray(320 * 180)
-                bitmap.getPixels(pixels, 0, 320, 0, 0, 320, 180)
-                val colored = pixels.count {
-                    maxOf(Color.red(it), Color.green(it), Color.blue(it)) -
-                        minOf(Color.red(it), Color.green(it), Color.blue(it)) > 40
-                }
-                if (result == PixelCopy.SUCCESS && colored > 5000) {
-                    val file =
-                        File(
-                            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
-                            "offline-video-${engine.name.lowercase()}-$stage.png",
-                        )
-                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    latch.await(3, TimeUnit.SECONDS)
+                    val pixels = IntArray(320 * 180)
+                    bitmap.getPixels(pixels, 0, 320, 0, 0, 320, 180)
+                    val colored = pixels.count {
+                        maxOf(Color.red(it), Color.green(it), Color.blue(it)) -
+                            minOf(Color.red(it), Color.green(it), Color.blue(it)) > 40
+                    }
+                    if (result == PixelCopy.SUCCESS && colored > 5000) {
+                        val file =
+                            File(
+                                InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                                "offline-video-${engine.name.lowercase()}-$stage.png",
+                            )
+                        file.outputStream().use {
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        bitmap.recycle()
+                        return@withTimeoutOrNull
+                    }
                     bitmap.recycle()
-                    return@withTimeout
+                    delay(100)
                 }
-                bitmap.recycle()
-                delay(100)
             }
-        }
+        assertTrue("No video frame rendered at $stage using $engine", rendered != null)
     }
 
-    private fun surface(view: View): SurfaceView? =
-        if (view is SurfaceView) view
+    private fun videoView(view: View): View? =
+        if (view is TextureView || view is SurfaceView) view
         else
             (view as? ViewGroup)?.let { group ->
-                (0 until group.childCount).firstNotNullOfOrNull { surface(group.getChildAt(it)) }
+                (0 until group.childCount).firstNotNullOfOrNull { videoView(group.getChildAt(it)) }
             }
 
     private fun digest(bytes: ByteArray): String =
