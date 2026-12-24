@@ -12,6 +12,7 @@ import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,10 +60,25 @@ class AuthenticationFailureTest {
     }
 
     @Test
+    fun retainsTheHttpStatusWhenTheLoginBodyCannotBeReadOrParsed() = runBlocking {
+        val responses =
+            listOf(
+                response(200),
+                response(200, "<html>Welcome</html>"),
+                successfulLogin().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+        for (response in responses) {
+            val result = loginFailure(response)
+            assertEquals(200, result.statusCode)
+            assertEquals(AuthenticationStep.LOGIN, result.step)
+            assertNull(result.cause)
+        }
+    }
+
+    @Test
     fun rejectsMalformedSuccessfulLoginResponses() = runBlocking {
         val invalidPayloads =
             listOf(
-                "<html>Welcome</html>",
                 """{"user":{"id":"fixture-account"}}""",
                 """{"token":"fixture-access-token","user":{"id":false}}""",
             )
@@ -95,6 +111,35 @@ class AuthenticationFailureTest {
             assertEquals(AuthenticationStep.RESOURCE_TICKET, ticketFailure.step)
             assertEquals(401, ticketFailure.statusCode)
         }
+
+    @Test
+    fun rejectsABootstrapUserFromADifferentAccount() = runBlocking {
+        val result =
+            loginFailure(
+                successfulLogin(),
+                response(200, """{"user":{"id":"other-account"},"resourceTicket":"ticket"}"""),
+            )
+
+        assertEquals(AuthenticationFailure.SESSION_INITIALIZATION, result.failure)
+        assertEquals(AuthenticationStep.BOOTSTRAP, result.step)
+    }
+
+    @Test
+    fun keepsTheLoginIdentityWhenBootstrapOmitsTheUser() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(successfulLogin())
+            server.enqueue(response(200, """{"resourceTicket":"fixture-ticket"}"""))
+            server.start()
+
+            val session =
+                CatalogApi(OkHttpClient())
+                    .authenticate(server.url("/").toString(), "fixture-user", "fixture-password")
+
+            assertEquals("fixture-account", session.userId)
+            assertEquals("fixture-ticket", session.resourceTicket)
+            assertEquals(2, server.requestCount)
+        }
+    }
 
     @Test
     fun distinguishesNetworkTimeoutTlsAndUnreachableServer() = runBlocking {

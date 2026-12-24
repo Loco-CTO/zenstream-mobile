@@ -173,7 +173,15 @@ class CatalogApi(
                     )
             val bootstrap =
                 authenticationStep(AuthenticationStep.BOOTSTRAP) { authBootstrap(server, token) }
-            val account = bootstrap?.optJSONObject("user") ?: user
+            val account =
+                bootstrap?.optJSONObject("user")?.also {
+                    if (it.opt("id") != userId) {
+                        throw AuthenticationException(
+                            AuthenticationFailure.SESSION_INITIALIZATION,
+                            AuthenticationStep.BOOTSTRAP,
+                        )
+                    }
+                } ?: user
             val ticket =
                 bootstrap?.optString("resourceTicket")?.takeIf { it.isNotBlank() }
                     ?: authenticationStep(AuthenticationStep.RESOURCE_TICKET) {
@@ -1926,10 +1934,27 @@ class CatalogApi(
                             return
                         }
                         runCatching {
-                                JSONObject(it.body.string().ifBlank { "{}" })
+                                val text = it.body.string()
+                                JSONObject(if (path == LOGIN_PATH) text else text.ifBlank { "{}" })
                             }
                             .onSuccess(continuation::resume)
-                            .onFailure(continuation::resumeWithException)
+                            .onFailure { error ->
+                                val failure =
+                                    if (
+                                        path == LOGIN_PATH &&
+                                            error is Exception &&
+                                            error !is CancellationException
+                                    ) {
+                                        authenticationException(
+                                            AuthenticationStep.LOGIN,
+                                            error,
+                                            receivedStatusCode = it.code,
+                                        )
+                                    } else {
+                                        error
+                                    }
+                                continuation.resumeWithException(failure)
+                            }
                     }
                 }
             }

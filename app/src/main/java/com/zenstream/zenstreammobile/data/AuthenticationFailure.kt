@@ -51,8 +51,9 @@ internal inline fun <T> authenticationStep(step: AuthenticationStep, action: () 
 internal fun authenticationException(
     step: AuthenticationStep,
     error: Exception,
+    receivedStatusCode: Int? = null,
 ): AuthenticationException {
-    val status = (error as? CatalogException)?.statusCode
+    val status = (error as? CatalogException)?.statusCode ?: receivedStatusCode
     val failure =
         if (step == AuthenticationStep.SESSION_STORAGE) {
             AuthenticationFailure.SESSION_INITIALIZATION
