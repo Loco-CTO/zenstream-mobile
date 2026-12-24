@@ -442,7 +442,6 @@ class MainNavigationTest {
                 val appState =
                     AppUiState(
                         loading = false,
-                        orchestratorUrl = currentSession.serverUrl,
                         serverUrl = currentSession.serverUrl,
                         session = currentSession,
                         authState = AuthState(phase.value, currentSession),

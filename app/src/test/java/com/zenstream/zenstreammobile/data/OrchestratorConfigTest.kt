@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.data
 
+import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -12,7 +13,15 @@ class OrchestratorConfigTest {
 
     @Test
     fun rejectsAnOrchestratorWithoutTheCatalog() {
-        assertThrows(IllegalStateException::class.java) { parseProxyConfig("{}") }
+        assertThrows(UnsupportedServerCapabilitiesException::class.java) {
+            parseProxyConfig("""{"catalog":false,"nested":{"catalog":true}}""")
+        }
+    }
+
+    @Test
+    fun rejectsMalformedAndUnexpectedCapabilityResponses() {
+        assertThrows(JSONException::class.java) { parseProxyConfig("""bad "catalog":true""") }
+        assertThrows(JSONException::class.java) { parseProxyConfig("""{"catalog":"true"}""") }
     }
 
     @Test

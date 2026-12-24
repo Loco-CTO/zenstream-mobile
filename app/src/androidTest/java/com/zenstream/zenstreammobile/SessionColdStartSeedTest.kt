@@ -38,7 +38,7 @@ class SessionColdStartSeedTest {
         check(
             store.session.first() == null &&
                 store.serverUrl.first() == null &&
-                store.orchestratorUrl.first() == null
+                store.pendingServerUrl.first() == null
         )
         val mode = InstrumentationRegistry.getArguments().getString("coldStartMode") ?: "expired"
         val now = System.currentTimeMillis()

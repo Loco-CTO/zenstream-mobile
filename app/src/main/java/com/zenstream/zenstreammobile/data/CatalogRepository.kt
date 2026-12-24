@@ -501,7 +501,8 @@ class CatalogRepository(
     private val _catalogRefreshRevision = MutableStateFlow(0L)
     override val catalogRefreshRevision: StateFlow<Long> = _catalogRefreshRevision
     val serverUrl: Flow<String?> = sessionStore.serverUrl
-    val orchestratorUrl: Flow<String?> = sessionStore.orchestratorUrl
+    val pendingServerUrl: Flow<String?> = sessionStore.pendingServerUrl
+    private val serverConfigurationMutex = Mutex()
     @OptIn(ExperimentalCoroutinesApi::class)
     val sessionState: Flow<StoredSessionState> = sessionRestoreRevision.flatMapLatest {
         sessionStore.sessionState
@@ -534,17 +535,27 @@ class CatalogRepository(
         sessionRestoreRevision.update { it + 1L }
     }
 
-    suspend fun saveServerUrl(value: String) = sessionStore.saveServerUrl(normalizeServerUrl(value))
+    suspend fun configureOrchestrator(value: String): AuthSession? =
+        serverConfigurationMutex.withLock {
+            val orchestrator = normalizeServerUrl(value)
+            sessionStore.savePendingServerUrl(orchestrator)
+            orchestratorApi.fetchConfig(orchestrator)
+            val current = sessionStore.currentServerUrl()
+            if (current == null || sameNativeAppServer(current, orchestrator)) {
+                sessionStore.saveServerConfig(current ?: orchestrator)
+                return@withLock null
+            }
+            accountRefreshMutex.withLock {
+                val previousSession = sessionStore.session.first()
+                offline?.prepareForServerChange()
+                clearSessionLocalState()
+                sessionStore.clearAll(replacementServer = orchestrator)
+                _authRefreshState.value = AuthRefreshState.Idle
+                previousSession
+            }
+        }
 
-    suspend fun configureOrchestrator(value: String) {
-        val orchestrator = normalizeServerUrl(value)
-        // Keep the user's server choice before the network request. If the
-        // config endpoint is temporarily unavailable, the next launch can
-        // keep the configured address instead of presenting a blank form.
-        sessionStore.saveOrchestratorUrl(orchestrator)
-        orchestratorApi.fetchConfig(orchestrator)
-        sessionStore.saveServerConfig(orchestrator)
-    }
+    internal suspend fun revokePreviousServerSession(session: AuthSession) = api.logout(session)
 
     suspend fun fetchPublicWebUrl(session: AuthSession): String? =
         orchestratorApi.fetchPublicWebUrl(session.serverUrl)
@@ -1023,14 +1034,6 @@ class CatalogRepository(
             if (sessionStore.clearSessionIfCurrent(rejected.session, "refresh_rejected")) {
                 clearSessionLocalState()
             }
-        }
-    }
-
-    suspend fun clearAll() {
-        accountRefreshMutex.withLock {
-            clearSessionLocalState()
-            sessionStore.clearAll()
-            _authRefreshState.value = AuthRefreshState.Idle
         }
     }
 

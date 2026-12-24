@@ -382,10 +382,14 @@ fun ZenStreamApp(
             LoadingScreen(showIndicator = !startupInProgress)
         appState.showSetup ->
             ServerSetupScreen(
-                initialServerUrl = appState.pendingDeepLink?.serverUrl ?: appState.orchestratorUrl,
+                initialServerUrl =
+                    appState.pendingDeepLink?.serverUrl
+                        ?: appState.pendingServerUrl
+                        ?: appState.serverUrl,
                 localNetworkPermissionGranted = localNetworkPermissionGranted,
                 onRequestLocalNetworkPermission = onRequestLocalNetworkPermission,
                 onOpenAppSettings = onOpenLocalNetworkSettings,
+                onCancel = if (appState.editingServer) appViewModel::cancelServerEdit else null,
                 onConfigured = appViewModel::configureServer,
             )
 

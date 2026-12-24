@@ -111,8 +111,9 @@ class SessionStoreTest {
                 dataStoreName = INSTRUMENTATION_SESSION_DATA_STORE_NAME,
             )
         store.clearAll()
-        store.saveOrchestratorUrl("https://orchestrator.example")
-        assertEquals("https://orchestrator.example", store.orchestratorUrl.first())
+        store.savePendingServerUrl("https://orchestrator.example")
+        assertEquals("https://orchestrator.example", store.pendingServerUrl.first())
+        assertNull(store.serverUrl.first())
         store.saveServerConfig("https://orchestrator.example")
         store.saveSession(
             AuthSession(
@@ -130,9 +131,9 @@ class SessionStoreTest {
         store.clearSession()
         assertNull(store.session.first())
         assertEquals("https://orchestrator.example", store.serverUrl.first())
-        assertEquals("https://orchestrator.example", store.orchestratorUrl.first())
+        assertNull(store.pendingServerUrl.first())
         store.clearAll()
-        assertNull(store.orchestratorUrl.first())
+        assertNull(store.serverUrl.first())
     }
 
     @Test
