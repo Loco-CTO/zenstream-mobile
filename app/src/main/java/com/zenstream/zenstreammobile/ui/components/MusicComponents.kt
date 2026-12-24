@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -152,7 +151,7 @@ fun MusicArtwork(
             item
         }
     val url = imageUrl(session.serverUrl, sourceItem, "Primary", safeSize, safeSize)
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request = catalogueArtwork(sourceItem, url, session)
     val blurHash = imageBlurHash(sourceItem, "Primary")
     var imageFailed by remember(url) { mutableStateOf(url == null) }
     Box(
@@ -349,7 +348,10 @@ fun musicSubtitle(item: MediaItem): String =
     }
 
 fun musicReleaseYear(item: MediaItem): String? =
-    item.releaseDate?.take(4)?.takeIf { it.length == 4 } ?: item.productionYear?.toString()
+    item.productionYear?.toString()
+        ?: item.releaseDate?.take(4)?.takeIf {
+            it.length == 4 && it.all { digit -> digit in '0'..'9' }
+        }
 
 fun musicAlbumArtist(item: MediaItem): String? =
     item.albumArtist?.takeIf(String::isNotBlank)

@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -185,10 +186,15 @@ fun PlaybackScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val owner = playbackOwner as? VideoPlaybackSession
+    if (owner != null && owner !== VideoPlaybackSessions.active) return
     val vm: PlaybackViewModel =
         viewModel(
             viewModelStoreOwner = playbackOwner ?: checkNotNull(LocalViewModelStoreOwner.current),
-            key = "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
+            key =
+                if (owner != null) "video-session"
+                else
+                    "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
             factory =
                 PlaybackViewModel.Factory(
                     repository,
@@ -271,7 +277,11 @@ fun PlaybackScreen(
     LaunchedEffect(vm, pipInstanceId) {
         val instanceId = pipInstanceId ?: return@LaunchedEffect
         PlaybackPipActionBus.actions.collect { event ->
-            if (event.instanceId != instanceId) return@collect
+            if (
+                event.instanceId != instanceId ||
+                    (owner != null && VideoPlaybackSessions.active !== owner)
+            )
+                return@collect
             when (event.action) {
                 PlaybackPipAction.Toggle -> vm.syncplayToggle(manager)
                 PlaybackPipAction.Previous -> vm.syncplayPrevious(manager)
@@ -354,13 +364,14 @@ fun PlaybackScreen(
         }
 
         val observer = LifecycleEventObserver { _, event ->
+            if (owner != null && VideoPlaybackSessions.active !== owner)
+                return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     backgroundPresenceSent = false
                     playerVisible = true
                     val recoveryLoading =
-                        if (VideoPlaybackSessions.active?.handingOff == true) false
-                        else vm.recoverFromBackground()
+                        if (owner?.handingOff == true) false else vm.recoverFromBackground()
                     reportPresence(
                         viewing = true,
                         immediate = true,
@@ -375,10 +386,7 @@ fun PlaybackScreen(
                 Lifecycle.Event.ON_STOP -> {
                     // PiP remains active through ON_PAUSE, but ON_STOP means it is no longer
                     // visible (including when the system close button dismisses the PiP window).
-                    if (
-                        VideoPlaybackSessions.active?.handingOff != true &&
-                            shouldPauseForBackground()
-                    )
+                    if (owner?.handingOff != true && shouldPauseForBackground())
                         pauseForBackground()
                     vm.flushProgress()
                 }
@@ -389,7 +397,10 @@ fun PlaybackScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             timelineScheduler.cancel()
-            if (VideoPlaybackSessions.active?.handingOff != true)
+            if (
+                owner?.handingOff != true &&
+                    (owner == null || VideoPlaybackSessions.active === owner)
+            )
                 reportPresence(viewing = false, immediate = true, pauseRoom = false)
             vm.flushProgress()
         }
@@ -481,7 +492,7 @@ fun PlaybackScreen(
         }
     }
 
-    val playerView = vm.createView(context.applicationContext)
+    val playerView = vm.createView(context.applicationContext, owner?.hostedInMain == true)
     val watchingTogether = syncplayState.currentMember()?.watchingTogether == true
     val canControlPlayback =
         !watchingTogether || syncplayState.canControl(session?.userId.orEmpty())
@@ -502,14 +513,47 @@ fun PlaybackScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         playerView?.let { view ->
-            androidx.compose.runtime.key(state.engineType, state.engineInstance) {
+            androidx.compose.runtime.key(vm, view) {
+                val buffer = com.zenstream.zenstreammobile.ui.player.LocalVideoBufferSize.current
                 AndroidView(
                     factory = {
+                        android.util.Log.d(
+                            "ZenStreamPlayback",
+                            "present view=" + System.identityHashCode(view),
+                        )
                         (view.parent as? android.view.ViewGroup)?.removeView(view)
                         view
                     },
                     update = { it.keepScreenOn = state.engine.isPlaying },
-                    modifier = Modifier.fillMaxSize(),
+                    // Keep the texture's measured size unchanged even at rest in the mini-player.
+                    modifier =
+                        Modifier.fillMaxSize().layout { child, bounds ->
+                            val w = bounds.maxWidth
+                            val h = bounds.maxHeight
+                            val surface =
+                                child.measure(
+                                    if (buffer.width > 0 && buffer.height > 0)
+                                        androidx.compose.ui.unit.Constraints.fixed(
+                                            buffer.width,
+                                            buffer.height,
+                                        )
+                                    else bounds
+                                )
+                            val fit =
+                                minOf(
+                                    w.toFloat() / surface.width.coerceAtLeast(1),
+                                    h.toFloat() / surface.height.coerceAtLeast(1),
+                                )
+                            layout(w, h) {
+                                surface.placeWithLayer(
+                                    (w - surface.width) / 2,
+                                    (h - surface.height) / 2,
+                                ) {
+                                    scaleX = fit
+                                    scaleY = fit
+                                }
+                            }
+                        },
                 )
             }
         }

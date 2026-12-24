@@ -2,7 +2,7 @@
 
 ## Scope and ownership
 
-This repository contains the native Android client. It owns Android navigation, Compose presentation, installation-local preferences, native playback services, and offline media storage. The Orchestrator owns catalog, account identity, server permissions, and API contracts. Web presentation is maintained separately.
+This repository contains the native Android client. It owns Android navigation, Compose presentation, installation-local preferences, native playback services, and offline media storage. The Orchestrator owns catalog, account identity, server permissions, and API contracts. The [Windows Desktop client](https://github.com/Loco-CTO/zenstream-desktop) bundles Web and manages its own local media. Android and Desktop use the same Orchestrator for account progress.
 
 ## Application flow
 

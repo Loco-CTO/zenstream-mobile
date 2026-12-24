@@ -7,7 +7,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,11 +17,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.R
@@ -43,7 +43,7 @@ class SearchOverlayNavigationTest {
         )
 
     @Test
-    fun dialogLeavesHomeFavoritesAndLibraryVisibleUnderSearch() {
+    fun searchRestoresHomeFavoritesAndLibraryOnDismiss() {
         var currentRoute by mutableStateOf("home")
         lateinit var navController: NavHostController
         composeRule.setContent {
@@ -53,15 +53,7 @@ class SearchOverlayNavigationTest {
                     composable("home") { Text("Home content") }
                     composable("favorites") { Text("Favorites content") }
                     composable("library") { Text("Library content") }
-                    dialog(
-                        "search",
-                        dialogProperties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false,
-                                dismissOnClickOutside = false,
-                            ),
-                    ) {
+                    composable("search") {
                         SearchOverlayScreen(
                             repository = EmptySearchDataSource,
                             session = session,
@@ -97,7 +89,7 @@ class SearchOverlayNavigationTest {
                         .fetchSemanticsNodes()
                         .isNotEmpty()
                 }
-                composeRule.onNodeWithText(content).assertIsDisplayed()
+                composeRule.onAllNodes(isDialog()).assertCountEquals(0)
                 composeRule
                     .onNodeWithContentDescription(
                         InstrumentationRegistry.getInstrumentation()
@@ -106,28 +98,20 @@ class SearchOverlayNavigationTest {
                     )
                     .performClick()
                 composeRule.waitUntil(5_000) {
-                    isSearchDialogDismissed()
+                    isSearchDismissed()
                 }
                 composeRule.onNodeWithText(content).assertIsDisplayed()
             }
     }
 
     @Test
-    fun backDismissesTheDialogAndRestoresHome() {
+    fun backDismissesSearchAndRestoresHome() {
         composeRule.setContent {
             ZenStreamTheme {
                 val navController = rememberNavController()
                 NavHost(navController = navController, startDestination = "home") {
                     composable("home") { Text("Home content") }
-                    dialog(
-                        "search",
-                        dialogProperties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false,
-                                dismissOnClickOutside = false,
-                            ),
-                    ) {
+                    composable("search") {
                         SearchOverlayScreen(
                             repository = EmptySearchDataSource,
                             session = session,
@@ -155,12 +139,12 @@ class SearchOverlayNavigationTest {
         composeRule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitUntil(5_000) {
-            isSearchDialogDismissed()
+            isSearchDismissed()
         }
         composeRule.onNodeWithText("Home content").assertIsDisplayed()
     }
 
-    private fun isSearchDialogDismissed(): Boolean =
+    private fun isSearchDismissed(): Boolean =
         try {
             composeRule.onAllNodesWithTag("search-dialog").fetchSemanticsNodes().isEmpty()
         } catch (_: IllegalStateException) {

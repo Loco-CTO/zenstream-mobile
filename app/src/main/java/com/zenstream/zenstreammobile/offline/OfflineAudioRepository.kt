@@ -80,10 +80,10 @@ class OfflineAudioRepository(
         identity.profile?.let { dao.clearAudioQueue(it.id) }
     }
 
-    suspend fun artwork(profileId: String, itemId: String): File? =
+    suspend fun artwork(profileId: String, itemId: String, kind: String = "Primary"): File? =
         withContext(Dispatchers.IO) {
             catalog.requireProfile(profileId)
-            val row = dao.artwork(profileId, "art:$itemId:Primary") ?: return@withContext null
+            val row = dao.artwork(profileId, "art:$itemId:$kind") ?: return@withContext null
             runCatching {
                     require(row.relativePath.startsWith(profileId + "/"))
                     storage.paths.resolve(row.relativePath).takeIf { it.isFile }

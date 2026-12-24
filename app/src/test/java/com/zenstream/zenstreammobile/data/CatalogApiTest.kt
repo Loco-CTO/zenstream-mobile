@@ -986,6 +986,23 @@ class CatalogApiTest {
     }
 
     @Test
+    fun parsesStoredEpisodeTracksWithoutPlaybackAccess() {
+        val payload =
+            JSONObject(
+                """{"item":{"id":"episode","type":"episode","metadata":{"title":"Episode"}}}"""
+            )
+        payload.put(
+            "playbackSource",
+            JSONObject("""{"id":"src","streams":[{"index":8,"codec_type":"audio"}]}"""),
+        )
+        val source = requireNotNull(parseDetailData(payload).playbackSource)
+        assertEquals("src", source.id)
+        assertEquals(8, source.mediaStreams.single().index)
+        assertEquals("Audio", source.mediaStreams.single().type)
+        assertEquals(null, source.url)
+    }
+
+    @Test
     fun parsesCollectionItemsFromDetailPayload() {
         val payload =
             JSONObject()
@@ -1015,6 +1032,7 @@ class CatalogApiTest {
                 )
 
         val data = parseDetailData(payload)
+        assertEquals(null, data.playbackSource)
 
         assertEquals("BoxSet", data.item.type)
         assertEquals("2007-2019", data.item.collectionYearRange)

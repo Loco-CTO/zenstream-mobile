@@ -4,12 +4,12 @@
   </a>
   <h1 align="center">ZenStream Mobile</h1>
   <p align="center">
-    An Android client for <a href="https://github.com/Loco-CTO/zenstream-mobile">ZenStream</a>.
+    An Android client for <a href="https://zenstream.dev/">ZenStream</a>.
     <br />
     <br />
     <a href="https://github.com/Loco-CTO/zenstream-mobile/issues">Submit Issues</a>
     ·
-    <a href="https://github.com/Loco-CTO/zenstream-mobile/releases">Releases</a>
+    <a href="https://zenstream.dev/download/android/">Releases</a> · <a href="https://zenstream.dev/docs/">Documentation</a>
   </p>
 </div>
 
@@ -24,15 +24,15 @@
 
 ## How it fits together
 
-ZenStream has one Orchestrator backend and two clients:
+[Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator) serves the same library to three ZenStream clients.
 
-- [Web client](https://github.com/Loco-CTO/zenstream)
-- [Android client](https://github.com/Loco-CTO/zenstream-mobile)
-- [Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator)
+- [Web](https://github.com/Loco-CTO/zenstream) runs in your browser and provides the interface and player bundled with Desktop.
+- [Mobile](https://github.com/Loco-CTO/zenstream-mobile) supports streaming and offline playback on Android.
+- [Desktop](https://github.com/Loco-CTO/zenstream-desktop) runs on Windows with offline downloads, native picture-in-picture and media controls.
 
 ## Offline playback
 
-Movies, episodes, and music can be saved in the Android app for playback without a server connection. See the [offline downloads guide](docs/offline-downloads.md) for download choices, offline mode, account access, and synchronization behavior.
+Movies, episodes, and music can be saved in the Android app for playback without a server connection. For the Windows download library, see [Desktop settings](https://github.com/Loco-CTO/zenstream-desktop#configuration). See the [offline downloads guide](docs/offline-downloads.md) for download choices, offline mode, account access, and synchronization behavior.
 
 ## Configuration
 
@@ -59,7 +59,7 @@ Install a local debug build on a connected device or emulator with:
 ./gradlew installDebug
 ```
 
-Signed release APKs are published through [GitHub Releases](https://github.com/Loco-CTO/zenstream-mobile/releases).
+[ZenStream downloads](https://zenstream.dev/download/android/) lists release notes and links to signed APKs hosted by GitHub Releases.
 
 ## Development checks
 
@@ -86,7 +86,7 @@ Signed release APKs are published through [GitHub Releases](https://github.com/L
 
 ## Releases
 
-The latest signed APK is available from [GitHub Releases](https://github.com/Loco-CTO/zenstream-mobile/releases/latest). Download the asset named `zenstream-mobile-vX.Y.Z.apk`.
+The latest signed APK is available from [ZenStream downloads](https://zenstream.dev/download/android/). Download the asset named `zenstream-mobile-vX.Y.Z.apk`.
 
 Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose the version bump and, for a new RC, its sequence number. The Actions summary links to the draft after the artifacts pass verification.
 

@@ -2260,6 +2260,12 @@ internal fun parseDetailData(payload: JSONObject): DetailData {
     val item = catalogMediaItem(payload.getJSONObject("item"))
     return DetailData(
         item = item,
+        playbackSourcePending = payload.optBoolean("playbackSourcePending"),
+        playbackSource =
+            payload
+                .optJSONObject("playbackSource")
+                ?.takeIf { it.optString("id").isNotBlank() && it.optJSONArray("streams") != null }
+                ?.let(::parseMediaSource),
         parentSeries = payload.optJSONObject("backgroundItem")?.let(::catalogMediaItem),
         seasons = catalogItems(payload, "seasons"),
         episodes = catalogItems(payload, "episodes"),
@@ -2584,7 +2590,9 @@ internal fun catalogMediaItem(item: JSONObject): MediaItem {
                 metadata.optString("description").ifBlank { null }
             },
         premiereDate = releaseDate,
-        productionYear = metadata.optIntOrNull("year"),
+        productionYear =
+            metadata.optString("year").take(4).takeIf { it.length == 4 }?.toIntOrNull()
+                ?: releaseDate?.take(4)?.takeIf { it.length == 4 }?.toIntOrNull(),
         collectionYearRange = item.optString("collectionYearRange").ifBlank { null },
         officialRating =
             metadata

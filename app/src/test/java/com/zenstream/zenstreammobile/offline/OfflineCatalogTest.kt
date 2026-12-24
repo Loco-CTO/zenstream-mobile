@@ -7,6 +7,20 @@ import org.junit.Test
 
 class OfflineCatalogTest {
     @Test
+    fun localEntryRejectsWrongServerAccountAndLockedOrAmbiguousProfiles() {
+        val a = OfflineProfile("a", "instance", "user", "https://server", "One")
+        val b = a.copy(id = "b", account = "other")
+        val rows = listOf(a, b)
+        assertEquals(a, retainedForLibrary(rows, "a", a.serverUrl, a.account))
+        assertNull(retainedForLibrary(rows, null, a.serverUrl, null))
+        assertNull(retainedForLibrary(rows, "b", a.serverUrl, a.account))
+        assertNull(retainedForLibrary(rows, "a", "https://other", a.account))
+        assertNull(
+            retainedForLibrary(listOf(a.copy(locked = true), b), "a", a.serverUrl, a.account)
+        )
+    }
+
+    @Test
     fun parsesLocalizedNumberingAndMultiDiscMusic() {
         val row =
             offlineCatalogItem(

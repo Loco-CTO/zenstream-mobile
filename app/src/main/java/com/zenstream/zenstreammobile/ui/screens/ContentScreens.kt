@@ -165,7 +165,8 @@ fun HomeScreen(
 ) {
     val vm: HomeViewModel =
         viewModel(
-            key = "home-${session.serverUrl}-${session.userId}",
+            key =
+                "home-${session.serverUrl}-${session.userId}-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = HomeViewModel.Factory(repository, session),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -313,9 +314,13 @@ internal fun FeaturedHero(
                 val item = items[page]
                 Box(Modifier.fillMaxSize()) {
                     val url = imageUrl(session.serverUrl, item, "Backdrop", 1280, 720)
-                    val request = url?.let {
-                        authenticatedImageRequest(LocalContext.current, it, session)
-                    }
+                    val request =
+                        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(
+                            item,
+                            url,
+                            session,
+                            kind = "Backdrop",
+                        )
                     BlurHashAsyncImage(
                         model = request,
                         imageKey = url,
@@ -539,7 +544,8 @@ fun SearchOverlayScreen(
     BackHandler(onBack = onDismiss)
     val vm: SearchViewModel =
         viewModel(
-            key = "search-overlay-${session.serverUrl}-${session.userId}",
+            key =
+                "search-overlay-${session.serverUrl}-${session.userId}-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = SearchViewModel.Factory(repository, session),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -904,7 +910,13 @@ private fun SearchFeaturedPanel(
     onItemClick: (MediaItem) -> Unit,
 ) {
     val url = imageUrl(session.serverUrl, item, "Backdrop", 1_280, 720)
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request =
+        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(
+            item,
+            url,
+            session,
+            kind = "Backdrop",
+        )
     val actionDescription = searchItemActionDescription(item)
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().heightIn(min = 184.dp).padding(16.dp, 8.dp, 16.dp, 12.dp)
@@ -992,7 +1004,8 @@ private fun SearchResultRow(
                 else -> 420
             },
         )
-    val request = imageUrl?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request =
+        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, imageUrl, session)
     val actionDescription = searchItemActionDescription(item)
     val typeLabel = stringResource(searchFilterLabel(searchFilterForItem(item)))
     val secondary = searchItemSecondary(item)
@@ -1336,7 +1349,8 @@ private fun FavoritesTabContent(
 ) {
     val vm: FavoritesViewModel =
         viewModel(
-            key = "favorites-${session.serverUrl}-${session.userId}",
+            key =
+                "favorites-${session.serverUrl}-${session.userId}-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = FavoritesViewModel.Factory(repository, session),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -1611,7 +1625,8 @@ fun LibraryScreen(
 ) {
     val vm: LibraryViewModel =
         viewModel(
-            key = "library-${session.serverUrl}-${session.userId}",
+            key =
+                "library-${session.serverUrl}-${session.userId}-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = LibraryViewModel.Factory(repository, session),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()

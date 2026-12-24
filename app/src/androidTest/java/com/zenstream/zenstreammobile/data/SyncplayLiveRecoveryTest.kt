@@ -70,6 +70,10 @@ class SyncplayLiveRecoveryTest {
                     manager.join(group.id)
                     val originalParticipant = manager.state.value.participantId
                     while (labState().optString("phase") != "background") delay(100)
+                    // HTTP recovery can finish before the socket reconnects.
+                    withTimeout(8_000) {
+                        while (!manager.state.value.connected) delay(50)
+                    }
                     assertEquals(group.id, manager.state.value.active?.id)
                     assertEquals(originalParticipant, manager.state.value.participantId)
                     assertTrue(manager.state.value.connected)
