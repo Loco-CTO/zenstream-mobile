@@ -118,15 +118,26 @@ class SessionStore(
         val audioShuffle = booleanPreferencesKey("audio_shuffle")
         val audioRepeatMode = stringPreferencesKey("audio_repeat_mode")
         val audioQueueSnapshots = stringPreferencesKey("audio_queue_snapshots")
+        val pendingServerUrl = stringPreferencesKey("pending_server_url")
     }
 
     // `server_url` is retained as a migration key, but it now always contains
     // the orchestrator origin. Older installs already have the orchestrator
     // origin in its dedicated key.
-    val serverUrl: Flow<String?> =
-        dataStore.data.map { it[Keys.orchestratorUrl] ?: it[Keys.serverUrl] }
+    val serverUrl: Flow<String?> = dataStore.data.map(::validatedServerUrl).distinctUntilChanged()
 
-    val orchestratorUrl: Flow<String?> = dataStore.data.map { it[Keys.orchestratorUrl] }
+    val pendingServerUrl: Flow<String?> =
+        dataStore.data
+            .map { prefs ->
+                prefs[Keys.pendingServerUrl]
+                    ?: prefs[Keys.orchestratorUrl]?.takeIf { prefs[Keys.serverUrl].isNullOrBlank() }
+            }
+            .distinctUntilChanged()
+
+    private fun validatedServerUrl(prefs: Preferences): String? =
+        prefs[Keys.serverUrl]?.takeIf(String::isNotBlank)?.let { server ->
+            prefs[Keys.orchestratorUrl]?.takeIf(String::isNotBlank) ?: server
+        }
 
     val interfaceLocaleMode: Flow<InterfaceLocaleMode> =
         dataStore.data
@@ -282,7 +293,7 @@ class SessionStore(
             .distinctUntilChanged()
 
     private fun decodeSession(prefs: Preferences): AuthSession? {
-        val server = prefs[Keys.orchestratorUrl] ?: prefs[Keys.serverUrl]
+        val server = validatedServerUrl(prefs)
         val encryptedToken = prefs[Keys.token]
         val userId = prefs[Keys.userId]
         if (server.isNullOrBlank() || encryptedToken.isNullOrBlank() || userId.isNullOrBlank()) {
@@ -303,21 +314,21 @@ class SessionStore(
         )
     }
 
-    suspend fun saveServerUrl(server: String) {
-        dataStore.edit { it[Keys.serverUrl] = normalizeServerUrl(server) }
-    }
-
     suspend fun saveServerConfig(orchestrator: String) {
+        val server = normalizeServerUrl(orchestrator)
+        dataStore.edit { writeServerConfig(it, server) }
+    }
+
+    suspend fun savePendingServerUrl(server: String) {
         dataStore.edit {
-            it[Keys.orchestratorUrl] = normalizeServerUrl(orchestrator)
-            it[Keys.serverUrl] = normalizeServerUrl(orchestrator)
+            it[Keys.pendingServerUrl] = normalizeServerUrl(server)
         }
     }
 
-    suspend fun saveOrchestratorUrl(orchestrator: String) {
-        dataStore.edit {
-            it[Keys.orchestratorUrl] = normalizeServerUrl(orchestrator)
-        }
+    private fun writeServerConfig(prefs: MutablePreferences, server: String) {
+        prefs[Keys.orchestratorUrl] = server
+        prefs[Keys.serverUrl] = server
+        prefs.remove(Keys.pendingServerUrl)
     }
 
     suspend fun saveSession(session: AuthSession) {
@@ -684,7 +695,7 @@ class SessionStore(
         // Player engine, time display mode, and subtitle style are device-local
         // preferences. They intentionally survive logout and account changes.
         val current = dataStore.data.first()
-        val server = current[Keys.orchestratorUrl] ?: current[Keys.serverUrl]
+        val server = validatedServerUrl(current)
         val userId = current[Keys.userId]
         val snapshots =
             current[Keys.audioQueueSnapshots]?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -702,13 +713,15 @@ class SessionStore(
         AuthLifecycleLog.event("credentials_cleared", detail = reason)
     }
 
-    suspend fun clearAll() {
+    suspend fun clearAll(replacementServer: String? = null) {
+        val server = replacementServer?.let(::normalizeServerUrl)
         // Keep player engine, time display mode, and subtitle style when the
         // configured server or account changes; these preferences belong to
         // this installation.
         dataStore.edit {
             it.remove(Keys.orchestratorUrl)
             it.remove(Keys.serverUrl)
+            it.remove(Keys.pendingServerUrl)
             it.remove(Keys.token)
             it.remove(Keys.refreshToken)
             it.remove(Keys.resourceTicket)
@@ -725,6 +738,7 @@ class SessionStore(
             it.remove(Keys.librarySorts)
             it.remove(Keys.audioQueueSnapshots)
             it.remove(Keys.playbackPreferences)
+            if (server != null) writeServerConfig(it, server)
         }
         AuthLifecycleLog.event("credentials_cleared", detail = "server_or_account_change")
     }

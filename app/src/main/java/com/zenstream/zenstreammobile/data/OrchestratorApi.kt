@@ -1,12 +1,20 @@
 package com.zenstream.zenstreammobile.data
 
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONException
 import org.json.JSONObject
 
 data class PlaybackLanguageOption(
@@ -50,7 +58,7 @@ class OrchestratorApi(
         }
 
     suspend fun fetchConfig(orchestratorUrl: String) =
-        parseProxyConfig(fetchConfigBody(orchestratorUrl))
+        parseProxyConfig(fetchConfigBody(orchestratorUrl, timeoutMillis = 10_000))
 
     suspend fun fetchAudioStreamingProfiles(orchestratorUrl: String): Set<String> =
         parseAudioStreamingProfiles(JSONObject(fetchConfigBody(orchestratorUrl)))
@@ -61,28 +69,40 @@ class OrchestratorApi(
     private suspend fun fetchConfigBody(
         orchestratorUrl: String,
         timeoutMillis: Long? = null,
-    ): String =
-        withContext(Dispatchers.IO) {
-            val orchestrator = normalizeServerUrl(orchestratorUrl)
-            val request =
-                Request.Builder()
-                    .url("$orchestrator/api/config".toHttpUrl())
-                    .header("Accept", "application/json")
-                    .get()
-                    .build()
-            val call = httpClient.newCall(request)
-            if (timeoutMillis != null)
-                call.timeout().timeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-            val response = call.execute()
-            response.use {
-                if (!it.isSuccessful)
-                    throw OrchestratorException(
-                        it.code,
-                        "Orchestrator request failed with ${it.code}",
-                    )
-                it.body.string().orEmpty()
+    ): String = suspendCancellableCoroutine { continuation ->
+        val orchestrator = normalizeServerUrl(orchestratorUrl)
+        val request =
+            Request.Builder()
+                .url("$orchestrator/api/config".toHttpUrl())
+                .header("Accept", "application/json")
+                .get()
+                .build()
+        val call = httpClient.newCall(request)
+        timeoutMillis?.let { call.timeout().timeout(it, TimeUnit.MILLISECONDS) }
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) {
+                                throw OrchestratorException(
+                                    it.code,
+                                    "Orchestrator request failed with ${it.code}",
+                                )
+                            }
+                            it.body.string().orEmpty()
+                        }
+                    }
+                    continuation.resumeWith(result)
+                }
             }
-        }
+        )
+    }
 
     suspend fun fetchLocale(orchestratorUrl: String, token: String): String =
         withContext(Dispatchers.IO) {
@@ -280,9 +300,15 @@ private fun parsePlaybackPreference(value: JSONObject): PlaybackPreference {
     )
 }
 
+internal class UnsupportedServerCapabilitiesException :
+    IllegalStateException("Orchestrator does not support the catalog")
+
 fun parseProxyConfig(body: String) {
-    if (!Regex("\\\"catalog\\\"\\s*:\\s*true").containsMatchIn(body))
-        error("Orchestrator does not support the catalog")
+    val catalog = JSONObject(body).opt("catalog")
+    if (catalog != null && catalog !is Boolean) {
+        throw JSONException("Invalid catalog capability")
+    }
+    if (catalog != true) throw UnsupportedServerCapabilitiesException()
 }
 
 fun parseLocale(body: String): String {

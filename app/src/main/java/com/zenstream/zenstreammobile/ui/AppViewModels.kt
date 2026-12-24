@@ -81,7 +81,7 @@ enum class AppUpdateCheckStatus {
 
 data class AppUiState(
     val loading: Boolean = true,
-    val orchestratorUrl: String? = null,
+    val pendingServerUrl: String? = null,
     val serverUrl: String? = null,
     val session: AuthSession? = null,
     val authState: AuthState = AuthState(AuthPhase.RESTORING),
@@ -90,9 +90,10 @@ data class AppUiState(
     val pendingDeepLink: NativeAppDeepLink? = null,
     val serverSwitchRequest: NativeAppDeepLink? = null,
     val appUpdateCheckStatus: AppUpdateCheckStatus = AppUpdateCheckStatus.NOT_CHECKED,
+    val editingServer: Boolean = false,
 ) {
     val showSetup
-        get() = !loading && (orchestratorUrl.isNullOrBlank() || serverUrl.isNullOrBlank())
+        get() = !loading && (editingServer || serverUrl.isNullOrBlank())
 
     val showLogin
         get() =
@@ -148,6 +149,7 @@ class AppViewModel(
     private var checkedUpdateChannel: UpdateChannel? = null
     private val _pendingDeepLink = MutableStateFlow<NativeAppDeepLink?>(null)
     private val _serverSwitchRequest = MutableStateFlow<NativeAppDeepLink?>(null)
+    private val editingServer = MutableStateFlow(false)
     private val lastKnownSession = MutableStateFlow<AuthSession?>(null)
     private val initialAuthResolutionComplete = MutableStateFlow(false)
 
@@ -166,14 +168,14 @@ class AppViewModel(
 
     val uiState: StateFlow<AppUiState> =
         combine(
-                repository.orchestratorUrl,
+                repository.pendingServerUrl,
                 repository.serverUrl,
                 repository.locale,
                 _availableUpdate,
                 authState,
-            ) { orchestrator, server, locale, availableUpdate, auth ->
+            ) { pendingServer, server, locale, availableUpdate, auth ->
                 AppUiState(
-                    orchestratorUrl = orchestrator,
+                    pendingServerUrl = pendingServer,
                     serverUrl = server,
                     session = auth.session,
                     authState = auth,
@@ -193,6 +195,7 @@ class AppViewModel(
             .combine(_appUpdateCheckStatus) { state, appUpdateCheckStatus ->
                 state.copy(appUpdateCheckStatus = appUpdateCheckStatus)
             }
+            .combine(editingServer) { state, editing -> state.copy(editingServer = editing) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUiState())
 
     init {
@@ -346,21 +349,31 @@ class AppViewModel(
     }
 
     suspend fun configureServer(value: String) {
-        repository.configureOrchestrator(value)
+        repository.configureOrchestrator(value)?.let { previous ->
+            viewModelScope.launch {
+                try {
+                    repository.revokePreviousServerSession(previous)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    AuthLifecycleLog.event("previous_server_logout_failed")
+                }
+            }
+        }
         val pending = _pendingDeepLink.value
-        val configured = repository.orchestratorUrl.first()
+        val configured = repository.serverUrl.first()
         if (
             pending != null &&
                 (configured == null || !sameNativeAppServer(pending.serverUrl, configured))
         ) {
             _pendingDeepLink.value = null
         }
+        editingServer.value = false
     }
 
     fun handleNativeAppLink(uri: String?) {
         val link = parseNativeAppDeepLink(uri) ?: return
         viewModelScope.launch {
-            val configured = repository.orchestratorUrl.first()
+            val configured = repository.serverUrl.first()
             if (configured.isNullOrBlank()) {
                 _pendingDeepLink.value = link
                 return@launch
@@ -386,10 +399,8 @@ class AppViewModel(
     fun confirmNativeAppServerSwitch() {
         val request = _serverSwitchRequest.value ?: return
         _serverSwitchRequest.value = null
-        viewModelScope.launch {
-            clearServerConfiguration()
-            _pendingDeepLink.value = request
-        }
+        _pendingDeepLink.value = request
+        editingServer.value = true
     }
 
     fun logout(keepDownloadsLocked: Boolean) = viewModelScope.launch {
@@ -416,18 +427,15 @@ class AppViewModel(
         repository.clearSession()
     }
 
-    fun changeServer() = viewModelScope.launch {
+    fun changeServer() {
         _pendingDeepLink.value = null
         _serverSwitchRequest.value = null
-        clearServerConfiguration()
+        editingServer.value = true
     }
 
-    private suspend fun clearServerConfiguration() {
-        val active = repository.session.first()
-        repository.offline?.prepareForServerChange()
-        if (active != null) runCatching { repository.revokeSession(active) }
-        SyncplaySession.clear()
-        repository.clearAll()
+    fun cancelServerEdit() {
+        _pendingDeepLink.value = null
+        editingServer.value = false
     }
 
     class Factory(private val repository: CatalogRepository) : ViewModelProvider.Factory {

@@ -85,7 +85,7 @@ class SessionRestorationJourneyTest {
         check(
             store.session.first() == null &&
                 store.serverUrl.first() == null &&
-                store.orchestratorUrl.first() == null
+                store.pendingServerUrl.first() == null
         ) {
             "Session restoration tests require a disposable app installation"
         }

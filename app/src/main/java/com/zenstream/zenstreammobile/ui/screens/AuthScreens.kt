@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,9 +48,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.UnsupportedServerCapabilitiesException
 import com.zenstream.zenstreammobile.data.normalizeServerUrl
 import com.zenstream.zenstreammobile.data.serverRequiresLocalNetworkPermission
 import com.zenstream.zenstreammobile.ui.LoginViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -61,6 +64,7 @@ fun ServerSetupScreen(
     },
     onRequestLocalNetworkPermission: ((Boolean) -> Unit) -> Unit = { result -> result(true) },
     onOpenAppSettings: () -> Unit = {},
+    onCancel: (() -> Unit)? = null,
     onConfigured: suspend (String) -> Unit,
 ) {
     var server by rememberSaveable { mutableStateOf(initialServerUrl.orEmpty()) }
@@ -69,9 +73,26 @@ fun ServerSetupScreen(
     var localNetworkPermissionDenied by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val invalidUrlMessage = stringResource(R.string.server_url_invalid)
+    val validationFailedMessage = stringResource(R.string.server_validation_failed)
+    val unsupportedServerMessage = stringResource(R.string.server_unsupported)
     val localNetworkPermissionDeniedMessage =
         stringResource(R.string.local_network_permission_denied)
     val focusManager = LocalFocusManager.current
+    if (onCancel != null) BackHandler(onBack = onCancel)
+
+    suspend fun validate(serverUrl: String) {
+        try {
+            onConfigured(serverUrl)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: UnsupportedServerCapabilitiesException) {
+            error = unsupportedServerMessage
+        } catch (_: Exception) {
+            error = validationFailedMessage
+        } finally {
+            busy = false
+        }
+    }
     LaunchedEffect(initialServerUrl) {
         if (!initialServerUrl.isNullOrBlank()) server = initialServerUrl
     }
@@ -115,13 +136,14 @@ fun ServerSetupScreen(
                     imeAction = ImeAction.Done,
                 ),
             isError = error != null,
+            enabled = !busy,
             supportingText = { error?.let { Text(it) } },
             modifier = Modifier.fillMaxWidth(),
         )
         Button(
             onClick = {
+                busy = true
                 scope.launch {
-                    busy = true
                     val normalizedServer = runCatching { normalizeServerUrl(server) }.getOrNull()
                     if (normalizedServer == null) {
                         error = invalidUrlMessage
@@ -135,9 +157,7 @@ fun ServerSetupScreen(
                             if (granted) {
                                 scope.launch {
                                     localNetworkPermissionDenied = false
-                                    runCatching { onConfigured(normalizedServer) }
-                                        .onFailure { error = invalidUrlMessage }
-                                    busy = false
+                                    validate(normalizedServer)
                                 }
                             } else {
                                 localNetworkPermissionDenied = true
@@ -146,9 +166,7 @@ fun ServerSetupScreen(
                             }
                         }
                     } else {
-                        runCatching { onConfigured(normalizedServer) }
-                            .onFailure { error = invalidUrlMessage }
-                        busy = false
+                        validate(normalizedServer)
                     }
                 }
             },
@@ -162,6 +180,11 @@ fun ServerSetupScreen(
         if (localNetworkPermissionDenied) {
             TextButton(onClick = onOpenAppSettings, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.local_network_permission_open_settings))
+            }
+        }
+        if (onCancel != null) {
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.cancel))
             }
         }
     }

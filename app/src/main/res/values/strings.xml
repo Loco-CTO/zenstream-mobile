@@ -168,6 +168,8 @@
     <string name="continue_label">Continue</string>
     <string name="server_url_required">Enter a server URL.</string>
     <string name="server_url_invalid">Use an HTTP or HTTPS server URL.</string>
+    <string name="server_validation_failed">Couldn’t verify the server. Check the address and connection, then try again.</string>
+    <string name="server_unsupported">This server doesn’t support the ZenStream catalog. Check the address or update the server.</string>
     <string name="local_network_permission_denied">Local network access was denied. Allow it in app settings, then tap Continue.</string>
     <string name="local_network_permission_required_title">Local network access required</string>
     <string name="local_network_permission_required_message">ZenStream needs Local network permission to connect to this server. If access was denied or revoked, allow it in this app’s Android settings.</string>
