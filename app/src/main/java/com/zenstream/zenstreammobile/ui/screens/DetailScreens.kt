@@ -889,6 +889,7 @@ private fun DetailHero(item: MediaItem, parentSeries: MediaItem?, session: AuthS
             url = backdrop,
             item = backdropItem ?: item,
             session = session,
+            kind = "Backdrop",
             blurHash = backdropItem?.let { imageBlurHash(it, "Backdrop") },
             description = null,
             modifier = Modifier.fillMaxSize().alpha(.52f),
@@ -1425,8 +1426,10 @@ private fun AuthenticatedImage(
     scale: ContentScale,
     blurHash: String? = null,
     item: MediaItem? = null,
+    kind: String = "Primary",
 ) {
-    val request = com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, url, session)
+    val request =
+        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, url, session, kind)
     BlurHashAsyncImage(
         model = request,
         imageKey = url,

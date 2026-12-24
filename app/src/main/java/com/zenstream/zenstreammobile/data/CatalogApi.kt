@@ -2590,7 +2590,9 @@ internal fun catalogMediaItem(item: JSONObject): MediaItem {
                 metadata.optString("description").ifBlank { null }
             },
         premiereDate = releaseDate,
-        productionYear = metadata.optIntOrNull("year"),
+        productionYear =
+            metadata.optString("year").take(4).takeIf { it.length == 4 }?.toIntOrNull()
+                ?: releaseDate?.take(4)?.takeIf { it.length == 4 }?.toIntOrNull(),
         collectionYearRange = item.optString("collectionYearRange").ifBlank { null },
         officialRating =
             metadata

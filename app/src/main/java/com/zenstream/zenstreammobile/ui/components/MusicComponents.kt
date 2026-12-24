@@ -348,7 +348,10 @@ fun musicSubtitle(item: MediaItem): String =
     }
 
 fun musicReleaseYear(item: MediaItem): String? =
-    item.releaseDate?.take(4)?.takeIf { it.length == 4 } ?: item.productionYear?.toString()
+    item.productionYear?.toString()
+        ?: item.releaseDate?.take(4)?.takeIf {
+            it.length == 4 && it.all { digit -> digit in '0'..'9' }
+        }
 
 fun musicAlbumArtist(item: MediaItem): String? =
     item.albumArtist?.takeIf(String::isNotBlank)

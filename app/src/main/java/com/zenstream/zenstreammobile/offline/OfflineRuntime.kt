@@ -50,6 +50,7 @@ class OfflineRuntime private constructor(context: Context) {
             .createFlow(
                 "offline_profiles",
                 "offline_catalog",
+                "offline_libraries",
                 "offline_assets",
                 "offline_states",
                 "offline_playback_states",

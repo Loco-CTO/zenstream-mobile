@@ -83,6 +83,7 @@ import com.zenstream.zenstreammobile.ui.components.MusicArtistCard
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
 import com.zenstream.zenstreammobile.ui.components.MusicCreditLine
 import com.zenstream.zenstreammobile.ui.components.musicArtworkPalette
+import com.zenstream.zenstreammobile.ui.components.musicReleaseYear
 import com.zenstream.zenstreammobile.ui.musicAlbumSharePath
 import com.zenstream.zenstreammobile.ui.musicArtistSharePath
 import com.zenstream.zenstreammobile.ui.navigation.LocalBottomOverlayHeight
@@ -425,8 +426,7 @@ private fun AlbumHeader(
     val album = data.album
     var moreOpen by remember(album.id) { mutableStateOf(false) }
     var playlistPickerRequest by remember(album.id) { mutableStateOf(0) }
-    val year =
-        album.releaseDate?.take(4)?.takeIf { it.length == 4 } ?: album.productionYear?.toString()
+    val year = musicReleaseYear(album)
     val palette =
         remember(album.id, album.imageBlurHashes["Primary"]) { musicArtworkPalette(album) }
     val accent = palette.accent

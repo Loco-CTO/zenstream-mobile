@@ -48,7 +48,12 @@ internal fun authenticatedImageUrl(url: String, resourceTicket: String?): String
     } ?: url
 
 @Composable
-internal fun catalogueArtwork(item: MediaItem?, url: String?, session: AuthSession): Any? {
+internal fun catalogueArtwork(
+    item: MediaItem?,
+    url: String?,
+    session: AuthSession,
+    kind: String = "Primary",
+): Any? {
     val runtime = LocalDownloadUi.current?.runtime
     val state = runtime?.connection?.state?.collectAsStateWithLifecycle()?.value
     if (runtime == null || state?.mode != ConnectionMode.OFFLINE)
@@ -56,7 +61,7 @@ internal fun catalogueArtwork(item: MediaItem?, url: String?, session: AuthSessi
     val profileId = state.profile ?: return null
     if (item == null) return null
     val file by
-        produceState<java.io.File?>(null, profileId, item.id, session.userId) {
+        produceState<java.io.File?>(null, profileId, item, kind, session.userId) {
             value = null
             val profile = runtime.database.offline().profile(profileId) ?: return@produceState
             if (
@@ -70,7 +75,7 @@ internal fun catalogueArtwork(item: MediaItem?, url: String?, session: AuthSessi
                     .distinct()
                     .firstNotNullOfOrNull {
                         com.zenstream.zenstreammobile.offline.offlineUiRead(null) {
-                            runtime.audio.artwork(profileId, it)
+                            runtime.audio.artwork(profileId, it, kind)
                         }
                     }
         }

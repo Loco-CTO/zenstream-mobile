@@ -319,6 +319,7 @@ internal fun FeaturedHero(
                             item,
                             url,
                             session,
+                            kind = "Backdrop",
                         )
                     BlurHashAsyncImage(
                         model = request,
@@ -909,7 +910,13 @@ private fun SearchFeaturedPanel(
     onItemClick: (MediaItem) -> Unit,
 ) {
     val url = imageUrl(session.serverUrl, item, "Backdrop", 1_280, 720)
-    val request = com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, url, session)
+    val request =
+        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(
+            item,
+            url,
+            session,
+            kind = "Backdrop",
+        )
     val actionDescription = searchItemActionDescription(item)
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().heightIn(min = 184.dp).padding(16.dp, 8.dp, 16.dp, 12.dp)
