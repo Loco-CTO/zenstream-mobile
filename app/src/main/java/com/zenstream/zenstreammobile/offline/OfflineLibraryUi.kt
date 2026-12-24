@@ -47,12 +47,33 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private enum class SavedList {
+    FAVORITES,
+    WATCHLIST,
+    HISTORY,
+}
+
+internal enum class LocalDestination(val label: Int, val icon: Int) {
+    HOME(R.string.home, LucideR.drawable.lucide_ic_house),
+    LISTS(R.string.my_lists, LucideR.drawable.lucide_ic_layout_grid),
+    LIBRARY(R.string.library, LucideR.drawable.lucide_ic_library_big),
+    SEARCH(R.string.search, LucideR.drawable.lucide_ic_search),
+    DOWNLOADS(R.string.offline_downloads, LucideR.drawable.lucide_ic_download),
+}
+
 private enum class DownloadPage {
     LIBRARY,
     PLAYLISTS,
     MANAGE,
     SETTINGS,
 }
+
+private fun localHeading(item: MediaItem) =
+    when {
+        item.isOfflineMusic() -> R.string.offline_music
+        item.type in setOf("Series", "Season", "Episode") -> R.string.search_filter_series
+        else -> R.string.search_filter_movie
+    }
 
 internal fun MediaItem.isOfflineContainer(): Boolean =
     type in setOf("Series", "Season", "BoxSet", "MusicArtist", "MusicAlbum")
@@ -68,19 +89,26 @@ internal suspend fun <T> offlineUiRead(fallback: T, read: suspend () -> T): T =
 @Composable
 fun DownloadsScreen(
     runtime: OfflineRuntime,
+    libraryShell: Boolean = false,
+    activeProfile: String? = null,
+    owner: com.zenstream.zenstreammobile.model.AuthSession? = null,
     onBack: (() -> Unit)? = null,
     onOnline: () -> Unit,
     onItem: (OfflineProfile, MediaItem) -> Unit = { _, _ -> },
 ) {
     val profileRows by runtime.database.offline().profiles().collectAsState(initial = null)
-    val profiles = profileRows.orEmpty()
+    val profiles =
+        profileRows.orEmpty().filter { row ->
+            owner == null || (owner.serverUrl == row.serverUrl && owner.userId == row.account)
+        }
     val connection by runtime.connection.state.collectAsState()
     val profile =
         if (!connection.initialized) null
+        else if (libraryShell) profiles.firstOrNull { it.id == activeProfile && !it.locked }
         else
             profiles.firstOrNull { it.id == connection.profile }
-                ?: profiles.firstOrNull { !it.locked }
-                ?: profiles.firstOrNull()
+                ?: profiles.singleOrNull()?.takeIf { owner != null || connection.profile == null }
+    var destination by rememberSaveable(profile?.id) { mutableStateOf(LocalDestination.HOME) }
     var page by rememberSaveable { mutableStateOf(DownloadPage.LIBRARY) }
     var settingsFrom by rememberSaveable { mutableStateOf(DownloadPage.LIBRARY) }
     var containers by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -133,8 +161,23 @@ fun DownloadsScreen(
                 profile?.let { runtime.database.offline().pendingDownloadCount(it.id) } ?: flowOf(0)
             }
             .collectAsState(initial = 0)
+    fun select(tab: LocalDestination) {
+        destination = tab
+        containers = emptyList()
+        previousSearches = emptyList()
+        playlistId = null
+        searching = tab == LocalDestination.SEARCH
+        page = if (tab == LocalDestination.DOWNLOADS) DownloadPage.MANAGE else DownloadPage.LIBRARY
+    }
     fun back() {
         when {
+            libraryShell &&
+                page == DownloadPage.MANAGE &&
+                destination == LocalDestination.DOWNLOADS -> select(LocalDestination.HOME)
+            libraryShell &&
+                page == DownloadPage.LIBRARY &&
+                containers.isEmpty() &&
+                destination != LocalDestination.HOME -> select(LocalDestination.HOME)
             page == DownloadPage.LIBRARY && searching -> searching = false
             page == DownloadPage.SETTINGS -> page = settingsFrom
             page == DownloadPage.PLAYLISTS && playlistId != null -> playlistId = null
@@ -147,7 +190,14 @@ fun DownloadsScreen(
             else -> onBack?.invoke()
         }
     }
-    BackHandler(page != DownloadPage.LIBRARY || containers.isNotEmpty() || searching) { back() }
+    BackHandler(
+        (libraryShell && destination != LocalDestination.HOME) ||
+            page != DownloadPage.LIBRARY ||
+            containers.isNotEmpty() ||
+            searching
+    ) {
+        back()
+    }
     suspend fun albumTracks(album: MediaItem): List<MediaItem> {
         val tracks = mutableListOf<MediaItem>()
         var offset = 0
@@ -180,7 +230,11 @@ fun DownloadsScreen(
     }
     val title =
         when (page) {
-            DownloadPage.LIBRARY -> parent?.name ?: stringResource(R.string.offline_downloads)
+            DownloadPage.LIBRARY ->
+                parent?.name
+                    ?: stringResource(
+                        if (libraryShell) destination.label else R.string.offline_downloads
+                    )
             DownloadPage.PLAYLISTS ->
                 playlists
                     .firstOrNull { it.id == playlistId }
@@ -192,204 +246,283 @@ fun DownloadsScreen(
         }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null || page != DownloadPage.LIBRARY || containers.isNotEmpty()) {
-                    IconButton(onClick = ::back) {
-                        Icon(
-                            painterResource(LucideR.drawable.lucide_ic_arrow_left),
-                            stringResource(R.string.back),
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null || page != DownloadPage.LIBRARY || containers.isNotEmpty()) {
+                        IconButton(onClick = ::back) {
+                            Icon(
+                                painterResource(LucideR.drawable.lucide_ic_arrow_left),
+                                stringResource(R.string.back),
+                            )
+                        }
+                    } else Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
+                        if (
+                            !libraryShell &&
+                                page == DownloadPage.LIBRARY &&
+                                parent == null &&
+                                profile != null
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.offline_storage_used,
+                                    Formatter.formatFileSize(context, used),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                } else Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (page == DownloadPage.LIBRARY && parent == null && profile != null) {
+                    if (
+                        !libraryShell &&
+                            page == DownloadPage.LIBRARY &&
+                            profile != null &&
+                            !profile.locked
+                    ) {
+                        IconButton(onClick = { searching = !searching }) {
+                            Icon(
+                                painterResource(
+                                    if (searching) LucideR.drawable.lucide_ic_x
+                                    else LucideR.drawable.lucide_ic_search
+                                ),
+                                stringResource(
+                                    if (searching) R.string.offline_close_search
+                                    else R.string.offline_search
+                                ),
+                            )
+                        }
+                    }
+                    if (page != DownloadPage.SETTINGS && profile != null) {
+                        IconButton(
+                            onClick = {
+                                settingsFrom = page
+                                page = DownloadPage.SETTINGS
+                            }
+                        ) {
+                            Icon(
+                                painterResource(LucideR.drawable.lucide_ic_settings),
+                                stringResource(R.string.offline_download_settings),
+                            )
+                        }
+                    }
+                    if (connection.mode == ConnectionMode.OFFLINE) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    if (runtime.reconnect()) onOnline()
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.offline_go_online), maxLines = 1)
+                        }
+                    }
+                }
+                if (
+                    connection.mode == ConnectionMode.OFFLINE ||
+                        connection.reachability in
+                            setOf(
+                                ServerReachability.UNREACHABLE,
+                                ServerReachability.CERTIFICATE_ERROR,
+                            )
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(LucideR.drawable.lucide_ic_wifi_off),
+                            null,
+                            Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(
                             stringResource(
-                                R.string.offline_storage_used,
-                                Formatter.formatFileSize(context, used),
+                                if (connection.mode == ConnectionMode.OFFLINE)
+                                    when (connection.availability) {
+                                        Availability.AVAILABLE -> R.string.offline_server_ready
+                                        Availability.SIGN_IN -> R.string.offline_sign_in_manage
+                                        Availability.WRONG_SERVER -> R.string.offline_wrong_server
+                                        Availability.UNAVAILABLE,
+                                        Availability.CERTIFICATE ->
+                                            R.string.offline_unreachable_label
+                                        else -> R.string.offline_mode_label
+                                    }
+                                else R.string.offline_unreachable_label
                             ),
+                            Modifier.weight(1f).padding(start = 8.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                if (page == DownloadPage.LIBRARY && profile != null && !profile.locked) {
-                    IconButton(onClick = { searching = !searching }) {
-                        Icon(
-                            painterResource(
-                                if (searching) LucideR.drawable.lucide_ic_x
-                                else LucideR.drawable.lucide_ic_search
-                            ),
-                            stringResource(
-                                if (searching) R.string.offline_close_search
-                                else R.string.offline_search
-                            ),
-                        )
-                    }
-                }
-                if (page != DownloadPage.SETTINGS && profile != null) {
-                    IconButton(
-                        onClick = {
-                            settingsFrom = page
-                            page = DownloadPage.SETTINGS
-                        }
-                    ) {
-                        Icon(
-                            painterResource(LucideR.drawable.lucide_ic_settings),
-                            stringResource(R.string.offline_download_settings),
-                        )
-                    }
-                }
-                if (connection.mode == ConnectionMode.OFFLINE) {
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                runtime.connection.setMode(ConnectionMode.AUTOMATIC)
-                                onOnline()
-                            }
-                        }
-                    ) {
-                        Text(stringResource(R.string.offline_go_online), maxLines = 1)
-                    }
-                }
-            }
-            if (
-                connection.mode == ConnectionMode.OFFLINE ||
-                    connection.reachability in
-                        setOf(ServerReachability.UNREACHABLE, ServerReachability.CERTIFICATE_ERROR)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                if (
+                    !libraryShell &&
+                        connection.initialized &&
+                        connection.mode == ConnectionMode.AUTOMATIC &&
+                        profile != null &&
+                        actions != null &&
+                        !actions.canDownload(profile)
                 ) {
-                    Icon(
-                        painterResource(LucideR.drawable.lucide_ic_wifi_off),
-                        null,
-                        Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(
-                            if (connection.mode == ConnectionMode.OFFLINE)
-                                R.string.offline_mode_label
-                            else R.string.offline_unreachable_label
-                        ),
-                        Modifier.weight(1f).padding(start = 8.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (
-                connection.initialized &&
-                    connection.mode == ConnectionMode.AUTOMATIC &&
-                    profile != null &&
-                    actions != null &&
-                    !actions.canDownload(profile)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.offline_sign_in_manage),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = onOnline) { Text(stringResource(R.string.login)) }
-                }
-            }
-            when {
-                profileRows == null || !connection.initialized ->
-                    Box(
-                        Modifier.fillMaxWidth().padding(32.dp),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Text(
+                            stringResource(R.string.offline_sign_in_manage),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onOnline) { Text(stringResource(R.string.login)) }
                     }
-                profile == null ->
-                    IllustratedStatus(
-                        title = stringResource(R.string.offline_no_downloads_title),
-                        detail = stringResource(R.string.offline_empty),
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        art = StatusArt.NoDownloads,
-                    )
-                profile.locked && page != DownloadPage.SETTINGS ->
-                    IllustratedStatus(
-                        title = stringResource(R.string.offline_locked),
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        art = StatusArt.SignInAgain,
-                    )
-                page == DownloadPage.LIBRARY && containers.isNotEmpty() && loadingParent ->
-                    Box(
-                        Modifier.fillMaxWidth().padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                    }
-                page == DownloadPage.LIBRARY && containers.isNotEmpty() && parent == null ->
-                    OfflineLibraryMessage(stringResource(R.string.offline_group_unavailable))
-                else ->
-                    savedState.SaveableStateProvider(
-                        "${profile.id}:$page:${containers.lastOrNull()}:$playlistId"
-                    ) {
-                        when (page) {
-                            DownloadPage.LIBRARY -> {
-                                SavedDownloadLibrary(
-                                    runtime,
-                                    profile,
-                                    parent,
-                                    searching,
-                                    pending,
-                                    playlists.size,
-                                    onManage = { page = DownloadPage.MANAGE },
-                                    onPlaylists = { page = DownloadPage.PLAYLISTS },
-                                    onPlayAlbum = { album ->
-                                        scope.launch {
-                                            val queue =
-                                                offlineUiRead(emptyList()) { albumTracks(album) }
-                                            queue.firstOrNull()?.let { first ->
-                                                if (actions?.playSavedQueue != null)
-                                                    actions.playSavedQueue.invoke(
-                                                        profile,
-                                                        first,
-                                                        queue,
-                                                    )
-                                                else onItem(profile, first)
+                }
+                when {
+                    profileRows == null || !connection.initialized ->
+                        Box(
+                            Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                        }
+                    profile == null ->
+                        IllustratedStatus(
+                            title = stringResource(R.string.offline_no_downloads_title),
+                            detail = stringResource(R.string.offline_empty),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            art = StatusArt.NoDownloads,
+                        )
+                    profile.locked && page != DownloadPage.SETTINGS ->
+                        IllustratedStatus(
+                            title = stringResource(R.string.offline_locked),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            art = StatusArt.SignInAgain,
+                        )
+                    page == DownloadPage.LIBRARY && containers.isNotEmpty() && loadingParent ->
+                        Box(
+                            Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                        }
+                    page == DownloadPage.LIBRARY && containers.isNotEmpty() && parent == null ->
+                        OfflineLibraryMessage(stringResource(R.string.offline_group_unavailable))
+                    else ->
+                        savedState.SaveableStateProvider(
+                            "${profile.id}:$destination:$page:${containers.lastOrNull()}:$playlistId"
+                        ) {
+                            when (page) {
+                                DownloadPage.LIBRARY -> {
+                                    if (
+                                        libraryShell &&
+                                            parent != null &&
+                                            parent?.isOfflineContainer() == false
+                                    ) {
+                                        val detail = requireNotNull(parent)
+                                        LazyColumn(
+                                            Modifier.weight(1f),
+                                            contentPadding = PaddingValues(20.dp),
+                                        ) {
+                                            item {
+                                                OfflineMediaArtwork(
+                                                    runtime,
+                                                    profile.id,
+                                                    detail,
+                                                    revision,
+                                                )
+                                                Text(
+                                                    detail.name,
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                )
+                                                Button(onClick = { play(detail) }) {
+                                                    Text(stringResource(R.string.play))
+                                                }
+                                                detail.overview?.let { Text(it) }
                                             }
                                         }
-                                    },
-                                    onItem = { item ->
-                                        if (item.isOfflineContainer()) {
-                                            previousSearches = previousSearches + searching
-                                            searching = false
-                                            containers = containers + item.id
-                                        } else play(item)
-                                    },
-                                )
-                                OfflineMusicMiniPlayer(runtime, profile) { onItem(profile, it) }
-                            }
-                            DownloadPage.PLAYLISTS ->
-                                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                                    OfflinePlaylistsScreen(runtime, profile, onItem, playlistId) {
-                                        playlistId = it
-                                    }
+                                    } else
+                                        SavedDownloadLibrary(
+                                            runtime,
+                                            profile,
+                                            parent,
+                                            searching,
+                                            if (libraryShell && parent == null) destination
+                                            else null,
+                                            pending,
+                                            playlists.size,
+                                            onManage = { page = DownloadPage.MANAGE },
+                                            onPlaylists = { page = DownloadPage.PLAYLISTS },
+                                            onPlayAlbum = { album ->
+                                                scope.launch {
+                                                    val queue =
+                                                        offlineUiRead(emptyList()) {
+                                                            albumTracks(album)
+                                                        }
+                                                    queue.firstOrNull()?.let { first ->
+                                                        if (actions?.playSavedQueue != null)
+                                                            actions.playSavedQueue.invoke(
+                                                                profile,
+                                                                first,
+                                                                queue,
+                                                            )
+                                                        else onItem(profile, first)
+                                                    }
+                                                }
+                                            },
+                                            onItem = { item ->
+                                                if (
+                                                    item.isOfflineContainer() ||
+                                                        (libraryShell && item.type != "Audio")
+                                                ) {
+                                                    previousSearches = previousSearches + searching
+                                                    searching = false
+                                                    containers = containers + item.id
+                                                } else play(item)
+                                            },
+                                        )
+                                    OfflineMusicMiniPlayer(runtime, profile) { onItem(profile, it) }
                                 }
-                            DownloadPage.MANAGE -> TransferDownloadList(runtime, profile)
-                            DownloadPage.SETTINGS -> DownloadSettings(runtime, profile, profiles)
+                                DownloadPage.PLAYLISTS ->
+                                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                                        OfflinePlaylistsScreen(
+                                            runtime,
+                                            profile,
+                                            onItem,
+                                            playlistId,
+                                        ) {
+                                            playlistId = it
+                                        }
+                                    }
+                                DownloadPage.MANAGE -> TransferDownloadList(runtime, profile)
+                                DownloadPage.SETTINGS ->
+                                    DownloadSettings(runtime, profile, profiles)
+                            }
                         }
-                    }
+                }
+            }
+            if (libraryShell && profile != null) {
+                com.zenstream.zenstreammobile.ui.navigation.MainNavigationBar(
+                    currentRoute = destination.name,
+                    session = null,
+                    onDestinationClick = { select(LocalDestination.valueOf(it)) },
+                    destinations =
+                        LocalDestination.entries.map {
+                            com.zenstream.zenstreammobile.ui.navigation.NavigationDestination(
+                                it.name,
+                                it.label,
+                                it.icon,
+                            )
+                        },
+                )
             }
         }
     }
@@ -420,6 +553,7 @@ private fun ColumnScope.SavedDownloadLibrary(
     profile: OfflineProfile,
     parent: MediaItem?,
     searching: Boolean,
+    destination: LocalDestination?,
     pending: Int,
     playlistCount: Int,
     onManage: () -> Unit,
@@ -429,9 +563,11 @@ private fun ColumnScope.SavedDownloadLibrary(
 ) {
     var libraryId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    var page by rememberSaveable(libraryId, query) { mutableIntStateOf(0) }
-    var rows by remember { mutableStateOf(emptyList<MediaItem>()) }
-    var loading by remember { mutableStateOf(true) }
+    var list by rememberSaveable { mutableStateOf(SavedList.FAVORITES) }
+    val history = list == SavedList.HISTORY
+    var page by rememberSaveable(libraryId, query, list) { mutableIntStateOf(0) }
+    var rows by remember(libraryId, query, list) { mutableStateOf(emptyList<MediaItem>()) }
+    var loading by remember(libraryId, query, list) { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var canLoadMore by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -462,6 +598,7 @@ private fun ColumnScope.SavedDownloadLibrary(
         parent?.id,
         libraryId,
         downloadedLibraries,
+        list,
         query,
         page,
         revision,
@@ -479,13 +616,37 @@ private fun ColumnScope.SavedDownloadLibrary(
                         query,
                         parent,
                         index * 100,
+                        includeDescendants = destination == LocalDestination.LISTS,
                     )
                 loaded += result
                 canLoadMore = result.size == 100
                 if (!canLoadMore) break
             }
-            rows = loaded.distinctBy { it.id }
-            val showVideoSections = libraryId == null || selectedLibrary?.type == "tvshows"
+            rows =
+                loaded
+                    .distinctBy { it.id }
+                    .filter {
+                        when {
+                            destination != LocalDestination.LISTS -> true
+                            history ->
+                                it.played ||
+                                    it.lastPlayedAt != null ||
+                                    (it.playbackPositionTicks ?: 0) > 0
+                            list == SavedList.WATCHLIST -> it.following == true
+                            else -> it.favorite
+                        }
+                    }
+                    .let { visible ->
+                        when {
+                            destination == LocalDestination.HOME ->
+                                visible.sortedBy { localHeading(it) }
+                            history -> visible.sortedByDescending { it.lastPlayedAt }
+                            else -> visible
+                        }
+                    }
+            val showVideoSections =
+                (destination == null || destination == LocalDestination.HOME) &&
+                    (libraryId == null || selectedLibrary?.type == "tvshows")
             resume =
                 if (parent == null && query.isBlank() && showVideoSections)
                     runtime.playbackState.continueWatching(profile.id).filter {
@@ -505,6 +666,29 @@ private fun ColumnScope.SavedDownloadLibrary(
             loading = false
         }
     }
+    if (destination == LocalDestination.LISTS) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(SavedList.entries) { choice ->
+                val label =
+                    when (choice) {
+                        SavedList.FAVORITES -> R.string.favorites
+                        SavedList.WATCHLIST -> R.string.watchlist
+                        SavedList.HISTORY -> R.string.watch_history
+                    }
+                FilterChip(
+                    list == choice,
+                    {
+                        list = choice
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    { Text(stringResource(label)) },
+                )
+            }
+        }
+    }
     if (searching)
         OutlinedTextField(
             query,
@@ -517,7 +701,7 @@ private fun ColumnScope.SavedDownloadLibrary(
             leadingIcon = { Icon(painterResource(LucideR.drawable.lucide_ic_search), null) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
-    if (parent == null)
+    if (parent == null && (destination == null || destination == LocalDestination.LIBRARY))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -658,7 +842,7 @@ private fun ColumnScope.SavedDownloadLibrary(
                     TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
                 }
             }
-        if (!loading && !failed && rows.isEmpty())
+        if (!loading && !failed && rows.isEmpty() && !canLoadMore)
             item(key = "empty") {
                 if (
                     parent == null &&
@@ -683,6 +867,14 @@ private fun ColumnScope.SavedDownloadLibrary(
                 }
             }
         rows.forEachIndexed { index, item ->
+            if (
+                destination == LocalDestination.HOME &&
+                    (index == 0 || localHeading(rows[index - 1]) != localHeading(item))
+            ) {
+                item(key = "heading:" + localHeading(item)) {
+                    OfflineSectionHeading(stringResource(localHeading(item)))
+                }
+            }
             if (
                 parent?.type == "Series" &&
                     (index == 0 || rows[index - 1].parentIndexNumber != item.parentIndexNumber)

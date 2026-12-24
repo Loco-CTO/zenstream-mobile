@@ -29,8 +29,10 @@ internal class VideoPlaybackSession(
     val session: AuthSession?,
     val profile: OfflineProfile? = null,
 ) : ViewModelStoreOwner {
+    val miniPipId = java.util.UUID.randomUUID().toString()
     override val viewModelStore = ViewModelStore()
     var playbackModel: PlaybackViewModel? = null
+    var hostedInMain by mutableStateOf(false)
     var presentation by mutableStateOf(VideoPresentation.FULL)
     val handingOff: Boolean
         get() =
@@ -74,11 +76,13 @@ internal object VideoPlaybackSessions {
         return VideoPlaybackSession(args, session, profile).also { active = it }
     }
 
-    fun close() {
-        val previous = active
+    fun close() = close(active)
+
+    fun close(previous: VideoPlaybackSession?) {
+        if (previous == null || previous !== active) return
         active = null
-        previous?.playbackModel?.requestClose()
-        previous?.playbackModel?.releaseResolvedSource()
-        previous?.viewModelStore?.clear()
+        previous.playbackModel?.requestClose()
+        previous.viewModelStore.clear()
+        previous.playbackModel = null
     }
 }

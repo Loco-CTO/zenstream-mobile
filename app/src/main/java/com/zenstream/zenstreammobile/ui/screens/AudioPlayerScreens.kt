@@ -391,9 +391,8 @@ fun NowPlayingScreen(
             lyricsError = false
             try {
                 lyrics = repository.audioLyrics(session, current.id)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 if (
                     error is com.zenstream.zenstreammobile.data.CatalogException &&
                         error.statusCode == 401

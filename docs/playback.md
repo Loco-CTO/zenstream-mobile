@@ -27,6 +27,11 @@ standard Auto bypass.
 
 ## Video playback
 
+Remote video uses the same authenticated viewer WebSocket for Direct Play and
+HLS when the server acknowledges socket control. Older servers and failed or
+unresponsive sockets use the HTTP viewer heartbeat. Watch history and
+SyncPlay room presence are independent of the viewer connection.
+
 `ui/player/` owns video presentation and `Media3PlaybackEngine.kt` owns Media3 source preparation and decoder recovery. Keep decoder overrides local to a playback session. Unsupported video and missing rendered frames need a bounded software recovery attempt before existing server conversion modes are considered. Do not add a fixed bitrate cap to recovery.
 
 Retain working hardware HDR. Recognized HDR must not enter a software renderer until tone mapping is implemented. Changes to the checked-in NextLib AAR or native source require `python third_party/media3-nextlib/verify.py`; the ordinary app build consumes the checked-in artifact.
@@ -79,3 +84,27 @@ Video startup overlaps the watch-history and playback-language preference reads.
 For decoder changes, run the native artifact verifier and the focused player unit tests. The full offline change checks are listed in [offline media](offline.md). Physical-device performance and user-media acceptance require separate device validation; a successful build does not establish either.
 
 For remote access recovery, run the `PlaybackAccessRecoveryTest` JVM and device suites plus `Media3RecoveryPolicyTest`. Device coverage must include an expired media read, paused playback, foreground lease rejection, and persistent rejection, using a local HTTP fixture without live account credentials.
+
+## mpv window handoff
+
+The process-wide JNI handle has a single FIFO owner. UI actions enqueue work and read
+the latest state snapshot. Never call native properties directly from a window or
+subtitle callback. Native observers post to the same owner without waiting.
+
+Normal library launches use MainActivity for fullscreen and compact playback. Pass
+LocalActivity explicitly because the locale wrapper supplies a non-Activity context.
+Keep the AndroidView in the same composition during presentation changes. Animate its
+graphics layer, then settle to compact bounds. The hosted Media3 player uses texture
+output so its picture transforms with subtitles and controls. Standalone PlaybackActivity
+launches continue to work. mpv retains its SurfaceTexture if the window detaches. A size change updates android-surface-size only. Do not toggle video
+output or reload the file when moving between fullscreen and mini-player.
+
+On replacement, wait for END_FILE before advancing the queued file and closing the
+outgoing download lease. Final native teardown is also a completion boundary.
+The native owner releases its Surface after destruction. The last window releases the
+texture if it is still attached, otherwise the retired session releases it.
+
+For regression testing, download two real videos, disconnect, cold launch, and repeat
+fullscreen to mini-player and back while playback advances. Verify unchanged load and
+decoder counts, selected tracks, navigation, and prompt final teardown. Repeat connected,
+including streamed replacements and both engines.

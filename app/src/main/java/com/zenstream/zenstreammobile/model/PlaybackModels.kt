@@ -196,6 +196,7 @@ data class PlaybackData(
     val videoStreamingProfile: String? = null,
     val negotiatedVideoAudioStreamId: Int? = null,
     val viewerTracking: String? = null,
+    val viewerControl: String? = null,
 )
 
 data class PlaybackSessionStatus(

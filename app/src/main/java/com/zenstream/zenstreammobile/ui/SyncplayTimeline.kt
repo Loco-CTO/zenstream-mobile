@@ -24,7 +24,8 @@ internal fun syncplayTimelineTarget(
     val shouldPlay = room.playbackState == "playing" && !waitingForStart
     val position =
         if (shouldPlay) {
-            room.anchorPosition + max(0.0, serverNow - room.anchorServerTime)
+            room.anchorPosition +
+                max(0.0, serverNow - room.anchorServerTime) * (room.playbackRate ?: 1f)
         } else {
             room.anchorPosition
         }

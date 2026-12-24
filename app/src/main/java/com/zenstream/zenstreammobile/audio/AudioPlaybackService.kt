@@ -47,6 +47,7 @@ import com.zenstream.zenstreammobile.data.StreamingTransport
 import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.audioQueueScope
 import com.zenstream.zenstreammobile.data.audioQueueSnapshotFromJson
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.data.isStablePlaybackLeaseRenewal
 import com.zenstream.zenstreammobile.data.playbackUrlWithAccess
 import com.zenstream.zenstreammobile.data.toJson
@@ -994,7 +995,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         currentState.copy(isLoading = true, error = null, isPlaying = false)
                     publishAudioState()
                 } else {
-                    player.play()
+                    playAudio()
                     publishPlayerState()
                 }
             }
@@ -1002,6 +1003,11 @@ class AudioPlaybackService : MediaLibraryService() {
         progress?.let(::enqueueProgress)
         if (shouldPersist) persistSnapshot()
         request?.let(::launchLoad)
+    }
+
+    private fun playAudio() {
+        com.zenstream.zenstreammobile.VideoPlaybackSessions.close()
+        player.play()
     }
 
     private suspend fun setSessionPlayback(playWhenReady: Boolean) {
@@ -1421,7 +1427,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         playbackMode = data.mode,
                     )
                 shouldPlay = lastAutoplay
-                if (shouldPlay) player.play()
+                if (shouldPlay) playAudio()
                 if (!transactionController.isCurrent(request, currentState.currentEntry?.entryId)) {
                     return@withLock
                 }
@@ -1467,7 +1473,7 @@ class AudioPlaybackService : MediaLibraryService() {
                     return
                 }
             }
-            val status = (error as? CatalogException)?.statusCode
+            val status = error.catalogStatusCode
             val dataSaverUnavailable =
                 error is AudioDataSaverUnavailable ||
                     selectedStreamingPolicy?.profile != null && status in setOf(400, 409, 429, 503)
@@ -1524,9 +1530,8 @@ class AudioPlaybackService : MediaLibraryService() {
         val profiles =
             try {
                 repository.audioStreamingProfiles(account)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 throw AudioDataSaverUnavailable(error)
             }
         audioProfileCapabilities = Triple(scope, now + DATA_SAVER_CAPABILITY_TTL_MILLIS, profiles)
@@ -1626,7 +1631,7 @@ class AudioPlaybackService : MediaLibraryService() {
                     )
                     player.prepare()
                     player.seekTo(positionMs)
-                    if (shouldPlay) player.play() else player.pause()
+                    if (shouldPlay) playAudio() else player.pause()
                 }
                 expiresInSeconds = refreshed.expiresInSeconds
             }
@@ -1818,7 +1823,7 @@ class AudioPlaybackService : MediaLibraryService() {
                         rememberPosition(target.entryId, position)
                         if (position == 0L) resetPlayStartId(target.entryId)
                     }
-                    player.play()
+                    playAudio()
                     publishPlayerState()
                 }
                 return@withLock

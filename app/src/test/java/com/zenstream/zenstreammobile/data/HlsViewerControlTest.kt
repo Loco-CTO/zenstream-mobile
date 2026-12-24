@@ -32,6 +32,7 @@ class HlsViewerControlTest {
             server.enqueue(MockResponse().setBody("""{"ticket":"socket-ticket"}"""))
             val resumeCommand = CompletableDeferred<ViewerCommand>()
             val pausedState = CompletableDeferred<JSONObject>()
+            val pingState = CompletableDeferred<JSONObject>()
             val resumedState = CompletableDeferred<JSONObject>()
             server.enqueue(
                 MockResponse()
@@ -39,16 +40,19 @@ class HlsViewerControlTest {
                         object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
                                 webSocket.send("invalid json")
-                                webSocket.send("""{"type":"ready"}""")
+                                webSocket.send("""{"type":"ready","keepaliveIntervalMs":15000}""")
                             }
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
                                 val state = JSONObject(text)
                                 if (state.optBoolean("paused")) {
-                                    pausedState.complete(state)
-                                    webSocket.send(
-                                        """{"type":"commands","commands":[{"id":"resume-1","action":"resume"}]}"""
-                                    )
+                                    if (pausedState.complete(state)) {
+                                        webSocket.send("""{"type":"ping"}""")
+                                    } else if (pingState.complete(state)) {
+                                        webSocket.send(
+                                            """{"type":"commands","commands":[{"id":"resume-1","action":"resume"}]}"""
+                                        )
+                                    }
                                 } else {
                                     resumedState.complete(state)
                                     webSocket.close(1008, "Viewer ended")
@@ -72,6 +76,8 @@ class HlsViewerControlTest {
                 withTimeout(5_000) {
                     val first = pausedState.await()
                     val command = resumeCommand.await()
+                    assertEquals(first.toString(), pingState.await().toString())
+                    assertTrue(control.isReady)
                     assertEquals("resume", command.action)
                     paused = false
                     control.sendState(ViewerCommandAck(command.id, true))
@@ -88,6 +94,7 @@ class HlsViewerControlTest {
                         server.takeRequest().path,
                     )
                     client.join()
+                    assertFalse(control.isReady)
                     assertEquals(2, server.requestCount)
                 }
             } finally {

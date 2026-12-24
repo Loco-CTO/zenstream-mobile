@@ -38,6 +38,7 @@ import com.zenstream.zenstreammobile.model.ViewerEnd
 import com.zenstream.zenstreammobile.model.ViewerHeartbeat
 import com.zenstream.zenstreammobile.model.homeSectionId
 import com.zenstream.zenstreammobile.model.orderedHomeRows
+import com.zenstream.zenstreammobile.offline.localCatalogue
 import java.time.Instant
 import java.util.LinkedHashMap
 import java.util.UUID
@@ -373,6 +374,7 @@ interface SettingsDataSource {
 
     val automaticPictureInPicture: Flow<Boolean>
     val checkForUpdatesOnStartup: Flow<Boolean>
+    val updateChannel: Flow<UpdateChannel>
     val mobileStreamingSettings: Flow<MobileStreamingSettings>
 
     val meteredAudioDataSaver: Flow<Boolean>
@@ -402,6 +404,8 @@ interface SettingsDataSource {
     suspend fun saveAutomaticPictureInPicture(enabled: Boolean)
 
     suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean)
+
+    suspend fun saveUpdateChannel(channel: UpdateChannel)
 
     suspend fun saveWifiOnlyStreaming(enabled: Boolean)
 
@@ -486,7 +490,14 @@ class CatalogRepository(
     private val _authRefreshState = MutableStateFlow<AuthRefreshState>(AuthRefreshState.Idle)
     val authRefreshState: StateFlow<AuthRefreshState> = _authRefreshState.asStateFlow()
     private var homeCache: Pair<Long, HomeData>? = null
-    private var playbackPreferenceCache: Pair<Long, PlaybackPreference>? = null
+
+    private data class CachedPlaybackPreference(
+        val session: AuthSession,
+        val timestamp: Long,
+        val value: PlaybackPreference,
+    )
+
+    @Volatile private var playbackPreferenceCache: CachedPlaybackPreference? = null
     private val _catalogRefreshRevision = MutableStateFlow(0L)
     override val catalogRefreshRevision: StateFlow<Long> = _catalogRefreshRevision
     val serverUrl: Flow<String?> = sessionStore.serverUrl
@@ -513,6 +524,7 @@ class CatalogRepository(
     override val continueVideoInMiniPlayer: Flow<Boolean> = sessionStore.continueVideoInMiniPlayer
     override val automaticPictureInPicture: Flow<Boolean> = sessionStore.automaticPictureInPicture
     override val checkForUpdatesOnStartup: Flow<Boolean> = sessionStore.checkForUpdatesOnStartup
+    override val updateChannel: Flow<UpdateChannel> = sessionStore.updateChannel
     override val mobileStreamingSettings = sessionStore.mobileStreamingSettings
     override val meteredAudioDataSaver: Flow<Boolean> = sessionStore.meteredAudioDataSaver
     override val networkAwareVideoStart: Flow<Boolean> = sessionStore.networkAwareVideoStart
@@ -551,46 +563,49 @@ class CatalogRepository(
         val current = session.first() ?: error("Authentication required")
         AuthLifecycleLog.event("startup_account_refresh_started", current)
         _authRefreshState.value = AuthRefreshState.Refreshing(current)
-        return try {
-            val refreshed =
-                authenticatedCatalogRequest(current) { value -> api.refreshAccount(value) }
-            val saved =
-                sessionStore.saveSessionIfCurrent(current, refreshed) ||
-                    sessionStore.saveSessionIfCurrent(refreshed, refreshed)
-            if (!saved) {
-                _authRefreshState.value = AuthRefreshState.Idle
-                throw IllegalStateException("Authentication session changed during restoration")
-            }
-            _authRefreshState.value = AuthRefreshState.Idle
-            AuthLifecycleLog.event("startup_account_refresh_completed", refreshed)
-            refreshed
-        } catch (error: CancellationException) {
-            _authRefreshState.value =
-                AuthRefreshState.TemporarilyUnavailable(current, "RefreshCancelled")
-            AuthLifecycleLog.event(
-                "startup_account_refresh_cancelled",
-                current,
-                errorType = error::class.java.simpleName,
-            )
-            throw error
-        } catch (error: Exception) {
-            if (_authRefreshState.value !is AuthRefreshState.Rejected) {
-                val currentSession = session.first()
-                if (currentSession != null) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
-                            currentSession,
-                            error::class.java.simpleName,
-                        )
+        return runCatching {
+                val refreshed =
+                    authenticatedCatalogRequest(current) { value -> api.refreshAccount(value) }
+                val saved =
+                    sessionStore.saveSessionIfCurrent(current, refreshed) ||
+                        sessionStore.saveSessionIfCurrent(refreshed, refreshed)
+                if (!saved) {
+                    _authRefreshState.value = AuthRefreshState.Idle
+                    throw IllegalStateException("Authentication session changed during restoration")
                 }
+                _authRefreshState.value = AuthRefreshState.Idle
+                AuthLifecycleLog.event("startup_account_refresh_completed", refreshed)
+                refreshed
             }
-            AuthLifecycleLog.event(
-                "startup_account_refresh_failed",
-                session.first(),
-                errorType = error::class.java.simpleName,
-            )
-            throw error
-        }
+            .onFailure { error ->
+                if (error !is Exception) return@onFailure
+                if (error is CancellationException) {
+                    _authRefreshState.value =
+                        AuthRefreshState.TemporarilyUnavailable(current, "RefreshCancelled")
+                    AuthLifecycleLog.event(
+                        "startup_account_refresh_cancelled",
+                        current,
+                        errorType = error::class.java.simpleName,
+                    )
+                    return@onFailure
+                }
+                if (_authRefreshState.value !is AuthRefreshState.Rejected) {
+                    val currentSession = session.first()
+                    if (currentSession != null) {
+                        _authRefreshState.value =
+                            AuthRefreshState.TemporarilyUnavailable(
+                                currentSession,
+                                error::class.java.simpleName,
+                            )
+                    }
+                }
+                AuthLifecycleLog.event(
+                    "startup_account_refresh_failed",
+                    session.first(),
+                    errorType = error::class.java.simpleName,
+                )
+            }
+            .getOrThrow()
     }
 
     suspend fun uploadAvatar(
@@ -713,81 +728,104 @@ class CatalogRepository(
                 return@withLock current
             }
             var pending =
-                try {
-                    sessionStore.beginRefreshAttempt(current, UUID.randomUUID().toString())
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    _authRefreshState.value =
-                        AuthRefreshState.TemporarilyUnavailable(
-                            current,
-                            error::class.java.simpleName,
-                        )
-                    AuthLifecycleLog.event(
-                        "refresh_attempt_persist_failed",
-                        current,
-                        errorType = error::class.java.simpleName,
-                    )
-                    throw error
-                } ?: return@withLock null
-            _authRefreshState.value = AuthRefreshState.Refreshing(pending)
-            AuthLifecycleLog.event("refresh_started", pending)
-            try {
-                repeat(MAX_CACHED_REFRESH_RECOVERIES) { recoveryIndex ->
-                    val refreshed = api.refreshAccessToken(pending)
-                    AuthLifecycleLog.event(
-                        "refresh_response_received",
-                        pending,
-                        statusCode = 200,
-                    )
-                    val saved = sessionStore.saveRefreshedSessionIfCurrent(pending, refreshed)
-                    if (!saved) {
-                        val latest = session.first()
-                        _authRefreshState.value = AuthRefreshState.Idle
-                        AuthLifecycleLog.event("refresh_result_discarded_session_changed", latest)
-                        return@withLock latest?.takeIf {
-                            it.serverUrl == expected.serverUrl && it.userId == expected.userId
-                        }
+                runCatching {
+                        sessionStore.beginRefreshAttempt(current, UUID.randomUUID().toString())
                     }
-                    val persisted = refreshed.copy(refreshAttemptId = null)
-                    AuthLifecycleLog.event(
-                        "refresh_succeeded",
-                        persisted,
-                        attemptId = pending.refreshAttemptId,
-                    )
-                    val expiresAt = persisted.accessExpiresAtMillis
-                    if (
-                        expiresAt == null ||
-                            expiresAt > System.currentTimeMillis() + REFRESH_EXPIRY_SKEW_MILLIS
-                    ) {
-                        _authRefreshState.value = AuthRefreshState.Idle
-                        return@withLock persisted
-                    }
-                    if (recoveryIndex == MAX_CACHED_REFRESH_RECOVERIES - 1) {
+                    .onFailure { error ->
+                        if (error !is Exception || error is CancellationException) return@onFailure
                         _authRefreshState.value =
                             AuthRefreshState.TemporarilyUnavailable(
-                                persisted,
-                                "ExpiredRecoveredAccessToken",
+                                current,
+                                error::class.java.simpleName,
                             )
-                        throw CatalogException(
-                            502,
-                            "Refresh recovery returned an expired access token",
+                        AuthLifecycleLog.event(
+                            "refresh_attempt_persist_failed",
+                            current,
+                            errorType = error::class.java.simpleName,
                         )
                     }
-                    pending =
-                        sessionStore.beginRefreshAttempt(
-                            persisted,
-                            UUID.randomUUID().toString(),
+                    .getOrThrow() ?: return@withLock null
+            _authRefreshState.value = AuthRefreshState.Refreshing(pending)
+            AuthLifecycleLog.event("refresh_started", pending)
+            val refresh =
+                runCatching<AuthSession?> {
+                    repeat(MAX_CACHED_REFRESH_RECOVERIES) { recoveryIndex ->
+                        val refreshed = api.refreshAccessToken(pending)
+                        AuthLifecycleLog.event(
+                            "refresh_response_received",
+                            pending,
+                            statusCode = 200,
                         )
-                            ?: run {
-                                _authRefreshState.value = AuthRefreshState.Idle
-                                return@withLock session.first()
+                        val saved = sessionStore.saveRefreshedSessionIfCurrent(pending, refreshed)
+                        if (!saved) {
+                            val latest = session.first()
+                            _authRefreshState.value = AuthRefreshState.Idle
+                            AuthLifecycleLog.event(
+                                "refresh_result_discarded_session_changed",
+                                latest,
+                            )
+                            return@withLock latest?.takeIf {
+                                it.serverUrl == expected.serverUrl && it.userId == expected.userId
                             }
-                    _authRefreshState.value = AuthRefreshState.Refreshing(pending)
-                    AuthLifecycleLog.event("refresh_recovery_rotation_started", pending)
+                        }
+                        val persisted = refreshed.copy(refreshAttemptId = null)
+                        AuthLifecycleLog.event(
+                            "refresh_succeeded",
+                            persisted,
+                            attemptId = pending.refreshAttemptId,
+                        )
+                        val expiresAt = persisted.accessExpiresAtMillis
+                        if (
+                            expiresAt == null ||
+                                expiresAt > System.currentTimeMillis() + REFRESH_EXPIRY_SKEW_MILLIS
+                        ) {
+                            _authRefreshState.value = AuthRefreshState.Idle
+                            return@withLock persisted
+                        }
+                        if (recoveryIndex == MAX_CACHED_REFRESH_RECOVERIES - 1) {
+                            _authRefreshState.value =
+                                AuthRefreshState.TemporarilyUnavailable(
+                                    persisted,
+                                    "ExpiredRecoveredAccessToken",
+                                )
+                            throw CatalogException(
+                                502,
+                                "Refresh recovery returned an expired access token",
+                            )
+                        }
+                        pending =
+                            sessionStore.beginRefreshAttempt(
+                                persisted,
+                                UUID.randomUUID().toString(),
+                            )
+                                ?: run {
+                                    _authRefreshState.value = AuthRefreshState.Idle
+                                    return@withLock session.first()
+                                }
+                        _authRefreshState.value = AuthRefreshState.Refreshing(pending)
+                        AuthLifecycleLog.event("refresh_recovery_rotation_started", pending)
+                    }
+                    error("Refresh recovery loop completed without a result")
                 }
-                error("Refresh recovery loop completed without a result")
-            } catch (error: CatalogException) {
+            refresh.getOrElse { failure ->
+                val error = failure as? Exception ?: throw failure
+                if (error !is CatalogException) {
+                    val cancelled = error is CancellationException
+                    val recentSession = session.first() ?: pending
+                    val errorType = error::class.java.simpleName
+                    _authRefreshState.value =
+                        AuthRefreshState.TemporarilyUnavailable(
+                            recentSession,
+                            if (cancelled) "RefreshCancelled" else errorType,
+                        )
+                    AuthLifecycleLog.event(
+                        if (cancelled) "refresh_cancelled_retryable"
+                        else "refresh_failed_retryable",
+                        recentSession,
+                        errorType = errorType,
+                    )
+                    throw error
+                }
                 if (error.statusCode == 401) {
                     _authRefreshState.value = AuthRefreshState.Rejected(pending)
                     val cleared = clearSessionLocalStateIfCurrent(pending, "refresh_rejected")
@@ -824,30 +862,6 @@ class CatalogRepository(
                     throw error
                 }
                 null
-            } catch (error: CancellationException) {
-                _authRefreshState.value =
-                    AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        "RefreshCancelled",
-                    )
-                AuthLifecycleLog.event(
-                    "refresh_cancelled_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
-                )
-                throw error
-            } catch (error: Exception) {
-                _authRefreshState.value =
-                    AuthRefreshState.TemporarilyUnavailable(
-                        session.first() ?: pending,
-                        error::class.java.simpleName,
-                    )
-                AuthLifecycleLog.event(
-                    "refresh_failed_retryable",
-                    session.first() ?: pending,
-                    errorType = error::class.java.simpleName,
-                )
-                throw error
             }
         }
 
@@ -1028,29 +1042,47 @@ class CatalogRepository(
     }
 
     override suspend fun homeFeatured(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeFeatured(current) }
+        offline?.localCatalogue(session)?.entries()?.take(8)
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeFeatured(current) }
 
     override suspend fun homeContinueWatching(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeContinueWatching(current) }
+        offline?.localCatalogue(session)?.resume()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeContinueWatching(current)
+            }
 
     override suspend fun homeNextUp(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeNextUp(current) }
+        offline?.localCatalogue(session)?.next()
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeNextUp(current) }
 
     override suspend fun homeRecommendations(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeRecommendations(current) }
+        offline?.localCatalogue(session)?.let { emptyList<MediaItem>() }
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeRecommendations(current)
+            }
 
     override suspend fun homeDerived(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeDerived(current) }
+        offline?.localCatalogue(session)?.let {
+            DerivedHomeData(
+                myList = it.watchlist(),
+                favoriteMusic =
+                    it.entries(all = true).filter { row ->
+                        row.favorite && row.type in listOf("Audio", "MusicAlbum")
+                    },
+            )
+        } ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeDerived(current) }
 
     override suspend fun homeLibraries(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current ->
-            api.getLibraries(current, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
-        }
+        offline?.localCatalogue(session)?.libraries()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.getLibraries(current, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
+            }
 
     override suspend fun homeLibraryData(session: AuthSession, library: Library) =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchHomeLibraryData(current, library, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
-        }
+        offline?.localCatalogue(session)?.libraryData(library)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeLibraryData(current, library, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
+            }
 
     override fun homeLayoutPreferences(session: AuthSession) =
         sessionStore.homeLayoutPreferences(session.serverUrl, session.userId)
@@ -1116,12 +1148,17 @@ class CatalogRepository(
     }
 
     override suspend fun libraries(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.getLibraries(current) }
+        offline?.localCatalogue(session)?.libraries()
+            ?: authenticatedCatalogRequest(session) { current -> api.getLibraries(current) }
 
     suspend fun library(
         session: AuthSession,
         library: Library,
-    ) = authenticatedCatalogRequest(session) { current -> api.fetchLibraryData(current, library) }
+    ) =
+        offline?.localCatalogue(session)?.libraryData(library)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryData(current, library)
+            }
 
     override suspend fun libraryPage(
         session: AuthSession,
@@ -1131,9 +1168,10 @@ class CatalogRepository(
         sort: LibrarySort,
         filters: LibraryFilters,
     ): PagedLibrary =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchLibraryPage(current, library, startIndex, limit, sort, filters)
-        }
+        offline?.localCatalogue(session)?.page(library, startIndex, limit, sort, filters)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryPage(current, library, startIndex, limit, sort, filters)
+            }
 
     override suspend fun libraryResultCount(
         session: AuthSession,
@@ -1141,28 +1179,34 @@ class CatalogRepository(
         sort: LibrarySort,
         filters: LibraryFilters,
     ): Int =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchLibraryPage(
-                    current,
-                    library,
-                    0,
-                    1,
-                    sort,
-                    filters,
-                    includeFilterOptions = false,
-                )
-                .totalRecordCount
-        }
+        offline?.localCatalogue(session)?.page(library, 0, 0, sort, filters)?.totalRecordCount
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryPage(
+                        current,
+                        library,
+                        0,
+                        1,
+                        sort,
+                        filters,
+                        includeFilterOptions = false,
+                    )
+                    .totalRecordCount
+            }
 
     override suspend fun search(session: AuthSession, query: String, page: Int) =
-        authenticatedCatalogRequest(session) { current -> api.search(current, query, page) }
+        offline?.localCatalogue(session)?.search(query, page, SearchFilter.All)
+            ?: authenticatedCatalogRequest(session) { current -> api.search(current, query, page) }
 
     override suspend fun search(
         session: AuthSession,
         query: String,
         page: Int,
         filter: SearchFilter,
-    ) = authenticatedCatalogRequest(session) { current -> api.search(current, query, page, filter) }
+    ) =
+        offline?.localCatalogue(session)?.search(query, page, filter)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.search(current, query, page, filter)
+            }
 
     override suspend fun favoritesPage(
         session: AuthSession,
@@ -1170,29 +1214,33 @@ class CatalogRepository(
         limit: Int,
         sort: FavoriteSort,
     ) =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchFavoritesPage(current, startIndex, limit, sort)
-        }
+        offline?.localCatalogue(session)?.favorites(startIndex, limit, sort)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchFavoritesPage(current, startIndex, limit, sort)
+            }
 
     override suspend fun watchlist(session: AuthSession): List<MediaItem> =
-        authenticatedCatalogRequest(session) { current -> api.fetchWatchlist(current) }
+        offline?.localCatalogue(session)?.watchlist()
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchWatchlist(current) }
 
     override suspend fun playlists(
         session: AuthSession,
         membershipSourceId: String?,
     ): List<PlaylistSummary> =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchPlaylists(current, membershipSourceId)
-        }
+        offline?.localCatalogue(session)?.lists()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchPlaylists(current, membershipSourceId)
+            }
 
     override suspend fun playlist(
         session: AuthSession,
         playlistId: String,
         page: Int?,
     ): PlaylistData =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchPlaylist(current, playlistId, page)
-        }
+        offline?.localCatalogue(session)?.playlist(playlistId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchPlaylist(current, playlistId, page)
+            }
 
     override suspend fun sharedPlaylist(
         session: AuthSession,
@@ -1419,16 +1467,23 @@ class CatalogRepository(
     }
 
     override suspend fun musicAlbum(session: AuthSession, albumId: String): MusicAlbumData =
-        authenticatedCatalogRequest(session) { current -> api.musicAlbum(current, albumId) }
+        offline?.localCatalogue(session)?.album(albumId)
+            ?: authenticatedCatalogRequest(session) { current -> api.musicAlbum(current, albumId) }
 
     override suspend fun musicArtist(session: AuthSession, artistId: String): MusicArtistData =
-        authenticatedCatalogRequest(session) { current -> api.musicArtist(current, artistId) }
+        offline?.localCatalogue(session)?.artist(artistId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.musicArtist(current, artistId)
+            }
 
     override suspend fun musicArtistTracks(
         session: AuthSession,
         artistId: String,
     ): List<MediaItem> =
-        authenticatedCatalogRequest(session) { current -> api.musicArtistTracks(current, artistId) }
+        offline?.localCatalogue(session)?.artist(artistId)?.tracks
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.musicArtistTracks(current, artistId)
+            }
 
     override suspend fun audioLyrics(session: AuthSession, itemId: String): AudioLyrics? {
         if (offline != null && com.zenstream.zenstreammobile.offline.OfflineRuntime.ENABLED) {
@@ -1488,16 +1543,20 @@ class CatalogRepository(
         sessionStore.cacheLibrarySort(userId, libraryId, sort)
 
     suspend fun detail(session: AuthSession, itemId: String, seasonId: String? = null) =
-        authenticatedCatalogRequest(session) { current -> api.detail(current, itemId, seasonId) }
+        offline?.localCatalogue(session)?.detail(itemId, seasonId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.detail(current, itemId, seasonId)
+            }
 
     suspend fun catalogItem(
         session: AuthSession,
         itemId: String,
         requestTimeoutMillis: Long? = null,
     ): MediaItem =
-        authenticatedCatalogRequest(session) { current ->
-            api.catalogItem(current, itemId, requestTimeoutMillis)
-        }
+        offline?.localCatalogue(session)?.item(itemId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.catalogItem(current, itemId, requestTimeoutMillis)
+            }
 
     override suspend fun setFavorite(session: AuthSession, itemId: String, favorite: Boolean) {
         if (
@@ -1678,7 +1737,10 @@ class CatalogRepository(
         orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
 
     suspend fun playbackSource(session: AuthSession, itemId: String) =
-        authenticatedCatalogRequest(session) { current -> api.playbackSource(current, itemId) }
+        offline?.localCatalogue(session)?.playbackSource(itemId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.playbackSource(current, itemId)
+            }
 
     suspend fun refreshPlaybackAccess(
         session: AuthSession,
@@ -1857,6 +1919,9 @@ class CatalogRepository(
     override suspend fun saveCheckForUpdatesOnStartup(enabled: Boolean) =
         sessionStore.saveCheckForUpdatesOnStartup(enabled)
 
+    override suspend fun saveUpdateChannel(channel: UpdateChannel) =
+        sessionStore.saveUpdateChannel(channel)
+
     fun syncplayManager(session: AuthSession): SyncplayManager =
         SyncplaySession.manager(
             session,
@@ -1904,18 +1969,26 @@ class CatalogRepository(
         invalidateCatalogState()
     }
 
+    internal fun freshPlaybackPreference(session: AuthSession): PlaybackPreference? =
+        playbackPreferenceCache
+            ?.takeIf {
+                it.session == session &&
+                    System.currentTimeMillis() - it.timestamp in 0L until 30_000L
+            }
+            ?.value
+
     override suspend fun loadPlaybackPreference(): PlaybackPreference =
         playbackPreferenceMutex.withLock {
             val current = session.first() ?: error("Authentication required")
-            val cached = playbackPreferenceCache
-            if (cached != null && cached.first > System.currentTimeMillis() - 30_000) {
-                return@withLock cached.second
+            freshPlaybackPreference(current)?.let {
+                return@withLock it
             }
             authenticatedOrchestratorRequest(current) { value ->
                     orchestratorApi.fetchPlaybackPreference(value.serverUrl, value.token)
                 }
                 .also {
-                    playbackPreferenceCache = System.currentTimeMillis() to it
+                    playbackPreferenceCache =
+                        CachedPlaybackPreference(current, System.currentTimeMillis(), it)
                     runCatching {
                         sessionStore.cachePlaybackPreference(
                             current.serverUrl,
@@ -1950,7 +2023,8 @@ class CatalogRepository(
                 )
             }
             .also {
-                playbackPreferenceCache = System.currentTimeMillis() to it
+                playbackPreferenceCache =
+                    CachedPlaybackPreference(current, System.currentTimeMillis(), it)
                 runCatching {
                     sessionStore.cachePlaybackPreference(
                         current.serverUrl,
@@ -1962,20 +2036,23 @@ class CatalogRepository(
     }
 
     suspend fun home(session: AuthSession, forceRefresh: Boolean = false): HomeData =
-        homeMutex.withLock {
-            val cached = homeCache
-            if (
-                !forceRefresh &&
-                    cached != null &&
-                    cached.first > System.currentTimeMillis() - 30_000
-            ) {
-                return@withLock cached.second
-            }
-            authenticatedCatalogRequest(session) { current ->
-                    api.fetchHome(current)
-                }
-                .also { homeCache = System.currentTimeMillis() to it }
+        offline?.localCatalogue(session)?.let {
+            HomeData(it.entries().take(8), homeLayoutRows(session))
         }
+            ?: homeMutex.withLock {
+                val cached = homeCache
+                if (
+                    !forceRefresh &&
+                        cached != null &&
+                        cached.first > System.currentTimeMillis() - 30_000
+                ) {
+                    return@withLock cached.second
+                }
+                authenticatedCatalogRequest(session) { current ->
+                        api.fetchHome(current)
+                    }
+                    .also { homeCache = System.currentTimeMillis() to it }
+            }
 
     private suspend fun invalidateHomeCache() {
         homeMutex.withLock { homeCache = null }

@@ -4,7 +4,7 @@
 release_version_from_tag() {
 	local tag="$1"
 	if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$ ]]; then
-		printf '%s\n' "${BASH_REMATCH[1]}"
+		printf '%s\n' "${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
 	else
 		echo "Use a release version such as v1.8.0 or v1.8.0-rc.1." >&2
 		return 1
@@ -65,6 +65,8 @@ write_release_notes() {
 ## Known issues
 
 <!-- Include any limitations or workarounds that affect this release. -->
+
+[Downloads and release history](https://zenstream.dev/download/android/) · [Documentation](https://zenstream.dev/docs/)
 
 ## Full changelog
 

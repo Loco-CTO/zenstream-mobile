@@ -35,6 +35,7 @@ data class SyncplayGroup(
     val members: List<SyncplayMember>,
     val mediaSourceId: String? = null,
     val mediaSourceRevision: String? = null,
+    val playbackRate: Float? = null,
 )
 
 fun playableSyncplayItemId(itemId: String?): String? =

@@ -86,8 +86,9 @@ abstract class BaseMPVView(context: Context, attrs: AttributeSet?) :
         // not
         MPVLib.setOptionString("force-window", "yes")
 
-        if (filePath != null) {
-            MPVLib.command(arrayOf("loadfile", filePath as String))
+        val pendingFile = filePath
+        if (pendingFile != null) {
+            MPVLib.command(arrayOf("loadfile", pendingFile))
             filePath = null
         } else {
             // We disable video output when the context disappears, enable it back

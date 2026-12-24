@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,8 @@ import com.zenstream.zenstreammobile.ui.components.ToastHost
 import com.zenstream.zenstreammobile.ui.components.rememberToastHostState
 import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackFollower
 import com.zenstream.zenstreammobile.ui.navigation.SyncplayPlaybackNavigationEffect
+import com.zenstream.zenstreammobile.ui.screens.LibraryFilterSheet
+import com.zenstream.zenstreammobile.ui.screens.LibraryOptionRows
 import com.zenstream.zenstreammobile.ui.screens.LibraryScreen
 import com.zenstream.zenstreammobile.ui.screens.SearchOverlayScreen
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
@@ -75,6 +79,9 @@ import org.junit.Test
 class ContentScreensTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private val moviesId = "movies"
+    private val moviesLibrary = Library(moviesId, "Movies", moviesId)
+    private val musicLabel = "Music"
     private val session = AuthSession("https://example.test", "token", "user", "Test")
 
     @Test
@@ -99,9 +106,83 @@ class ContentScreensTest {
     }
 
     @Test
+    fun searchableGenresWrapAndRemainSelectable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val genres =
+            listOf(
+                "Action",
+                "Adventure",
+                "Animation",
+                "Comedy",
+                "Crime",
+                "Drama",
+                "Family",
+                "Fantasy",
+                "History",
+                "Horror",
+                musicLabel,
+                "Mystery",
+            )
+        composeRule.setContent {
+            ZenStreamTheme {
+                LibraryFilterSheet(
+                    state =
+                        LibraryUiState(
+                            loading = false,
+                            selected = moviesLibrary,
+                            filterOptions = CatalogFilterOptions(genres = genres),
+                        ),
+                    onDismiss = {},
+                    onPreview = { 0 },
+                    onApply = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.filter_genre)).performClick()
+        val action = composeRule.onNodeWithText("Action")
+        val adventure = composeRule.onNodeWithText("Adventure")
+        val actionBounds = action.getUnclippedBoundsInRoot()
+        val adventureBounds = adventure.getUnclippedBoundsInRoot()
+        val laterBounds = composeRule.onNodeWithText("Mystery").getUnclippedBoundsInRoot()
+
+        assertEquals(actionBounds.top, adventureBounds.top)
+        assertTrue(adventureBounds.left > actionBounds.right)
+        assertTrue(laterBounds.top > actionBounds.bottom)
+        action.performClick().assertIsSelected()
+    }
+
+    @Test
+    fun wrappedDecadePresetsLeaveSpaceBetweenRows() {
+        composeRule.setContent {
+            ZenStreamTheme {
+                Box(Modifier.requiredWidth(240.dp)) {
+                    LibraryOptionRows {
+                        listOf("All", "2020s", "2010s", "2000s").forEach { label ->
+                            FilterChip(
+                                selected = label == "All",
+                                onClick = {},
+                                label = { Text(label) },
+                                modifier = Modifier.requiredWidth(104.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val first = composeRule.onNodeWithText("All").getUnclippedBoundsInRoot()
+        val next = composeRule.onNodeWithText("2020s").getUnclippedBoundsInRoot()
+        val wrapped = composeRule.onNodeWithText("2000s").getUnclippedBoundsInRoot()
+
+        assertEquals(first.top, next.top)
+        assertTrue(wrapped.top > first.bottom)
+    }
+
+    @Test
     fun libraryShowsSupportedLibraryTabsAndSortControl() {
         val shows = Library("shows", "Shows", "tvshows")
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         composeRule.setContent {
             ZenStreamTheme {
                 LibraryScreen(
@@ -113,12 +194,12 @@ class ContentScreensTest {
         }
 
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Movies").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(moviesLibrary.name).fetchSemanticsNodes().isNotEmpty()
         }
         val showsMatches = composeRule.onAllNodesWithText("Shows")
         assertTrue(showsMatches.fetchSemanticsNodes().size >= 2)
         showsMatches[0].assertIsDisplayed()
-        composeRule.onNodeWithText("Movies").assertIsDisplayed()
+        composeRule.onNodeWithText(moviesLibrary.name).assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(
                 InstrumentationRegistry.getInstrumentation()
@@ -130,7 +211,7 @@ class ContentScreensTest {
 
     @Test
     fun librarySortMenuExposesTheSelectedSortOption() {
-        val music = Library("music", "Music", "music")
+        val music = Library("music", musicLabel, "music")
         val source =
             LibraryScreenSource(listOf(music)) { _, _ ->
                 listOf(MediaItem("album", "Fixture album"))
@@ -158,7 +239,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryCanClearFavoritesOnlyWhenItMatchesNoTitles() {
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         val title = "Fixture movie"
         val source =
             LibraryScreenSource(listOf(movies)) { _, filters ->
@@ -203,7 +284,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryFilterDraftPreviewsCountsAndDismissesWithoutApplying() {
-        val movies = Library("movies", "Movies", "movies")
+        val movies = moviesLibrary
         val dramaGenre = "Drama"
         val dramaItem = MediaItem("drama", "Drama fixture")
         val otherItem = MediaItem("other", "Other fixture")
@@ -293,7 +374,7 @@ class ContentScreensTest {
 
     @Test
     fun libraryFilterSheetAppliesAllMusicFacetsAndYearRange() {
-        val music = Library("music", "Music", "music")
+        val music = Library("music", musicLabel, "music")
         val trackArtist = "Track artist"
         val albumArtist = "Album ensemble"
         val albumType = "Studio album"
@@ -359,7 +440,7 @@ class ContentScreensTest {
     @Test
     fun syncplayMediaOpensOnceWhenHostStartsWhileGuestIsScrollingLibrary() {
         val source =
-            LibraryScreenSource(listOf(Library("movies", "Movies", "movies"))) { _, _ ->
+            LibraryScreenSource(listOf(moviesLibrary)) { _, _ ->
                 (1..28).map { MediaItem("movie-$it", "Fixture movie $it", type = "Movie") }
             }
         val participantId = "guest-device"

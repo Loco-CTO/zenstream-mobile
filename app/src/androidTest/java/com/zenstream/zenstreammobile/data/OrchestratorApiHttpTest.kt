@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -537,10 +538,21 @@ class OrchestratorApiHttpTest {
 
     @Test
     fun staleRefreshRejectionKeepsNewerSessionAndRetriesWithIt() = runBlocking {
+        verifyStaleRefreshKeepsNewerSession(MockResponse().setResponseCode(401))
+    }
+
+    @Test
+    fun staleRefreshSuccessKeepsNewerSessionAndRetriesWithIt() = runBlocking {
+        verifyStaleRefreshKeepsNewerSession(refreshResponse("stale-access", "stale-refresh"))
+    }
+
+    private suspend fun CoroutineScope.verifyStaleRefreshKeepsNewerSession(
+        staleResponse: MockResponse
+    ) {
         val original = refreshableSession(server.url("/").toString().trimEnd('/'))
-        val (repository, store) = createRepository("stale_refresh_rejection", original)
+        val (repository, store) = createRepository("stale_refresh", original)
         val refreshStarted = CountDownLatch(1)
-        val allowRefreshRejection = CountDownLatch(1)
+        val allowRefreshResponse = CountDownLatch(1)
         val protectedRequests = AtomicInteger()
         server.dispatcher =
             object : Dispatcher() {
@@ -554,8 +566,8 @@ class OrchestratorApiHttpTest {
                             }
                         "/api/auth/refresh" -> {
                             refreshStarted.countDown()
-                            check(allowRefreshRejection.await(5, TimeUnit.SECONDS))
-                            MockResponse().setResponseCode(401)
+                            check(allowRefreshResponse.await(5, TimeUnit.SECONDS))
+                            staleResponse
                         }
                         else -> MockResponse().setResponseCode(404)
                     }
@@ -570,7 +582,7 @@ class OrchestratorApiHttpTest {
                 accessExpiresAtMillis = System.currentTimeMillis() + 900_000,
             )
         store.saveSession(newerSession)
-        allowRefreshRejection.countDown()
+        allowRefreshResponse.countDown()
 
         assertEquals(true, protectedRequest.await())
         assertEquals("access-from-newer-session", store.session.first()?.token)
@@ -582,6 +594,26 @@ class OrchestratorApiHttpTest {
             server.takeRequest().getHeader("Authorization"),
         )
         store.clearAll()
+    }
+
+    @Test
+    fun repeatedExpiredRefreshResponsesStopWithoutClearingTheSession() = runBlocking {
+        val session = refreshableSession(server.url("/").toString().trimEnd('/'))
+        val (repository, store) = createRepository("expired_refresh_recovery", session)
+        val lastAccessToken = "expired-last-access"
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(refreshResponse("expired-first-access", "rotated-first", Instant.EPOCH))
+        server.enqueue(refreshResponse(lastAccessToken, "rotated-last", Instant.EPOCH))
+
+        try {
+            val failure = runCatching { repository.loadWatchHistoryPreference() }.exceptionOrNull()
+            assertEquals(502, (failure as? CatalogException)?.statusCode)
+            assertEquals(lastAccessToken, store.session.first()?.token)
+            assertTrue(repository.authRefreshState.value is AuthRefreshState.TemporarilyUnavailable)
+            assertEquals(3, server.requestCount)
+        } finally {
+            store.clearAll()
+        }
     }
 
     @Test
@@ -641,13 +673,17 @@ class OrchestratorApiHttpTest {
             refreshExpiresAtMillis = System.currentTimeMillis() + 86_400_000,
         )
 
-    private fun refreshResponse(token: String, refreshToken: String) =
+    private fun refreshResponse(
+        token: String,
+        refreshToken: String,
+        expiresAt: Instant = Instant.now().plusSeconds(900),
+    ) =
         MockResponse()
             .setBody(
                 JSONObject()
                     .put("token", token)
                     .put("refreshToken", refreshToken)
-                    .put("expiresAt", Instant.now().plusSeconds(900).toString())
+                    .put("expiresAt", expiresAt.toString())
                     .put("refreshExpiresAt", Instant.now().plusSeconds(86_400).toString())
                     .put("user", JSONObject().put("id", "user-1").put("username", "Test"))
                     .toString()

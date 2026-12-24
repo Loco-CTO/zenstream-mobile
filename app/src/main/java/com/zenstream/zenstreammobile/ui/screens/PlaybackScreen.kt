@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -69,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +83,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -182,10 +186,15 @@ fun PlaybackScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val owner = playbackOwner as? VideoPlaybackSession
+    if (owner != null && owner !== VideoPlaybackSessions.active) return
     val vm: PlaybackViewModel =
         viewModel(
             viewModelStoreOwner = playbackOwner ?: checkNotNull(LocalViewModelStoreOwner.current),
-            key = "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
+            key =
+                if (owner != null) "video-session"
+                else
+                    "playback-${offlineProfileId ?: session?.serverUrl}-${session?.userId}-$itemId",
             factory =
                 PlaybackViewModel.Factory(
                     repository,
@@ -268,7 +277,11 @@ fun PlaybackScreen(
     LaunchedEffect(vm, pipInstanceId) {
         val instanceId = pipInstanceId ?: return@LaunchedEffect
         PlaybackPipActionBus.actions.collect { event ->
-            if (event.instanceId != instanceId) return@collect
+            if (
+                event.instanceId != instanceId ||
+                    (owner != null && VideoPlaybackSessions.active !== owner)
+            )
+                return@collect
             when (event.action) {
                 PlaybackPipAction.Toggle -> vm.syncplayToggle(manager)
                 PlaybackPipAction.Previous -> vm.syncplayPrevious(manager)
@@ -283,12 +296,14 @@ fun PlaybackScreen(
         syncplayState.active?.mediaGeneration,
         syncplayState.active?.timelineRevision,
         syncplayState.active?.playbackState,
+        syncplayState.active?.playbackRate,
         syncplayState.currentMember()?.watchingTogether,
         syncplayState.connected,
         syncplayState.recoveryEpoch,
         state.downloadSyncplayPrompt,
         state.loading,
         state.itemId,
+        state.engineInstance,
         playerVisible,
     ) {
         if (!playerVisible) {
@@ -349,13 +364,14 @@ fun PlaybackScreen(
         }
 
         val observer = LifecycleEventObserver { _, event ->
+            if (owner != null && VideoPlaybackSessions.active !== owner)
+                return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     backgroundPresenceSent = false
                     playerVisible = true
                     val recoveryLoading =
-                        if (VideoPlaybackSessions.active?.handingOff == true) false
-                        else vm.recoverFromBackground()
+                        if (owner?.handingOff == true) false else vm.recoverFromBackground()
                     reportPresence(
                         viewing = true,
                         immediate = true,
@@ -370,10 +386,7 @@ fun PlaybackScreen(
                 Lifecycle.Event.ON_STOP -> {
                     // PiP remains active through ON_PAUSE, but ON_STOP means it is no longer
                     // visible (including when the system close button dismisses the PiP window).
-                    if (
-                        VideoPlaybackSessions.active?.handingOff != true &&
-                            shouldPauseForBackground()
-                    )
+                    if (owner?.handingOff != true && shouldPauseForBackground())
                         pauseForBackground()
                     vm.flushProgress()
                 }
@@ -384,7 +397,10 @@ fun PlaybackScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             timelineScheduler.cancel()
-            if (VideoPlaybackSessions.active?.handingOff != true)
+            if (
+                owner?.handingOff != true &&
+                    (owner == null || VideoPlaybackSessions.active === owner)
+            )
                 reportPresence(viewing = false, immediate = true, pauseRoom = false)
             vm.flushProgress()
         }
@@ -476,10 +492,13 @@ fun PlaybackScreen(
         }
     }
 
-    val playerView = vm.createView(context.applicationContext)
+    val playerView = vm.createView(context.applicationContext, owner?.hostedInMain == true)
     val watchingTogether = syncplayState.currentMember()?.watchingTogether == true
     val canControlPlayback =
         !watchingTogether || syncplayState.canControl(session?.userId.orEmpty())
+    val speedRoom =
+        syncplayState.active?.takeIf { watchingTogether && it.mediaItemId() == state.itemId }
+    val canChangeSpeed = speedRoom == null || (canControlPlayback && speedRoom.playbackRate != null)
     val waitingForSyncplayMembers =
         watchingTogether && syncplayWaitingForMembers(syncplayState.active, state.itemId)
     val showPlayerLoading =
@@ -494,14 +513,47 @@ fun PlaybackScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         playerView?.let { view ->
-            androidx.compose.runtime.key(state.engineType, state.engineInstance) {
+            androidx.compose.runtime.key(vm, view) {
+                val buffer = com.zenstream.zenstreammobile.ui.player.LocalVideoBufferSize.current
                 AndroidView(
                     factory = {
+                        android.util.Log.d(
+                            "ZenStreamPlayback",
+                            "present view=" + System.identityHashCode(view),
+                        )
                         (view.parent as? android.view.ViewGroup)?.removeView(view)
                         view
                     },
                     update = { it.keepScreenOn = state.engine.isPlaying },
-                    modifier = Modifier.fillMaxSize(),
+                    // Keep the texture's measured size unchanged even at rest in the mini-player.
+                    modifier =
+                        Modifier.fillMaxSize().layout { child, bounds ->
+                            val w = bounds.maxWidth
+                            val h = bounds.maxHeight
+                            val surface =
+                                child.measure(
+                                    if (buffer.width > 0 && buffer.height > 0)
+                                        androidx.compose.ui.unit.Constraints.fixed(
+                                            buffer.width,
+                                            buffer.height,
+                                        )
+                                    else bounds
+                                )
+                            val fit =
+                                minOf(
+                                    w.toFloat() / surface.width.coerceAtLeast(1),
+                                    h.toFloat() / surface.height.coerceAtLeast(1),
+                                )
+                            layout(w, h) {
+                                surface.placeWithLayer(
+                                    (w - surface.width) / 2,
+                                    (h - surface.height) / 2,
+                                ) {
+                                    scaleX = fit
+                                    scaleY = fit
+                                }
+                            }
+                        },
                 )
             }
         }
@@ -603,6 +655,9 @@ fun PlaybackScreen(
                     (state.engine.durationSeconds - state.engine.positionSeconds).takeIf {
                         willAutoplay
                     },
+                durationSeconds = state.engine.durationSeconds,
+                isPlaying = state.engine.isPlaying && !state.engine.isBuffering,
+                currentPositionSeconds = vm::currentPlayerPositionSeconds,
                 canPlayNext = canPlayNext,
                 onDismiss = vm::dismissNextUp,
                 onPlayNext = { vm.syncplayNext(manager) },
@@ -796,6 +851,7 @@ fun PlaybackScreen(
                             PlayerMenuButton(
                                 LucideR.drawable.lucide_ic_gauge,
                                 stringResourceCompat(R.string.player_speed),
+                                enabled = canChangeSpeed,
                             ) {
                                 sheet = PlayerSheet.Speed
                             }
@@ -992,7 +1048,7 @@ fun PlaybackScreen(
 
         if (!isInPictureInPictureMode && !miniPlayer)
             PlayerBottomSheet(
-                sheet = sheet,
+                sheet = sheet.takeUnless { it == PlayerSheet.Speed && !canChangeSpeed },
                 selectedSubtitle = state.selectedSubtitle,
                 selectedAudio = state.selectedAudio,
                 selectedQuality = state.selectedQuality,
@@ -1000,7 +1056,7 @@ fun PlaybackScreen(
                 audio = state.playback?.audioTracks.orEmpty(),
                 subtitles = state.playback?.subtitles.orEmpty(),
                 qualities = state.playback?.qualities.orEmpty(),
-                speed = state.engine.speed,
+                speed = if (speedRoom == null) state.engine.speed else speedRoom.playbackRate ?: 1f,
                 decoderPreference = state.engine.media3?.preference,
                 onVideoDecoder = {
                     vm.chooseVideoDecoder(it)
@@ -1674,6 +1730,9 @@ private fun NextUpOverlay(
     episode: com.zenstream.zenstreammobile.model.MediaItem,
     session: AuthSession?,
     remainingSeconds: Double?,
+    durationSeconds: Double,
+    isPlaying: Boolean,
+    currentPositionSeconds: () -> Double,
     canPlayNext: Boolean,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
@@ -1804,17 +1863,46 @@ private fun NextUpOverlay(
                 }
             }
             if (remainingSeconds != null) {
-                Box(
-                    Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .12f))
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth((remainingSeconds / NEXT_UP_WINDOW_SECONDS).toFloat())
-                            .height(2.dp)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
+                NextUpProgress(
+                    remainingSeconds = remainingSeconds,
+                    durationSeconds = durationSeconds,
+                    isPlaying = isPlaying,
+                    currentPositionSeconds = currentPositionSeconds,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun NextUpProgress(
+    remainingSeconds: Double,
+    durationSeconds: Double,
+    isPlaying: Boolean,
+    currentPositionSeconds: () -> Double,
+) {
+    val color = MaterialTheme.colorScheme.primary
+    var liveRemaining by remember { mutableDoubleStateOf(remainingSeconds) }
+    val pausedRemaining = remainingSeconds.takeUnless { isPlaying }
+
+    LaunchedEffect(durationSeconds, pausedRemaining, currentPositionSeconds) {
+        liveRemaining = durationSeconds - currentPositionSeconds()
+        if (pausedRemaining == null) {
+            while (isActive) {
+                withFrameNanos { liveRemaining = durationSeconds - currentPositionSeconds() }
+            }
+        }
+    }
+
+    Canvas(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .12f))) {
+        val fraction = (liveRemaining / NEXT_UP_WINDOW_SECONDS).coerceIn(0.0, 1.0)
+        val width = size.width * fraction.toFloat()
+        drawRect(
+            color = color,
+            topLeft =
+                Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f),
+            size = Size(width, size.height),
+        )
     }
 }
 

@@ -98,7 +98,7 @@ interface OfflineDao {
     suspend fun item(profile: String, id: String): OfflineCatalogItem?
 
     @Query(
-        "SELECT * FROM offline_catalog WHERE profile=:profile AND type='track' AND name LIKE :query ESCAPE '!' ORDER BY name COLLATE NOCASE,disc,track,id LIMIT :limit OFFSET :offset"
+        "SELECT * FROM offline_catalog WHERE profile=:profile AND type='track' AND searchName LIKE :query ESCAPE '!' ORDER BY name COLLATE NOCASE,disc,track,id LIMIT :limit OFFSET :offset"
     )
     suspend fun knownTracks(
         profile: String,
@@ -108,7 +108,7 @@ interface OfflineDao {
     ): List<OfflineCatalogItem>
 
     @Query(
-        "SELECT * FROM offline_catalog WHERE profile=:profile AND type IN ('artist','release') AND name LIKE :query ESCAPE '!' ORDER BY type,name COLLATE NOCASE,id LIMIT :limit OFFSET :offset"
+        "SELECT * FROM offline_catalog WHERE profile=:profile AND type IN ('artist','release') AND searchName LIKE :query ESCAPE '!' ORDER BY type,name COLLATE NOCASE,id LIMIT :limit OFFSET :offset"
     )
     suspend fun knownMusicGroups(
         profile: String,
@@ -128,7 +128,7 @@ interface OfflineDao {
     suspend fun episodesInSeries(profile: String, item: String): List<OfflineCatalogItem>
 
     @Query(
-        "SELECT * FROM offline_catalog WHERE profile=:profile AND (:type='' OR type=:type) AND name LIKE :query ESCAPE '!' ORDER BY name COLLATE NOCASE,id LIMIT :limit OFFSET :offset"
+        "SELECT * FROM offline_catalog WHERE profile=:profile AND (:type='' OR type=:type) AND searchName LIKE :query ESCAPE '!' ORDER BY name COLLATE NOCASE,id LIMIT :limit OFFSET :offset"
     )
     suspend fun search(
         profile: String,
@@ -642,7 +642,7 @@ interface OfflineDao {
     suspend fun deleteSupplements(profile: String, asset: String)
 
     @Query(
-        "WITH RECURSIVE saved(id) AS (SELECT item FROM offline_assets WHERE profile=:profile AND state='complete' AND locked=0 UNION SELECT s.rootId FROM offline_selections s JOIN offline_asset_refs r ON r.profile=s.profile AND r.selection=s.id JOIN offline_assets a ON a.profile=r.profile AND a.id=r.asset WHERE s.profile=:profile AND a.state='complete' AND a.locked=0 UNION SELECT c.parentId FROM offline_catalog c JOIN saved d ON c.id=d.id WHERE c.profile=:profile AND c.parentId IS NOT NULL) SELECT c.* FROM offline_catalog c WHERE c.profile=:profile AND c.id IN (SELECT id FROM saved) AND (:category='' OR (:category='movies' AND c.type='movie') OR (:category='tv' AND c.type IN ('series','season','episode')) OR (:category='music' AND c.type IN ('artist','release','track'))) AND c.name LIKE :query ESCAPE '!' ORDER BY c.name COLLATE NOCASE,c.disc,c.track,c.id LIMIT :limit OFFSET :offset"
+        "WITH RECURSIVE saved(id) AS (SELECT item FROM offline_assets WHERE profile=:profile AND state='complete' AND locked=0 UNION SELECT s.rootId FROM offline_selections s JOIN offline_asset_refs r ON r.profile=s.profile AND r.selection=s.id JOIN offline_assets a ON a.profile=r.profile AND a.id=r.asset WHERE s.profile=:profile AND a.state='complete' AND a.locked=0 UNION SELECT c.parentId FROM offline_catalog c JOIN saved d ON c.id=d.id WHERE c.profile=:profile AND c.parentId IS NOT NULL) SELECT c.* FROM offline_catalog c WHERE c.profile=:profile AND c.id IN (SELECT id FROM saved) AND (:category='' OR (:category='movies' AND c.type='movie') OR (:category='tv' AND c.type IN ('series','season','episode')) OR (:category='music' AND c.type IN ('artist','release','track'))) AND c.searchName LIKE :query ESCAPE '!' ORDER BY c.name COLLATE NOCASE,c.disc,c.track,c.id LIMIT :limit OFFSET :offset"
     )
     suspend fun browse(
         profile: String,
@@ -703,7 +703,7 @@ interface OfflineDao {
             UNION SELECT c.parentId FROM offline_catalog c JOIN saved d ON c.id=d.id WHERE c.profile=:profile AND c.parentId IS NOT NULL
         ) SELECT c.* FROM offline_catalog c WHERE c.profile=:profile AND c.id IN (SELECT id FROM saved)
             AND (:libraryId IS NULL OR c.libraryId=:libraryId)
-            AND c.name LIKE :query ESCAPE '!'
+            AND c.searchName LIKE :query ESCAPE '!'
             ORDER BY c.name COLLATE NOCASE,c.disc,c.track,c.id LIMIT :limit OFFSET :offset"""
     )
     suspend fun searchDownloadsByLibrary(
@@ -726,7 +726,7 @@ interface OfflineDao {
         ), candidates AS (
             SELECT c.* FROM offline_catalog c WHERE c.profile=:profile AND c.id<>:root AND c.id IN (SELECT id FROM saved)
                 AND (c.id IN (SELECT id FROM descendants) OR c.id IN (SELECT id FROM member_ids))
-        ) SELECT c.* FROM candidates c WHERE c.name LIKE :query ESCAPE '!' AND (
+        ) SELECT c.* FROM candidates c WHERE c.searchName LIKE :query ESCAPE '!' AND (
             (:kind IN ('series','season') AND c.type='episode') OR
             (:kind='release' AND c.type='track') OR
             (:kind='artist' AND (c.type='release' OR (c.type='track' AND NOT EXISTS(SELECT 1 FROM candidates p WHERE p.id=c.parentId AND p.type='release')))) OR

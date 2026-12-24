@@ -131,8 +131,7 @@ internal fun OfflineSavedMusicScreen(
     val scope = rememberCoroutineScope()
     val goOnline: () -> Unit = {
         scope.launch {
-            runtime.connection.setMode(ConnectionMode.AUTOMATIC)
-            onGoOnline()
+            if (runtime.reconnect()) onGoOnline()
         }
     }
     var offset by remember(root.id) { mutableIntStateOf(0) }
@@ -200,9 +199,8 @@ internal fun OfflineSavedMusicScreen(
             lyricsFailed = false
             try {
                 lyrics = runtime.audio.lyrics(profile.id, current.id)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 lyrics = null
                 lyricsFailed = true
             } finally {

@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.data
 
+import com.zenstream.zenstreammobile.model.AuthSession
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -31,7 +32,7 @@ class SyncplayApiTest {
             )
 
             val session =
-                com.zenstream.zenstreammobile.model.AuthSession(
+                AuthSession(
                     serverUrl = server.url("/").toString().removeSuffix("/"),
                     token = "expired",
                     userId = "user-1",
@@ -61,6 +62,48 @@ class SyncplayApiTest {
                 "Bearer rotated",
                 server.takeRequest(1, TimeUnit.SECONDS)?.getHeader("Authorization"),
             )
+        }
+    }
+
+    @Test
+    fun sendsSpeedCommandWithoutReplacingTheRoomPositionOrPlaybackIntent() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"id":"room","revision":5,"playbackRate":1.5}""")
+            )
+            val session =
+                AuthSession(
+                    serverUrl = server.url("/").toString().removeSuffix("/"),
+                    token = "token",
+                    userId = "user",
+                    username = "Ada",
+                )
+            val room = parseSyncplayGroup(JSONObject("""{"id":"room","revision":4}"""))
+
+            assertNull(room.playbackRate)
+            val updated =
+                SyncplayApi(httpClient = OkHttpClient())
+                    .command(
+                        session,
+                        "participant",
+                        room,
+                        "speed",
+                        itemId = "movie",
+                        playbackRate = 1.5f,
+                    )
+            val request = checkNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+            val body = JSONObject(request.body.readUtf8())
+            assertEquals("/api/syncplay/groups/room/command", request.path)
+            assertEquals("speed", body.getString("action"))
+            assertEquals("movie", body.getString("itemId"))
+            assertEquals(1.5, body.getDouble("playbackRate"), 0.0)
+            assertEquals(4, body.getInt("expectedRevision"))
+            assertFalse(body.has("position"))
+            assertFalse(body.has("playing"))
+            assertEquals(1.5f, updated.playbackRate)
         }
     }
 

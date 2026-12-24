@@ -25,7 +25,7 @@
     <string name="offline_delete_item_help">This removes the saved media from this device, including copies shared with other downloads. Media currently playing is removed when playback stops.</string>
     <string name="offline_no_transfers">No downloads to manage. Choose Download on a movie, show, or album to get started.</string>
     <string name="offline_connection_settings">Connection</string>
-    <string name="offline_mode_help">Browse and play your downloads without contacting your server.</string>
+    <string name="offline_mode_help">Browse and play downloads. Only availability checks contact the server.</string>
     <string name="offline_storage_settings">Storage</string>
     <string name="offline_no_limit">No download limit</string>
     <string name="offline_limit_size">Download limit (GiB)</string>
@@ -549,6 +549,7 @@
     <string name="clear_watch_history_failed">Could not clear watch history. Please try again.</string>
     <string name="detail_title">Details</string>
     <string name="detail_load_failed">Could not load this title.</string>
+    <string name="detail_tracks_failed">Could not load tracks or language preferences.</string>
     <string name="detail_action_failed">Could not update this title.</string>
     <string name="bazarr_subtitles">Subtitle downloader</string>
     <string name="bazarr_find_subtitles">Find subtitles</string>
@@ -605,6 +606,9 @@
     <string name="metadata_language_save_failed">Metadata language could not be saved.</string>
     <string name="updates_group">Updates</string>
     <string name="updates_settings_summary">App updates and startup checks</string>
+    <string name="update_channel">Update channel</string>
+    <string name="update_channel_stable">Stable</string>
+    <string name="update_channel_preview">Preview (includes release candidates)</string>
     <string name="check_for_updates_on_startup">Check for updates on startup</string>
     <string name="check_for_updates_on_startup_description">Check GitHub for a newer app release whenever ZenStream starts.</string>
     <string name="app_update_check_title">Check for app updates</string>
@@ -836,4 +840,7 @@
     <string name="syncplay_download_ended_title">SyncPlay room ended</string>
     <string name="syncplay_download_ended_message">You can keep watching your download on your own.</string>
     <string name="syncplay_download_continue_solo">Continue solo</string>
+<string name="offline_server_ready">Offline · Server available</string>
+<string name="offline_wrong_server">Offline · Server identity could not be verified</string>
+<string name="offline_choose_local">Go offline</string>
 </resources>

@@ -68,6 +68,25 @@ class SessionStoreTest {
     }
 
     @Test
+    fun previewUpdateChannelPersistsAcrossSignOut() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "${INSTRUMENTATION_SESSION_DATA_STORE_NAME}_updates_${UUID.randomUUID()}"
+        val store = SessionStore(context, dataStoreName = name)
+        assertEquals(UpdateChannel.STABLE, store.updateChannel.first())
+        try {
+            store.saveUpdateChannel(UpdateChannel.PREVIEW)
+            store.clearSession()
+
+            val reopened = SessionStore(context, dataStoreName = name)
+            assertEquals(UpdateChannel.PREVIEW, reopened.updateChannel.first())
+            reopened.saveUpdateChannel(UpdateChannel.STABLE)
+            assertEquals(UpdateChannel.STABLE, reopened.updateChannel.first())
+        } finally {
+            store.saveUpdateChannel(UpdateChannel.STABLE)
+        }
+    }
+
+    @Test
     fun networkAwareVideoStartIsDeviceLocalAndOffByDefault() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "${INSTRUMENTATION_SESSION_DATA_STORE_NAME}_video_auto_${UUID.randomUUID()}"

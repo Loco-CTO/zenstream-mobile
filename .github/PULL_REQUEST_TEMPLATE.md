@@ -15,7 +15,8 @@ For affected flows, record device/emulator and Android version, verify streaming
 
 ## Compatibility and rollout
 
-<!-- Describe API, database, runtime, offline-data, or release-order impact.
+<!-- For shared offline or sync changes, note any coordination needed with Desktop and Orchestrator.
+Describe API, database, runtime, offline-data, or release-order impact.
 Remove this section if it does not apply. -->
 
 ## Screenshots or recordings

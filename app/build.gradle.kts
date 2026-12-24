@@ -26,8 +26,8 @@ fun configuredOrEnvironmentValue(propertyName: String, environmentName: String):
 val semanticVersion =
     configuredValue("zenstreamVersion") ?: versionProperties.getProperty("version") ?: "0.0.1"
 val semanticVersionMatch =
-    Regex("(\\d+)\\.(\\d+)\\.(\\d+)").matchEntire(semanticVersion)
-        ?: error("zenstreamVersion must use semantic version format X.Y.Z")
+    Regex("(\\d+)\\.(\\d+)\\.(\\d+)(-rc\\.[1-9]\\d*)?").matchEntire(semanticVersion)
+        ?: error("zenstreamVersion must use X.Y.Z or X.Y.Z-rc.N")
 val semanticMinor = semanticVersionMatch.groupValues[2].toLong()
 val semanticPatch = semanticVersionMatch.groupValues[3].toLong()
 
@@ -55,7 +55,7 @@ val mainVersion =
         ?: 0
 val releaseBuild = configuredValue("zenstreamRelease") == "true"
 val displayVersion =
-    if (releaseBuild || mainVersion == 0) {
+    if (releaseBuild || mainVersion == 0 || semanticVersionMatch.groupValues[4].isNotEmpty()) {
         semanticVersion
     } else {
         "$semanticVersion-main.$mainVersion"
@@ -95,6 +95,25 @@ val hasCiDebugSigning =
 
 if (releaseBuild && !hasReleaseSigning) {
     error("A stable release build requires Android release signing configuration")
+}
+
+val collectDeviceCoverage = configuredValue("zenstreamDeviceCoverage") == "true"
+
+if (collectDeviceCoverage) {
+    kover {
+        // Match the agent used by AGP's connected Android test task.
+        useJacoco("0.8.14")
+        reports {
+            variant("debug") {
+                additionalBinaryReports.addAll(
+                    layout.buildDirectory.dir("ci-device-coverage").map { directory ->
+                        directory.asFileTree.matching { include("**/*.ec", "**/*.exec") }.files
+                    }
+                )
+                xml { xmlFile.set(layout.buildDirectory.file("reports/kover/combined.xml")) }
+            }
+        }
+    }
 }
 
 android {
@@ -142,7 +161,7 @@ android {
 
     buildTypes {
         debug {
-            enableAndroidTestCoverage = configuredValue("zenstreamDeviceCoverage") == "true"
+            enableAndroidTestCoverage = collectDeviceCoverage
             // Keep Android Studio debug installs separate from the stable release app.
             applicationIdSuffix = configuredValue("zenstreamApplicationIdSuffix")?.also {
                 require(Regex("\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*").matches(it)) {

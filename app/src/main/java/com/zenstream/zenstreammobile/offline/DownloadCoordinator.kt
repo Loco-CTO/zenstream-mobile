@@ -440,11 +440,10 @@ class DownloadCoordinator(
                 )
                 cleanupMediaUpdates(session, profile.id)
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: TransferSuspended) {
-            // Explicit pause/cancel, offline mode, logout and account switching keep their state.
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // Explicit pause/cancel, offline mode, logout and account switching keep their state.
+            if (error is TransferSuspended) return
             val latest = dao.transfer(profile.id, original.id) ?: return
             if (latest.state in setOf("paused", "cancelled")) return
             val terminal =
@@ -551,14 +550,16 @@ class DownloadCoordinator(
             }) {
             val selection = JSONObject(transfer.options).optString("updateSelectionId")
             if (selection.isNotBlank()) {
-                try {
-                    request(session, "/api/offline/selections/$selection", "DELETE", null)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: CatalogException) {
-                    if (error.statusCode != 404) continue
-                } catch (_: IOException) {
-                    continue
+                val error =
+                    runCatching {
+                            request(session, "/api/offline/selections/$selection", "DELETE", null)
+                        }
+                        .exceptionOrNull()
+                when (error) {
+                    null -> Unit
+                    is CatalogException -> if (error.statusCode != 404) continue
+                    is IOException -> continue
+                    else -> throw error
                 }
             }
             database.withTransaction {

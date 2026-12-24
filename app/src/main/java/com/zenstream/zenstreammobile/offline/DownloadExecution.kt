@@ -159,42 +159,46 @@ object DownloadExecution {
                 runtime.database.offline().profile(profile)?.locked != false
         )
             return false
-        return try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                val network =
-                    NetworkRequest.Builder()
-                        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                        .apply {
-                            if (!runtime.connection.allowMetered.value)
-                                addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                        }
-                        .build()
-                val totals = runtime.database.offline().downloadTotals(profile)
-                val job =
-                    JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
-                        .setUserInitiated(true)
-                        .setRequiredNetwork(network)
-                        .setEstimatedNetworkBytes(
-                            if (totals.totalBytes > 0)
-                                (totals.totalBytes - totals.downloadedBytes).coerceAtLeast(0)
-                            else JobInfo.NETWORK_BYTES_UNKNOWN.toLong(),
-                            0,
-                        )
-                        .setExtras(PersistableBundle().apply { putString(PROFILE, profile) })
-                        .build()
-                scheduleTransferJob(scheduler(context), job)
-            } else {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, DownloadTransferService::class.java).putExtra(PROFILE, profile),
-                )
-                true
+        return runCatching {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val network =
+                        NetworkRequest.Builder()
+                            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                            .apply {
+                                if (!runtime.connection.allowMetered.value)
+                                    addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                            }
+                            .build()
+                    val totals = runtime.database.offline().downloadTotals(profile)
+                    val job =
+                        JobInfo.Builder(
+                                JOB_ID,
+                                ComponentName(context, DownloadJobService::class.java),
+                            )
+                            .setUserInitiated(true)
+                            .setRequiredNetwork(network)
+                            .setEstimatedNetworkBytes(
+                                if (totals.totalBytes > 0)
+                                    (totals.totalBytes - totals.downloadedBytes).coerceAtLeast(0)
+                                else JobInfo.NETWORK_BYTES_UNKNOWN.toLong(),
+                                0,
+                            )
+                            .setExtras(PersistableBundle().apply { putString(PROFILE, profile) })
+                            .build()
+                    scheduleTransferJob(scheduler(context), job)
+                } else {
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, DownloadTransferService::class.java)
+                            .putExtra(PROFILE, profile),
+                    )
+                    true
+                }
             }
-        } catch (_: IllegalStateException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        }
+            .getOrElse { error ->
+                if (error is IllegalStateException || error is SecurityException) false
+                else throw error
+            }
     }
 
     fun stop(context: Context) {
@@ -341,9 +345,8 @@ object DownloadExecution {
             try {
                 if (!runtime.matchesCurrentServerIdentity(profileId, session)) return
                 identityVerified = true
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 delay(transferRetryDelay(++identityFailures).coerceAtMost(30_000L))
             }
         }
@@ -386,9 +389,8 @@ object DownloadExecution {
             }
             try {
                 runtime.downloads.runOnce(session, profileId, updatesOnly)
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 if (
                     error is RepresentationChanged ||
                         error is IllegalStateException ||
@@ -571,11 +573,9 @@ class OfflineReconcileWorker(context: Context, params: WorkerParameters) :
         return try {
             withTimeout(45000) { runtime.reconcileBounded() }
             Result.success()
-        } catch (_: TimeoutCancellationException) {
-            Result.retry()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException && error !is TimeoutCancellationException)
+                throw error
             Result.retry()
         }
     }
@@ -604,9 +604,8 @@ class OfflineMediaUpdateWorker(context: Context, params: WorkerParameters) :
                 }
             }
             Result.success()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Result.retry()
         }
     }

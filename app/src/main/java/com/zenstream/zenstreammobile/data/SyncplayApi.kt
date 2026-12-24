@@ -36,7 +36,7 @@ class SyncplayApi(
         request(session, participantId, "groups").optJSONArray("groups").toGroups()
 
     suspend fun group(session: AuthSession, participantId: String, id: String): SyncplayGroup =
-        parseSyncplayGroup(request(session, participantId, "groups/${encode(id)}"))
+        parseSyncplayGroup(request(session, participantId, "groups/${encodePathSegment(id)}"))
 
     suspend fun create(session: AuthSession, participantId: String): SyncplayGroup =
         parseSyncplayGroup(request(session, participantId, "groups", "POST"))
@@ -51,7 +51,7 @@ class SyncplayApi(
             request(
                 session,
                 participantId,
-                "groups/${encode(id)}/join",
+                "groups/${encodePathSegment(id)}/join",
                 "POST",
                 operation(revision),
             )
@@ -61,7 +61,7 @@ class SyncplayApi(
         request(
             session,
             participantId,
-            "groups/${encode(group.id)}",
+            "groups/${encodePathSegment(group.id)}",
             "DELETE",
             operation(group.revision),
         )
@@ -77,7 +77,7 @@ class SyncplayApi(
             request(
                 session,
                 participantId,
-                "groups/${encode(group.id)}",
+                "groups/${encodePathSegment(group.id)}",
                 "PATCH",
                 operation(group.revision).put("allowViewerControls", enabled),
             )
@@ -93,7 +93,7 @@ class SyncplayApi(
             request(
                 session,
                 participantId,
-                "groups/${encode(group.id)}/members/${encode(userId)}",
+                "groups/${encodePathSegment(group.id)}/members/${encodePathSegment(userId)}",
                 "DELETE",
                 operation(group.revision),
             )
@@ -109,7 +109,7 @@ class SyncplayApi(
             request(
                 session,
                 participantId,
-                "groups/${encode(group.id)}/participation",
+                "groups/${encodePathSegment(group.id)}/participation",
                 "POST",
                 operation().put("watchingTogether", watching),
             )
@@ -120,22 +120,24 @@ class SyncplayApi(
         participantId: String,
         group: SyncplayGroup,
         action: String,
-        position: Double,
-        playing: Boolean,
+        position: Double? = null,
+        playing: Boolean? = null,
         itemId: String? = null,
         operationId: String = java.util.UUID.randomUUID().toString(),
+        playbackRate: Float? = null,
     ): SyncplayGroup =
         parseSyncplayGroup(
             request(
                 session,
                 participantId,
-                "groups/${encode(group.id)}/command",
+                "groups/${encodePathSegment(group.id)}/command",
                 "POST",
-                operation(group.revision, operationId)
-                    .put("action", action)
-                    .put("position", position)
-                    .put("playing", playing)
-                    .apply { itemId?.let { put("itemId", it) } },
+                operation(group.revision, operationId).put("action", action).apply {
+                    position?.let { put("position", it) }
+                    playing?.let { put("playing", it) }
+                    itemId?.let { put("itemId", it) }
+                    playbackRate?.let { put("playbackRate", it.toDouble()) }
+                },
             )
         )
 
@@ -153,7 +155,7 @@ class SyncplayApi(
             request(
                 session,
                 participantId,
-                "groups/${encode(group.id)}/presence",
+                "groups/${encodePathSegment(group.id)}/presence",
                 "POST",
                 operation(operationId = operationId)
                     .put("viewing", viewing)
@@ -249,8 +251,6 @@ class SyncplayApi(
             revision?.let { put("expectedRevision", it) }
         }
 
-    private fun encode(value: String) = android.net.Uri.encode(value)
-
     private companion object {
         val JSON = "application/json".toMediaType()
     }
@@ -288,6 +288,7 @@ fun parseSyncplayGroup(value: JSONObject): SyncplayGroup =
         members = value.optJSONArray("members").toMembers(),
         mediaSourceId = playableSyncplayItemId(value.optString("mediaSourceId")),
         mediaSourceRevision = playableSyncplayItemId(value.optString("mediaSourceRevision")),
+        playbackRate = value.optDouble("playbackRate").takeIf { it in 0.5..2.0 }?.toFloat(),
     )
 
 internal fun JSONArray?.toGroups(): List<SyncplayGroup> =

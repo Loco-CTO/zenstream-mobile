@@ -10,6 +10,7 @@ import com.zenstream.zenstreammobile.data.MobileStreamingSettings
 import com.zenstream.zenstreammobile.data.MobileVideoQuality
 import com.zenstream.zenstreammobile.data.PlaybackPreference
 import com.zenstream.zenstreammobile.data.SettingsDataSource
+import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.model.MpvVideoOutput
 import com.zenstream.zenstreammobile.model.MpvVideoProfile
 import com.zenstream.zenstreammobile.model.MpvVideoScaler
@@ -36,6 +37,7 @@ data class SettingsUiState(
     val continueVideoInMiniPlayer: Boolean = true,
     val automaticPictureInPicture: Boolean = true,
     val checkForUpdatesOnStartup: Boolean = true,
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
     val mobileStreamingSettings: MobileStreamingSettings = MobileStreamingSettings(),
     val meteredAudioDataSaver: Boolean = false,
     val networkAwareVideoStart: Boolean = false,
@@ -124,6 +126,11 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
         viewModelScope.launch {
             repository.checkForUpdatesOnStartup.collectLatest { enabled ->
                 _uiState.value = _uiState.value.copy(checkForUpdatesOnStartup = enabled)
+            }
+        }
+        viewModelScope.launch {
+            repository.updateChannel.collectLatest { channel ->
+                _uiState.value = _uiState.value.copy(updateChannel = channel)
             }
         }
         viewModelScope.launch {
@@ -226,6 +233,10 @@ class SettingsViewModel(private val repository: SettingsDataSource) : ViewModel(
 
     fun setCheckForUpdatesOnStartup(enabled: Boolean) {
         viewModelScope.launch { repository.saveCheckForUpdatesOnStartup(enabled) }
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        viewModelScope.launch { repository.saveUpdateChannel(channel) }
     }
 
     fun setNetworkAwareVideoStart(enabled: Boolean) {

@@ -9,7 +9,6 @@ import androidx.room.withTransaction
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.audio.AudioServiceBridge
 import com.zenstream.zenstreammobile.data.CatalogApi
-import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AuthSession
@@ -51,6 +50,7 @@ class OfflineRuntime private constructor(context: Context) {
             .createFlow(
                 "offline_profiles",
                 "offline_catalog",
+                "offline_libraries",
                 "offline_assets",
                 "offline_states",
                 "offline_playback_states",
@@ -233,10 +233,11 @@ class OfflineRuntime private constructor(context: Context) {
         OfflineNetworkPolicy.requireNetwork()
         val (profile, capabilities) = catalog.discover(session)
         try {
-            catalog.syncLibraryNames(session, profile.id, network.libraries(session))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+            val libraries = network.libraries(session)
+            catalog.syncLibraryNames(session, profile.id, libraries)
+            connection.retainLibraryOrder(profile.id, libraries.map { it.id })
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Library labels improve offline browsing but are not required to create a download.
         }
         require(options.optString("profile", "original") in downloadProfiles(spec, capabilities))
@@ -358,9 +359,8 @@ class OfflineRuntime private constructor(context: Context) {
             val syncPass =
                 try {
                     accountSync.reconcile(profile.id, session)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     // Keep uncertain operations durable for the background retry.
                     null
                 }
@@ -460,16 +460,8 @@ class OfflineRuntime private constructor(context: Context) {
             known
                 ?: try {
                     catalog.discover(session).first
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (error: Exception) {
-                    if (
-                        error.message?.contains("does not support downloads", ignoreCase = true) ==
-                            true
-                    )
-                        return null
-                    if (error is CatalogException && error.statusCode in setOf(404, 405))
-                        return null
+                    if (error is CancellationException) throw error
                     return null
                 }
         connection.selectProfile(profile.id)
@@ -555,10 +547,11 @@ class OfflineRuntime private constructor(context: Context) {
             connection.selectProfile(profile.id)
             dao.requestStaleMetadataCheck(profile.id, System.currentTimeMillis() - 15 * 60_000L)
             try {
-                catalog.syncLibraryNames(session, profile.id, network.libraries(session))
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+                val libraries = network.libraries(session)
+                catalog.syncLibraryNames(session, profile.id, libraries)
+                connection.retainLibraryOrder(profile.id, libraries.map { it.id })
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 // Keep the downloaded catalog usable if refreshing library labels fails.
             }
             database.withTransaction {
@@ -568,9 +561,8 @@ class OfflineRuntime private constructor(context: Context) {
             if (dao.pendingWorkCount(profile.id) > 0)
                 DownloadExecution.start(appContext, profile.id)
             DownloadExecution.scheduleReconciliationNow(appContext)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Keep local data available only under the last retained identity when the server is
             // down.
         }
@@ -589,11 +581,12 @@ class OfflineRuntime private constructor(context: Context) {
         if (connection.state.value.profile == profile.id) connection.selectProfile(null)
     }
 
-    private fun stopPlaybackForIdentityChange() {
-        if (AudioServiceBridge.state.value.queue.isNotEmpty())
-            AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_CLEAR_QUEUE)
-        VideoPlaybackSessions.close()
-    }
+    private suspend fun stopPlaybackForIdentityChange() =
+        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+            if (AudioServiceBridge.state.value.queue.isNotEmpty())
+                AudioServiceBridge.command(appContext, AudioServiceBridge.ACTION_CLEAR_QUEUE)
+            VideoPlaybackSessions.close()
+        }
 
     suspend fun matchesCurrentServerIdentity(
         profileId: String,
@@ -685,9 +678,8 @@ class OfflineRuntime private constructor(context: Context) {
                         continue
                     }
                     mediaUpdates.enqueue(session, preview, source, asset.quality, true)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
                     /* An unavailable representation must not block maintenance. */
                 }
             }

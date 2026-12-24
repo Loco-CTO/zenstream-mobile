@@ -195,9 +195,8 @@ class OfflineMetadataRefreshCoordinator(
                     error = null,
                 )
             )
-        } catch (error: CancellationException) {
-            throw error
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             val latest = dao.maintenance(profile.id, asset.id) ?: previous
             dao.putMaintenance(
                 latest.copy(

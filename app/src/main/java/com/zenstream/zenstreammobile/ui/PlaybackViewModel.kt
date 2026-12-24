@@ -21,6 +21,7 @@ import com.zenstream.zenstreammobile.data.SyncplayManager
 import com.zenstream.zenstreammobile.data.VIDEO_ADAPTIVE_PROFILE
 import com.zenstream.zenstreammobile.data.WifiStreamingRequired
 import com.zenstream.zenstreammobile.data.activeSubtitleCues
+import com.zenstream.zenstreammobile.data.catalogStatusCode
 import com.zenstream.zenstreammobile.data.currentVideoNetworkHint
 import com.zenstream.zenstreammobile.data.initialVideoProfile
 import com.zenstream.zenstreammobile.data.isCurrentSubtitleRequest
@@ -75,6 +76,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -320,10 +322,12 @@ class PlaybackViewModel(
     private var pendingCompletionGeneration: Long? = null
     private var transitionInProgress = false
     private var syncplayTimelineKey: String? = null
+    private var syncplaySpeedRoomId: String? = null
+    private var personalPlaybackSpeed = 1f
     private var downloadRoomId: String? = null
     private var disconnectedAtRecoveryEpoch: Long? = null
     private var playbackPreference: PlaybackPreference? = null
-    private val handledViewerCommands = mutableSetOf<String>()
+    private val handledViewerCommands = linkedMapOf<String, ViewerCommandAck>()
     private val viewerCommandAcks = mutableListOf<ViewerCommandAck>()
     private val closeCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var closeCleanupJob: Job? = null
@@ -339,7 +343,17 @@ class PlaybackViewModel(
     init {
         subtitleSelectionInitialized = hasInitialSubtitleSelection
         syncplay?.let { manager ->
-            viewModelScope.launch { manager.state.collect { updateDownloadSyncplayConnection(it) } }
+            viewModelScope.launch {
+                manager.state.collect { state ->
+                    if (
+                        state.active?.id != syncplaySpeedRoomId ||
+                            state.currentMember()?.watchingTogether != true
+                    ) {
+                        restorePersonalPlaybackSpeed()
+                    }
+                    updateDownloadSyncplayConnection(state)
+                }
+            }
         }
         viewModelScope.launch {
             val engineType = repository.playerEngine.first()
@@ -396,6 +410,7 @@ class PlaybackViewModel(
                         }
                     },
                 )
+            ensureActive()
             playbackPreference = startupPlaybackPreference
             _uiState.value =
                 _uiState.value.copy(
@@ -411,6 +426,7 @@ class PlaybackViewModel(
                 if (!localRequested && initialAudioStreamId == null) {
                     resolvePreferredVideoAudio(remoteSession, currentItemId)
                 } else null
+            ensureActive()
             loadPlayback(
                 PlaybackOptions(
                     audioStreamId = initialAudioStreamId ?: preferredAudio?.second,
@@ -475,6 +491,7 @@ class PlaybackViewModel(
                                 downloadRoomId = null
                                 disconnectedAtRecoveryEpoch = null
                                 syncplayTimelineKey = null
+                                restorePersonalPlaybackSpeed()
                             }
                             _uiState.value =
                                 _uiState.value.copy(
@@ -546,7 +563,7 @@ class PlaybackViewModel(
 
     private fun createEngine(type: PlayerEngine) {
         engineJob?.cancel()
-        runCatching { playbackEngine?.release() }
+        playbackEngine?.release()
         playbackEngine =
             createPlaybackEngine(
                 type,
@@ -804,10 +821,14 @@ class PlaybackViewModel(
         }
     }
 
-    fun createView(context: Context): View? {
+    fun createView(context: Context, hosted: Boolean = false): View? {
+        (playbackEngine as? com.zenstream.zenstreammobile.ui.player.Media3PlaybackEngine)?.hosted =
+            hosted
         return runCatching { playbackEngine?.createView(context) }
             .getOrElse {
                 fallbackToMedia3()
+                (playbackEngine as? com.zenstream.zenstreammobile.ui.player.Media3PlaybackEngine)
+                    ?.hosted = hosted
                 playbackEngine?.createView(context)
             }
     }
@@ -849,9 +870,8 @@ class PlaybackViewModel(
         val source =
             try {
                 repository.playbackSource(account, itemId)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 return null
             }
         val stream =
@@ -911,9 +931,8 @@ class PlaybackViewModel(
         }
         return try {
             repository.videoStreamingProfiles(account).also { videoProfileCapabilities = now to it }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Older/slow servers keep existing Auto; this setting is not a strict data cap.
             emptySet()
         }
@@ -1095,10 +1114,9 @@ class PlaybackViewModel(
                 disconnectedAtRecoveryEpoch = null
             }
             val data = local?.videoData() ?: resolved.data
-            val outgoingSource = resolvedSource
+            if (resolvedSource != null) releaseResolvedSource()
             resolvedSource = resolved
             if (local == null && !streamingNetworkPolicy.allowsStreaming()) {
-                outgoingSource?.close()
                 viewModelScope.launch { cancelPlaybackSession(data) }
                 stopVideoForWifi()
                 return@launch
@@ -1200,7 +1218,7 @@ class PlaybackViewModel(
                 playbackEngine?.selectAudioTrack(
                     data.audioTracks.indexOfFirst { it.index == selectedAudio }.coerceAtLeast(0)
                 )
-            outgoingSource?.close()
+
             handledCompletionGeneration = -1L
             transitionInProgress = false
             loadSubtitle(loadGeneration, subtitleLoadGeneration)
@@ -1356,7 +1374,7 @@ class PlaybackViewModel(
 
     private fun ticks(seconds: Double): Long = (seconds.coerceAtLeast(0.0) * 10_000_000.0).toLong()
 
-    private fun currentPlayerPositionSeconds(): Double =
+    internal fun currentPlayerPositionSeconds(): Double =
         playbackEngine?.currentPositionSeconds()?.takeIf { it.isFinite() && it >= 0.0 }
             ?: _uiState.value.engine.positionSeconds.coerceAtLeast(0.0)
 
@@ -1442,7 +1460,7 @@ class PlaybackViewModel(
                             "playback access refresh failed item=$currentItemId error=${error.message}",
                         )
                         recoverPlaybackAccess(
-                            (error as? CatalogException)?.statusCode,
+                            error.catalogStatusCode,
                             _uiState.value.engine.media3?.playWhenReady
                                 ?: _uiState.value.engine.isPlaying,
                         )
@@ -1510,88 +1528,90 @@ class PlaybackViewModel(
         val viewerSessionId = playback.viewerSessionId ?: return
         handledViewerCommands.clear()
         viewerCommandAcks.clear()
-        if (playback.viewerTracking == "hls-v1") {
-            startHlsViewerControl(viewerSessionId)
-        } else {
-            startLegacyViewerHeartbeat(viewerSessionId)
-        }
-    }
-
-    private fun startHlsViewerControl(viewerSessionId: String) {
-        val acknowledgments = linkedMapOf<String, ViewerCommandAck>()
         val control =
-            HlsViewerControl(
-                session = remoteSession,
-                viewerId = viewerSessionId,
-                getTicket = { repository.playbackSocketTicket(remoteSession) },
-                getState = {
-                    HlsViewerControl.State(
-                        currentPlayerPositionSeconds(),
-                        _uiState.value.engine.durationSeconds,
-                        viewerPaused(),
-                    )
-                },
-                onCommands = { commands ->
-                    if (_uiState.value.playback?.viewerSessionId == viewerSessionId) {
-                        for (command in commands) {
-                            val ack =
-                                acknowledgments.getOrPut(command.id) {
-                                    applyViewerCommand(command)
-                                }
-                            if (acknowledgments.size > 64)
-                                acknowledgments.remove(acknowledgments.keys.first())
-                            hlsViewerControl?.sendState(ack)
-                            if (command.action == "stop") break
-                        }
-                    }
-                },
-            )
+            if (playback.viewerControl == "socket-v1" || playback.viewerTracking == "hls-v1")
+                createViewerControl(viewerSessionId)
+            else null
         hlsViewerControl = control
         viewerHeartbeatJob = viewModelScope.launch {
+            val socketJob = control?.let { launch { it.run() } }
             try {
-                control.run()
+                if (control != null) delay(2_000)
+                runViewerHeartbeat(viewerSessionId)
             } finally {
+                socketJob?.cancel()
                 if (hlsViewerControl === control) hlsViewerControl = null
             }
         }
     }
 
-    private fun startLegacyViewerHeartbeat(viewerSessionId: String) {
-        viewerHeartbeatJob = viewModelScope.launch {
-            while (true) {
-                val activePlayback = _uiState.value.playback
-                if (activePlayback?.viewerSessionId != viewerSessionId) return@launch
-                val state = _uiState.value.engine
+    private fun createViewerControl(viewerSessionId: String) =
+        HlsViewerControl(
+            session = remoteSession,
+            viewerId = viewerSessionId,
+            getTicket = { repository.playbackSocketTicket(remoteSession) },
+            getState = {
+                HlsViewerControl.State(
+                    currentPlayerPositionSeconds(),
+                    _uiState.value.engine.durationSeconds,
+                    viewerPaused(),
+                )
+            },
+            onCommands = { commands ->
+                if (_uiState.value.playback?.viewerSessionId == viewerSessionId) {
+                    acknowledgeViewerCommands(commands)
+                }
+            },
+        )
+
+    private fun acknowledgeViewerCommands(commands: List<ViewerCommand>) {
+        for (command in commands) {
+            val ack = handledViewerCommands.getOrPut(command.id) { applyViewerCommand(command) }
+            if (handledViewerCommands.size > 64)
+                handledViewerCommands.remove(handledViewerCommands.keys.first())
+            if (hlsViewerControl?.sendState(ack) != true && ack !in viewerCommandAcks)
+                viewerCommandAcks += ack
+            if (command.action == "stop") break
+        }
+    }
+
+    private suspend fun runViewerHeartbeat(viewerSessionId: String) {
+        while (true) {
+            val activePlayback = _uiState.value.playback
+            if (activePlayback?.viewerSessionId != viewerSessionId) return
+            val control = hlsViewerControl
+            if (control?.isReady == true) {
+                viewerCommandAcks.removeAll { control.sendState(it) }
+            } else {
                 val commandAcks = viewerCommandAcks.toList()
                 viewerCommandAcks.clear()
-                val heartbeatResult = runCatching {
-                    repository.heartbeatPlaybackViewer(
-                        remoteSession,
-                        viewerSessionId,
-                        currentPlayerPositionSeconds(),
-                        state.durationSeconds,
-                        !state.isPlaying,
-                        activePlayback.sessionId,
-                        commandAcks,
-                    )
-                }
-                val result = heartbeatResult.getOrNull()
-                if (result == null) {
-                    val error = heartbeatResult.exceptionOrNull()
-                    if (error is CatalogException && error.statusCode in setOf(401, 404, 410)) {
-                        return@launch
-                    }
-                    viewerCommandAcks.addAll(0, commandAcks)
-                    delay(2_000)
-                    continue
-                }
-                for (command in result.commands) {
-                    if (!handledViewerCommands.add(command.id)) continue
-                    viewerCommandAcks += applyViewerCommand(command)
-                    if (command.action == "stop") break
-                }
-                delay(2_000)
+                val result =
+                    runCatching {
+                            repository.heartbeatPlaybackViewer(
+                                remoteSession,
+                                viewerSessionId,
+                                currentPlayerPositionSeconds(),
+                                _uiState.value.engine.durationSeconds,
+                                viewerPaused(),
+                                activePlayback.sessionId,
+                                commandAcks,
+                            )
+                        }
+                        .getOrElse { error ->
+                            if (error is CancellationException) throw error
+                            if (_uiState.value.playback?.viewerSessionId != viewerSessionId) return
+                            if (
+                                error is CatalogException &&
+                                    error.statusCode in setOf(401, 404, 410)
+                            )
+                                return
+                            viewerCommandAcks.addAll(0, commandAcks)
+                            null
+                        }
+                if (_uiState.value.playback?.viewerSessionId != viewerSessionId) return
+                if (result != null) acknowledgeViewerCommands(result.commands)
             }
+            delay(2_000)
         }
     }
 
@@ -1860,6 +1880,9 @@ class PlaybackViewModel(
     }
 
     private fun applySyncplayTimeline(room: SyncplayGroup, serverNow: Double) {
+        syncplaySpeedRoomId = room.id
+        val rate = room.playbackRate ?: 1f
+        playbackEngine?.let { if (it.state.value.speed != rate) it.setSpeed(rate) }
         val timeline = syncplayTimelineTarget(room, serverNow)
         val position = timeline.positionSeconds
         val current = currentPlayerPositionSeconds()
@@ -2075,7 +2098,37 @@ class PlaybackViewModel(
     fun subtitlePositionSeconds(): Double =
         playbackEngine?.currentPositionSeconds() ?: _uiState.value.engine.positionSeconds
 
-    fun setSpeed(value: Float) = playbackEngine?.setSpeed(value)
+    fun setSpeed(value: Float) {
+        if (_uiState.value.downloadSyncplayPrompt != null) return
+        val manager = syncplay.takeIf { OfflineNetworkPolicy.allowed }
+        val state = manager?.state?.value
+        val room =
+            state?.active?.takeIf {
+                it.itemId == currentItemId && state.currentMember()?.watchingTogether == true
+            }
+        if (room == null) {
+            personalPlaybackSpeed = value
+            playbackEngine?.setSpeed(value)
+            return
+        }
+        if (
+            room.playbackRate == null ||
+                room.playbackRate == value ||
+                !state.canControl(session?.userId.orEmpty())
+        )
+            return
+        viewModelScope.launch {
+            runSyncplayAction {
+                manager.command("speed", itemId = room.itemId, playbackRate = value)
+            }
+        }
+    }
+
+    private fun restorePersonalPlaybackSpeed() {
+        if (syncplaySpeedRoomId == null) return
+        syncplaySpeedRoomId = null
+        playbackEngine?.setSpeed(personalPlaybackSpeed)
+    }
 
     fun playPreviousEpisode() = transitionTo(_uiState.value.previousEpisode)
 
@@ -2160,9 +2213,8 @@ class PlaybackViewModel(
                     completedItemId,
                     completedState.engine.durationSeconds,
                 )
-            } catch (error: CancellationException) {
-                throw error
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 Log.w(PLAYBACK_TAG, "remote playback completion could not be persisted", error)
             }
         }
@@ -2277,9 +2329,10 @@ class PlaybackViewModel(
     }
 
     internal fun releaseResolvedSource() {
-        playbackEngine?.stop()
-        resolvedSource?.close()
+        val outgoing = resolvedSource
         resolvedSource = null
+        val engine = playbackEngine
+        if (engine == null) outgoing?.close() else engine.stopAndThen { outgoing?.close() }
     }
 
     private fun invalidateActivePlaybackLoad() {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +27,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -146,14 +146,7 @@ private fun LibraryFilters.toggle(facet: LibraryFacet, value: String): LibraryFi
 @Composable
 internal fun LibraryFilterButton(enabled: Boolean, activeCount: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors =
-            IconButtonDefaults.iconButtonColors(
-                contentColor = if (activeCount > 0) colors.primary else colors.onSurfaceVariant
-            ),
-    ) {
+    IconButton(onClick = onClick, enabled = enabled) {
         BadgedBox(
             badge = {
                 if (activeCount > 0) {
@@ -290,6 +283,7 @@ internal fun LibraryFilterSheet(
                                 options = options,
                                 selectedValues = selectedValues,
                                 search = search,
+                                wrapOptions = currentFacet == LibraryFacet.Genre,
                                 onSearchChange = { search = it },
                                 onToggle = { value -> draft = draft.toggle(currentFacet, value) },
                             )
@@ -302,7 +296,7 @@ internal fun LibraryFilterSheet(
                             )
                         currentFacet == LibraryFacet.Watch -> {
                             item {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LibraryOptionRows {
                                     listOf(
                                             null to R.string.filter_any,
                                             "unwatched" to R.string.filter_unwatched,
@@ -321,7 +315,7 @@ internal fun LibraryFilterSheet(
                         }
                         currentFacet == LibraryFacet.Favorites -> {
                             item {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LibraryOptionRows {
                                     LibraryOptionChip(
                                         stringResource(R.string.filter_any),
                                         !draft.favoritesOnly,
@@ -451,6 +445,7 @@ private fun LazyListScope.libraryChoiceItems(
     options: FacetOptions,
     selectedValues: List<String>,
     search: String,
+    wrapOptions: Boolean,
     onSearchChange: (String) -> Unit,
     onToggle: (String) -> Unit,
 ) {
@@ -482,7 +477,7 @@ private fun LazyListScope.libraryChoiceItems(
                 )
             )
         }
-    } else if (searchEnabled) {
+    } else if (searchEnabled && !wrapOptions) {
         items(visible, key = { it }) { value ->
             LibraryOptionChip(
                 value,
@@ -493,7 +488,7 @@ private fun LazyListScope.libraryChoiceItems(
         }
     } else {
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LibraryOptionRows {
                 visible.forEach { value ->
                     LibraryOptionChip(
                         value,
@@ -516,7 +511,7 @@ private fun LazyListScope.libraryYearItems(
 ) {
     item {
         val decade = Year.now().value / 10 * 10
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LibraryOptionRows {
             LibraryOptionChip(
                 stringResource(R.string.filter_any),
                 years.fromText.isEmpty() && years.toText.isEmpty(),
@@ -559,6 +554,16 @@ private fun LazyListScope.libraryYearItems(
             )
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LibraryOptionRows(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
 }
 
 @Composable

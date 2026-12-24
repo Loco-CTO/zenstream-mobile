@@ -436,6 +436,7 @@ class CatalogApi(
                 sessionId = sessionId,
                 viewerSessionId = json.optString("viewerSessionId").ifBlank { null },
                 viewerTracking = json.optNullableString("viewerTracking"),
+                viewerControl = json.optNullableString("viewerControl"),
                 url = json.optString("url").ifBlank { null },
                 mimeType = json.optString("mimeType").ifBlank { null },
                 durationSeconds = json.optDoubleOrNull(DURATION_SECONDS_FIELD),
@@ -701,10 +702,9 @@ class CatalogApi(
             )
             if (latest.hasPlayablePlaylist()) return latest
             if (latest.sessionState in setOf("failed", "stopping", "expired")) {
-                Log.e(
-                    PLAYBACK_TAG,
-                    "session failed sessionId=$sessionId code=${latest.errorCode} detail=${latest.errorDetail}",
-                )
+                val code = latest.errorCode ?: "unknown"
+                val detail = latest.errorDetail ?: "unavailable"
+                Log.e(PLAYBACK_TAG, "session failed sessionId=$sessionId code=$code detail=$detail")
                 error(latest.errorCode ?: "Playback session failed before becoming ready")
             }
             delay(PLAYBACK_READY_INTERVAL_MILLIS)
@@ -2260,6 +2260,12 @@ internal fun parseDetailData(payload: JSONObject): DetailData {
     val item = catalogMediaItem(payload.getJSONObject("item"))
     return DetailData(
         item = item,
+        playbackSourcePending = payload.optBoolean("playbackSourcePending"),
+        playbackSource =
+            payload
+                .optJSONObject("playbackSource")
+                ?.takeIf { it.optString("id").isNotBlank() && it.optJSONArray("streams") != null }
+                ?.let(::parseMediaSource),
         parentSeries = payload.optJSONObject("backgroundItem")?.let(::catalogMediaItem),
         seasons = catalogItems(payload, "seasons"),
         episodes = catalogItems(payload, "episodes"),
@@ -2584,7 +2590,9 @@ internal fun catalogMediaItem(item: JSONObject): MediaItem {
                 metadata.optString("description").ifBlank { null }
             },
         premiereDate = releaseDate,
-        productionYear = metadata.optIntOrNull("year"),
+        productionYear =
+            metadata.optString("year").take(4).takeIf { it.length == 4 }?.toIntOrNull()
+                ?: releaseDate?.take(4)?.takeIf { it.length == 4 }?.toIntOrNull(),
         collectionYearRange = item.optString("collectionYearRange").ifBlank { null },
         officialRating =
             metadata
@@ -2654,6 +2662,9 @@ internal fun selectInitialSeason(
 
 class CatalogException(val statusCode: Int, message: String, val serverCode: String? = null) :
     Exception(message)
+
+internal val Throwable.catalogStatusCode: Int?
+    get() = if (this is CatalogException) statusCode else null
 
 private fun items(json: JSONObject): List<JSONObject> {
     val array = json.optJSONArray("Items") ?: return emptyList()
@@ -3070,6 +3081,7 @@ internal fun playbackNegotiationBody(
     JSONObject()
         .put("playbackAccessMode", "lease-v1")
         .put("viewerTracking", "hls-v1")
+        .put("viewerControl", "socket-v1")
         .put("engine", capabilities.engine)
         .put("device", device)
         .put("sourceId", options.sourceId)

@@ -4,12 +4,12 @@
   </a>
   <h1 align="center">ZenStream Mobile</h1>
   <p align="center">
-    An Android client for <a href="https://github.com/Loco-CTO/zenstream-mobile">ZenStream</a>.
+    An Android client for <a href="https://zenstream.dev/">ZenStream</a>.
     <br />
     <br />
     <a href="https://github.com/Loco-CTO/zenstream-mobile/issues">Submit Issues</a>
     ·
-    <a href="https://github.com/Loco-CTO/zenstream-mobile/releases">Releases</a>
+    <a href="https://zenstream.dev/download/android/">Releases</a> · <a href="https://zenstream.dev/docs/">Documentation</a>
   </p>
 </div>
 
@@ -24,15 +24,15 @@
 
 ## How it fits together
 
-ZenStream has one Orchestrator backend and two clients:
+[Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator) serves the same library to three ZenStream clients.
 
-- [Web client](https://github.com/Loco-CTO/zenstream)
-- [Android client](https://github.com/Loco-CTO/zenstream-mobile)
-- [Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator)
+- [Web](https://github.com/Loco-CTO/zenstream) runs in your browser and provides the interface and player bundled with Desktop.
+- [Mobile](https://github.com/Loco-CTO/zenstream-mobile) supports streaming and offline playback on Android.
+- [Desktop](https://github.com/Loco-CTO/zenstream-desktop) runs on Windows with offline downloads, native picture-in-picture and media controls.
 
 ## Offline playback
 
-Movies, episodes, and music can be saved in the Android app for playback without a server connection. See the [offline downloads guide](docs/offline-downloads.md) for download choices, offline mode, account access, and synchronization behavior.
+Movies, episodes, and music can be saved in the Android app for playback without a server connection. For the Windows download library, see [Desktop settings](https://github.com/Loco-CTO/zenstream-desktop#configuration). See the [offline downloads guide](docs/offline-downloads.md) for download choices, offline mode, account access, and synchronization behavior.
 
 ## Configuration
 
@@ -59,7 +59,7 @@ Install a local debug build on a connected device or emulator with:
 ./gradlew installDebug
 ```
 
-Signed release APKs are published through [GitHub Releases](https://github.com/Loco-CTO/zenstream-mobile/releases).
+[ZenStream downloads](https://zenstream.dev/download/android/) lists release notes and links to signed APKs hosted by GitHub Releases.
 
 ## Development checks
 
@@ -86,13 +86,15 @@ Signed release APKs are published through [GitHub Releases](https://github.com/L
 
 ## Releases
 
-The latest signed APK is available from [GitHub Releases](https://github.com/Loco-CTO/zenstream-mobile/releases/latest). Download the asset named `zenstream-mobile-vX.Y.Z.apk`.
+The latest signed APK is available from [ZenStream downloads](https://zenstream.dev/download/android/). Download the asset named `zenstream-mobile-vX.Y.Z.apk`.
 
 Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose the version bump and, for a new RC, its sequence number. The Actions summary links to the draft after the artifacts pass verification.
 
 Edit and save the draft's highlights, upgrade notes, features, fixes, and known issues in GitHub. The generated PR history starts at the previous stable release and appears at the bottom. To publish the reviewed notes and verified artifacts, run **publish-draft** with the draft's tag in `retry_version`. To retry preparation while keeping edits, use the matching prepare action with the same tag.
 
-RC downloads carry the RC tag in their filenames. The signed APK retains the numeric Android app version and version code of the intended release. RC publication leaves `main` at its current version. Stable publication checks that `main` still matches its recorded base before promotion.
+RC downloads carry the RC tag in their filenames. The signed APK displays the full RC version, for example `1.12.0-rc.2`. Android uses the base version to compute the numeric version code. RC publication leaves `main` at its current version. Stable publication checks that `main` still matches its recorded base before promotion.
+
+After publication, the workflow updates `preview` to the highest published RC above the latest stable release that contains its commit. When no newer RC qualifies, `preview` points to the latest stable release. Use the versioned signed APK to install a published test build. In the app, open **My Page → Settings → Updates → Update channel** to opt in to Preview. Both startup and manual checks use the selected channel. Preview offers the signed APK for the release candidate on the `preview` branch or a newer stable release. Returning to Stable resumes stable updates as they become newer than the installed build.
 
 ## License
 

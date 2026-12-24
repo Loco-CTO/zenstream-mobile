@@ -2,10 +2,34 @@ package com.zenstream.zenstreammobile.ui
 
 import com.zenstream.zenstreammobile.model.DetailData
 import com.zenstream.zenstreammobile.model.MediaItem
+import com.zenstream.zenstreammobile.model.MediaSource
+import com.zenstream.zenstreammobile.model.MediaStream
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DetailViewModelTest {
+    @Test
+    fun firstDetailStateIncludesStoredTracksAndSelection() {
+        val source =
+            MediaSource(
+                "source",
+                mediaStreams = listOf(MediaStream(4, "Audio"), MediaStream(7, "Subtitle")),
+            )
+        val data =
+            DetailData(item = MediaItem("e", "Episode", type = "Episode"), playbackSource = source)
+        val state = loadedDetailState(data, null)
+        val pending = data.copy(playbackSource = null, playbackSourcePending = true)
+        assertEquals(true, loadedDetailState(pending, null).trackError)
+        assertEquals(
+            false,
+            loadedDetailState(pending.copy(playbackSourcePending = false), null).trackError,
+        )
+        assertEquals(false, state.loading)
+        assertEquals(source, state.trackSource)
+        assertEquals(7, state.trackSelection?.subtitleStreamIndex)
+        assertEquals(null, loadedDetailState(data.copy(playbackSource = null), null).trackSelection)
+    }
+
     @Test
     fun refreshKeepsTheCurrentlySelectedSeason() {
         val refreshed =

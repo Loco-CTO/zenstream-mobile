@@ -371,6 +371,7 @@ fun MyPageScreen(
                                 onSubtitleChange = settingsViewModel::updateSubtitle,
                                 appUpdateCheckStatus = appUpdateCheckStatus,
                                 onCheckForUpdates = onCheckForUpdates,
+                                onUpdateChannelChange = settingsViewModel::setUpdateChannel,
                             )
                         }
                     }
