@@ -168,8 +168,6 @@
     <string name="continue_label">Continue</string>
     <string name="server_url_required">Enter a server URL.</string>
     <string name="server_url_invalid">Use an HTTP or HTTPS server URL.</string>
-    <string name="server_validation_failed">Couldn’t verify the server. Check the address and connection, then try again.</string>
-    <string name="server_unsupported">This server doesn’t support the ZenStream catalog. Check the address or update the server.</string>
     <string name="local_network_permission_denied">Local network access was denied. Allow it in app settings, then tap Continue.</string>
     <string name="local_network_permission_required_title">Local network access required</string>
     <string name="local_network_permission_required_message">ZenStream needs Local network permission to connect to this server. If access was denied or revoked, allow it in this app’s Android settings.</string>
@@ -181,6 +179,16 @@
     <string name="password">Password</string>
     <string name="login">Login</string>
     <string name="login_failed">Login failed. Check your username and password.</string>
+    <string name="auth_server_unreachable">Can’t reach the server. Check your connection and the server address, then try again.</string>
+    <string name="auth_network_timeout">The server took too long to respond. Check your connection and try again.</string>
+    <string name="auth_cleartext_blocked">This connection requires HTTPS. Use an HTTPS server address and try again.</string>
+    <string name="auth_tls_failure">Couldn’t establish a secure connection. Check the HTTPS address or ask your server administrator to check its certificate.</string>
+    <string name="auth_server_unavailable">The server is temporarily unavailable. Try again in a few minutes.</string>
+    <string name="auth_unsupported_server">This server doesn’t provide the ZenStream features required by the app. Check the address or ask your server administrator to check the server version.</string>
+    <string name="auth_unexpected_response">The server sent an unexpected response. Check the address and try again.</string>
+    <string name="auth_access_restricted">The server denied access. Ask your server administrator for help.</string>
+    <string name="auth_rate_limited">Too many requests. Wait a moment and try again.</string>
+    <string name="auth_session_initialization_failed">Couldn’t finish setting up your session. Try again, or contact your server administrator if the problem continues.</string>
     <string name="change_server">Change server</string>
     <string name="native_app_switch_title">Switch server?</string>
     <string name="native_app_switch_message">This link is for %1$s. Switch servers and sign in again?</string>

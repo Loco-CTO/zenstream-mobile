@@ -561,12 +561,23 @@ class CatalogRepository(
         orchestratorApi.fetchPublicWebUrl(session.serverUrl)
 
     suspend fun authenticate(username: String, password: String): AuthSession {
-        val server = sessionStore.currentServerUrl() ?: error("Server URL is not configured")
-        return accountRefreshMutex.withLock {
-            api.authenticate(server, username, password, sessionStore.deviceId()).also {
-                sessionStore.saveSession(it)
-                _authRefreshState.value = AuthRefreshState.Idle
+        val server =
+            authenticationStep(AuthenticationStep.SESSION_STORAGE) {
+                checkNotNull(sessionStore.currentServerUrl())
             }
+        return accountRefreshMutex.withLock {
+            val deviceId =
+                authenticationStep(AuthenticationStep.SESSION_STORAGE) {
+                    // A queued sign-in must stay bound to the server selected at submission.
+                    check(server == sessionStore.currentServerUrl())
+                    sessionStore.deviceId()
+                }
+            val session = api.authenticate(server, username, password, deviceId)
+            authenticationStep(AuthenticationStep.SESSION_STORAGE) {
+                sessionStore.saveSession(session)
+            }
+            _authRefreshState.value = AuthRefreshState.Idle
+            session
         }
     }
 

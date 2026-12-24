@@ -162,8 +162,6 @@
     <string name="continue_label">続行</string>
     <string name="server_url_required">サーバーURLを入力してください。</string>
     <string name="server_url_invalid">HTTPまたはHTTPSのサーバーURLを使用してください。</string>
-    <string name="server_validation_failed">サーバーを確認できませんでした。アドレスと接続を確認してから、もう一度お試しください。</string>
-    <string name="server_unsupported">このサーバーはZenStreamカタログに対応していません。アドレスを確認するか、サーバーを更新してください。</string>
     <string name="local_network_permission_denied">ローカルネットワークへのアクセスが拒否されました。アプリの設定で許可してから「続行」をタップしてください。</string>
     <string name="local_network_permission_required_title">ローカルネットワークへのアクセスが必要です</string>
     <string name="local_network_permission_required_message">このサーバーに接続するには、ZenStreamにローカルネットワークの権限が必要です。アクセスを拒否または取り消した場合は、このアプリのAndroid設定で許可してください。</string>
@@ -175,6 +173,16 @@
     <string name="password">パスワード</string>
     <string name="login">ログイン</string>
     <string name="login_failed">ログインできませんでした。ユーザー名とパスワードを確認してください。</string>
+    <string name="auth_server_unreachable">サーバーに接続できません。ネットワーク接続とサーバーのアドレスを確認してから、もう一度お試しください。</string>
+    <string name="auth_network_timeout">サーバーからの応答がタイムアウトしました。ネットワーク接続を確認して、もう一度お試しください。</string>
+    <string name="auth_cleartext_blocked">この接続には HTTPS が必要です。HTTPS のサーバーアドレスを使用して、もう一度お試しください。</string>
+    <string name="auth_tls_failure">安全な接続を確立できませんでした。HTTPS アドレスを確認するか、サーバー管理者に証明書の確認を依頼してください。</string>
+    <string name="auth_server_unavailable">サーバーを一時的に利用できません。数分後にもう一度お試しください。</string>
+    <string name="auth_unsupported_server">このサーバーはアプリに必要な ZenStream の機能に対応していません。アドレスを確認するか、サーバー管理者にバージョンの確認を依頼してください。</string>
+    <string name="auth_unexpected_response">サーバーから予期しない応答がありました。アドレスを確認して、もう一度お試しください。</string>
+    <string name="auth_access_restricted">サーバーがアクセスを拒否しました。サーバー管理者にお問い合わせください。</string>
+    <string name="auth_rate_limited">リクエストが多すぎます。少し待ってからもう一度お試しください。</string>
+    <string name="auth_session_initialization_failed">セッションの設定を完了できませんでした。もう一度お試しください。問題が続く場合は、サーバー管理者にお問い合わせください。</string>
     <string name="change_server">サーバーを変更</string>
     <string name="native_app_switch_title">サーバーを変更しますか？</string>
     <string name="native_app_switch_message">このリンクは %1$s 用です。サーバーを変更して、もう一度ログインしますか？</string>

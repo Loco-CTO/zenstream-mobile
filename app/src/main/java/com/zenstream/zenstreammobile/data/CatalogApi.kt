@@ -111,6 +111,7 @@ internal const val AUDIO_TELEMETRY_REQUEST_TIMEOUT_MILLIS = 3_000L
 private const val CATALOG_ARTIST = "artist"
 private const val AUTH_FLOW_HEADER = "X-ZenStream-Auth-Flow"
 private const val AUTH_FLOW_VERSION = "refresh-v1"
+private const val LOGIN_PATH = "/api/auth/login"
 private const val DURATION_SECONDS_FIELD = "durationSeconds"
 
 class CatalogApi(
@@ -148,34 +149,53 @@ class CatalogApi(
                     .put("authFlow", AUTH_FLOW_VERSION)
                     .toString()
             val json =
-                requestJson(
-                    server = server,
-                    path = "/api/auth/login",
-                    token = null,
-                    method = "POST",
-                    body = body,
-                )
+                authenticationStep(AuthenticationStep.LOGIN) {
+                    requestJson(
+                        server = server,
+                        path = LOGIN_PATH,
+                        token = null,
+                        method = "POST",
+                        body = body,
+                    )
+                }
             val user = json.optJSONObject("user")
             val token =
-                json.optString("token").takeIf { it.isNotBlank() }
-                    ?: error("Server did not return an access token")
+                (json.opt("token") as? String)?.takeIf(String::isNotBlank)
+                    ?: throw AuthenticationException(
+                        AuthenticationFailure.UNEXPECTED_RESPONSE,
+                        AuthenticationStep.LOGIN,
+                    )
             val userId =
-                user?.optString("id").orEmpty().takeIf { it.isNotBlank() }
-                    ?: error("Server did not return a user ID")
-            val bootstrap = authBootstrap(server, token)
-            val account = bootstrap?.optJSONObject("user") ?: user
+                (user?.opt("id") as? String)?.takeIf(String::isNotBlank)
+                    ?: throw AuthenticationException(
+                        AuthenticationFailure.UNEXPECTED_RESPONSE,
+                        AuthenticationStep.LOGIN,
+                    )
+            val bootstrap =
+                authenticationStep(AuthenticationStep.BOOTSTRAP) { authBootstrap(server, token) }
+            val account =
+                bootstrap?.optJSONObject("user")?.also {
+                    if (it.opt("id") != userId) {
+                        throw AuthenticationException(
+                            AuthenticationFailure.SESSION_INITIALIZATION,
+                            AuthenticationStep.BOOTSTRAP,
+                        )
+                    }
+                } ?: user
             val ticket =
                 bootstrap?.optString("resourceTicket")?.takeIf { it.isNotBlank() }
-                    ?: requestJson(server, "/api/auth/resource-ticket", token = token)
-                        .optString("ticket")
-                        .takeIf { it.isNotBlank() }
+                    ?: authenticationStep(AuthenticationStep.RESOURCE_TICKET) {
+                        requestJson(server, "/api/auth/resource-ticket", token = token)
+                            .optString("ticket")
+                            .takeIf { it.isNotBlank() }
+                    }
             AuthSession(
                 server,
                 token,
                 userId,
-                account?.optString("username").orEmpty().ifBlank { username.trim() },
+                account.optString("username").ifBlank { username.trim() },
                 resourceTicket = ticket,
-                avatarVersion = account?.optNullableString("avatarVersion"),
+                avatarVersion = account.optNullableString("avatarVersion"),
                 artworkTicket = bootstrap?.optString("artworkTicket")?.takeIf { it.isNotBlank() },
                 refreshToken = json.optString("refreshToken").takeIf { it.isNotBlank() },
                 accessExpiresAtMillis = json.optInstantMillis("expiresAt"),
@@ -1908,28 +1928,56 @@ class CatalogApi(
                                 CatalogException(
                                     it.code,
                                     "ZenStream request failed with ${it.code}",
-                                    serverCode =
-                                        if (path.endsWith("/negotiate")) {
-                                            runCatching {
-                                                    JSONObject(it.peekBody(4096).string())
-                                                        .optJSONObject("detail")
-                                                        ?.optString("code")
-                                                }
-                                                .getOrNull()
-                                        } else null,
+                                    serverCode = requestErrorCode(path, it),
                                 )
                             )
                             return
                         }
                         runCatching {
-                                JSONObject(it.body.string().ifBlank { "{}" })
+                                val text = it.body.string()
+                                JSONObject(if (path == LOGIN_PATH) text else text.ifBlank { "{}" })
                             }
                             .onSuccess(continuation::resume)
-                            .onFailure(continuation::resumeWithException)
+                            .onFailure { error ->
+                                val failure =
+                                    if (
+                                        path == LOGIN_PATH &&
+                                            error is Exception &&
+                                            error !is CancellationException
+                                    ) {
+                                        authenticationException(
+                                            AuthenticationStep.LOGIN,
+                                            error,
+                                            receivedStatusCode = it.code,
+                                        )
+                                    } else {
+                                        error
+                                    }
+                                continuation.resumeWithException(failure)
+                            }
                     }
                 }
             }
         )
+    }
+
+    private fun requestErrorCode(path: String, response: Response): String? {
+        return when {
+            path == LOGIN_PATH && response.code == 401 ->
+                runCatching {
+                        val detail = JSONObject(response.peekBody(4096).string()).opt("detail")
+                        INVALID_CREDENTIALS_CODE.takeIf { detail == "Invalid credentials." }
+                    }
+                    .getOrNull()
+            path.endsWith("/negotiate") ->
+                runCatching {
+                        JSONObject(response.peekBody(4096).string())
+                            .optJSONObject("detail")
+                            ?.optString("code")
+                    }
+                    .getOrNull()
+            else -> null
+        }
     }
 
     companion object {
