@@ -47,11 +47,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.data.AuthLifecycleLog
 import com.zenstream.zenstreammobile.data.CatalogRepository
-import com.zenstream.zenstreammobile.data.UnsupportedServerCapabilitiesException
+import com.zenstream.zenstreammobile.data.OrchestratorException
+import com.zenstream.zenstreammobile.data.connectionFailure
 import com.zenstream.zenstreammobile.data.normalizeServerUrl
 import com.zenstream.zenstreammobile.data.serverRequiresLocalNetworkPermission
 import com.zenstream.zenstreammobile.ui.LoginViewModel
+import com.zenstream.zenstreammobile.ui.authenticationFailureMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -68,15 +71,10 @@ fun ServerSetupScreen(
     onConfigured: suspend (String) -> Unit,
 ) {
     var server by rememberSaveable { mutableStateOf(initialServerUrl.orEmpty()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var errorResource by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var localNetworkPermissionDenied by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val invalidUrlMessage = stringResource(R.string.server_url_invalid)
-    val validationFailedMessage = stringResource(R.string.server_validation_failed)
-    val unsupportedServerMessage = stringResource(R.string.server_unsupported)
-    val localNetworkPermissionDeniedMessage =
-        stringResource(R.string.local_network_permission_denied)
     val focusManager = LocalFocusManager.current
     if (onCancel != null) BackHandler(onBack = onCancel)
 
@@ -85,10 +83,14 @@ fun ServerSetupScreen(
             onConfigured(serverUrl)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: UnsupportedServerCapabilitiesException) {
-            error = unsupportedServerMessage
-        } catch (_: Exception) {
-            error = validationFailedMessage
+        } catch (error: Exception) {
+            val failure = connectionFailure(error)
+            AuthLifecycleLog.event(
+                "server_validation_failed",
+                statusCode = (error as? OrchestratorException)?.statusCode,
+                detail = failure.name,
+            )
+            errorResource = authenticationFailureMessage(failure)
         } finally {
             busy = false
         }
@@ -99,7 +101,7 @@ fun ServerSetupScreen(
     LaunchedEffect(localNetworkPermissionGranted) {
         if (localNetworkPermissionGranted && localNetworkPermissionDenied) {
             localNetworkPermissionDenied = false
-            if (error == localNetworkPermissionDeniedMessage) error = null
+            if (errorResource == R.string.local_network_permission_denied) errorResource = null
         }
     }
     AuthContainer {
@@ -124,7 +126,7 @@ fun ServerSetupScreen(
             value = server,
             onValueChange = {
                 server = it
-                error = null
+                errorResource = null
                 localNetworkPermissionDenied = false
             },
             label = { Text(stringResource(R.string.orchestrator_url)) },
@@ -135,22 +137,23 @@ fun ServerSetupScreen(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Done,
                 ),
-            isError = error != null,
+            isError = errorResource != null,
             enabled = !busy,
-            supportingText = { error?.let { Text(it) } },
+            supportingText = { errorResource?.let { Text(stringResource(it)) } },
             modifier = Modifier.fillMaxWidth(),
         )
         Button(
             onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     val normalizedServer = runCatching { normalizeServerUrl(server) }.getOrNull()
                     if (normalizedServer == null) {
-                        error = invalidUrlMessage
+                        errorResource = R.string.server_url_invalid
                         busy = false
                         return@launch
                     }
-                    error = null
+                    errorResource = null
                     if (isLocalNetworkEndpoint(normalizedServer)) {
                         focusManager.clearFocus()
                         onRequestLocalNetworkPermission { granted ->
@@ -161,7 +164,7 @@ fun ServerSetupScreen(
                                 }
                             } else {
                                 localNetworkPermissionDenied = true
-                                error = localNetworkPermissionDeniedMessage
+                                errorResource = R.string.local_network_permission_denied
                                 busy = false
                             }
                         }
@@ -217,14 +220,19 @@ fun LoginScreen(repository: CatalogRepository, onChangeServer: () -> Unit) {
             value = state.username,
             onValueChange = vm::updateUsername,
             label = { Text(stringResource(R.string.username)) },
+            enabled = !state.busy,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                vm.clearError()
+            },
             label = { Text(stringResource(R.string.password)) },
+            enabled = !state.busy,
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions =
@@ -235,9 +243,9 @@ fun LoginScreen(repository: CatalogRepository, onChangeServer: () -> Unit) {
             keyboardActions = KeyboardActions(onDone = { vm.login(password) }),
             modifier = Modifier.fillMaxWidth(),
         )
-        state.error?.let {
+        state.error?.let { failure ->
             Text(
-                stringResource(R.string.login_failed),
+                stringResource(authenticationFailureMessage(failure)),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )

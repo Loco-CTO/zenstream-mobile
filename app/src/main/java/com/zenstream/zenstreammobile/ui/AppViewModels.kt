@@ -7,6 +7,9 @@ import com.zenstream.zenstreammobile.data.AppUpdate
 import com.zenstream.zenstreammobile.data.AuthLifecycleLog
 import com.zenstream.zenstreammobile.data.AuthPhase
 import com.zenstream.zenstreammobile.data.AuthState
+import com.zenstream.zenstreammobile.data.AuthenticationException
+import com.zenstream.zenstreammobile.data.AuthenticationFailure
+import com.zenstream.zenstreammobile.data.AuthenticationStep
 import com.zenstream.zenstreammobile.data.CatalogException
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.FavoritesDataSource
@@ -20,6 +23,7 @@ import com.zenstream.zenstreammobile.data.StoredSessionState
 import com.zenstream.zenstreammobile.data.SyncplaySession
 import com.zenstream.zenstreammobile.data.UpdateChannel
 import com.zenstream.zenstreammobile.data.UpdateSource
+import com.zenstream.zenstreammobile.data.authenticationException
 import com.zenstream.zenstreammobile.data.deriveAuthState
 import com.zenstream.zenstreammobile.data.isInitialAuthResolutionPending
 import com.zenstream.zenstreammobile.data.parseNativeAppDeepLink
@@ -606,10 +610,13 @@ class NotificationsViewModel(
 data class LoginUiState(
     val username: String = "",
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: AuthenticationFailure? = null,
 )
 
-class LoginViewModel(private val repository: CatalogRepository) : ViewModel() {
+class LoginViewModel
+internal constructor(
+    private val authenticate: suspend (username: String, password: String) -> Unit
+) : ViewModel() {
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState = _uiState.asStateFlow()
 
@@ -617,21 +624,41 @@ class LoginViewModel(private val repository: CatalogRepository) : ViewModel() {
         _uiState.value = _uiState.value.copy(username = value, error = null)
     }
 
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
     fun login(password: String) {
-        val username = _uiState.value.username.trim()
-        if (username.isBlank() || password.isBlank() || _uiState.value.busy) return
+        val state = _uiState.value
+        val username = state.username.trim()
+        if (username.isBlank() || password.isBlank() || state.busy) return
+        _uiState.value = state.copy(busy = true, error = null)
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(busy = true, error = null)
-            runCatching { repository.authenticate(username, password) }
-                .onFailure { _uiState.value = _uiState.value.copy(error = it.message ?: "login") }
-            _uiState.value = _uiState.value.copy(busy = false)
+            try {
+                authenticate(username, password)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val failure =
+                    error as? AuthenticationException
+                        ?: authenticationException(AuthenticationStep.LOGIN, error)
+                AuthLifecycleLog.event(
+                    "login_failed",
+                    statusCode = failure.statusCode,
+                    detail = "${failure.step.name}_${failure.failure.name}",
+                )
+                _uiState.update { it.copy(error = failure.failure) }
+            } finally {
+                _uiState.update { it.copy(busy = false) }
+            }
         }
     }
 
     class Factory(private val repository: CatalogRepository) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            LoginViewModel(repository) as T
+            LoginViewModel { username, password -> repository.authenticate(username, password) }
+                as T
     }
 }
 
