@@ -62,7 +62,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -104,7 +103,6 @@ import com.zenstream.zenstreammobile.ui.components.MediaCard
 import com.zenstream.zenstreammobile.ui.components.SheetHeading
 import com.zenstream.zenstreammobile.ui.components.SheetOption
 import com.zenstream.zenstreammobile.ui.components.StatusArt
-import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
 import com.zenstream.zenstreammobile.ui.components.progressPercent
 import com.zenstream.zenstreammobile.ui.detailPlaybackTarget
 import com.zenstream.zenstreammobile.ui.detailSharePath
@@ -125,7 +123,8 @@ fun DetailScreen(
 ) {
     val vm: DetailViewModel =
         viewModel(
-            key = "detail-${session.serverUrl}-${session.userId}-$itemId",
+            key =
+                "detail-${session.serverUrl}-${session.userId}-$itemId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = DetailViewModel.Factory(repository, session, itemId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -888,6 +887,7 @@ private fun DetailHero(item: MediaItem, parentSeries: MediaItem?, session: AuthS
     Box(Modifier.fillMaxWidth().height(290.dp).background(Color.Black)) {
         AuthenticatedImage(
             url = backdrop,
+            item = backdropItem ?: item,
             session = session,
             blurHash = backdropItem?.let { imageBlurHash(it, "Backdrop") },
             description = null,
@@ -905,6 +905,7 @@ private fun DetailHero(item: MediaItem, parentSeries: MediaItem?, session: AuthS
         ) {
             AuthenticatedImage(
                 url = artwork,
+                item = item,
                 session = session,
                 blurHash = artworkType?.let { imageBlurHash(item, it) },
                 description = stringResource(R.string.poster_description, item.name),
@@ -1311,6 +1312,7 @@ private fun EpisodeRow(item: MediaItem, session: AuthSession, onClick: () -> Uni
                     Modifier.fillMaxSize(),
                     ContentScale.Fit,
                     blurHash = type?.let { imageBlurHash(item, it) },
+                    item = item,
                 )
                 DownloadedBadge(item.id, Modifier.align(Alignment.TopStart).padding(5.dp))
                 if (item.played) {
@@ -1422,8 +1424,9 @@ private fun AuthenticatedImage(
     modifier: Modifier,
     scale: ContentScale,
     blurHash: String? = null,
+    item: MediaItem? = null,
 ) {
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request = com.zenstream.zenstreammobile.ui.components.catalogueArtwork(item, url, session)
     BlurHashAsyncImage(
         model = request,
         imageKey = url,

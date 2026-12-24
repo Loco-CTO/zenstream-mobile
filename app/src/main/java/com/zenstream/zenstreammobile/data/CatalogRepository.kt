@@ -38,6 +38,7 @@ import com.zenstream.zenstreammobile.model.ViewerEnd
 import com.zenstream.zenstreammobile.model.ViewerHeartbeat
 import com.zenstream.zenstreammobile.model.homeSectionId
 import com.zenstream.zenstreammobile.model.orderedHomeRows
+import com.zenstream.zenstreammobile.offline.localCatalogue
 import java.time.Instant
 import java.util.LinkedHashMap
 import java.util.UUID
@@ -1041,29 +1042,47 @@ class CatalogRepository(
     }
 
     override suspend fun homeFeatured(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeFeatured(current) }
+        offline?.localCatalogue(session)?.entries()?.take(8)
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeFeatured(current) }
 
     override suspend fun homeContinueWatching(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeContinueWatching(current) }
+        offline?.localCatalogue(session)?.resume()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeContinueWatching(current)
+            }
 
     override suspend fun homeNextUp(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeNextUp(current) }
+        offline?.localCatalogue(session)?.next()
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeNextUp(current) }
 
     override suspend fun homeRecommendations(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeRecommendations(current) }
+        offline?.localCatalogue(session)?.let { emptyList<MediaItem>() }
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeRecommendations(current)
+            }
 
     override suspend fun homeDerived(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.fetchHomeDerived(current) }
+        offline?.localCatalogue(session)?.let {
+            DerivedHomeData(
+                myList = it.watchlist(),
+                favoriteMusic =
+                    it.entries(all = true).filter { row ->
+                        row.favorite && row.type in listOf("Audio", "MusicAlbum")
+                    },
+            )
+        } ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeDerived(current) }
 
     override suspend fun homeLibraries(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current ->
-            api.getLibraries(current, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
-        }
+        offline?.localCatalogue(session)?.libraries()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.getLibraries(current, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
+            }
 
     override suspend fun homeLibraryData(session: AuthSession, library: Library) =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchHomeLibraryData(current, library, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
-        }
+        offline?.localCatalogue(session)?.libraryData(library)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchHomeLibraryData(current, library, CatalogApi.HOME_REQUEST_TIMEOUT_MILLIS)
+            }
 
     override fun homeLayoutPreferences(session: AuthSession) =
         sessionStore.homeLayoutPreferences(session.serverUrl, session.userId)
@@ -1129,12 +1148,17 @@ class CatalogRepository(
     }
 
     override suspend fun libraries(session: AuthSession) =
-        authenticatedCatalogRequest(session) { current -> api.getLibraries(current) }
+        offline?.localCatalogue(session)?.libraries()
+            ?: authenticatedCatalogRequest(session) { current -> api.getLibraries(current) }
 
     suspend fun library(
         session: AuthSession,
         library: Library,
-    ) = authenticatedCatalogRequest(session) { current -> api.fetchLibraryData(current, library) }
+    ) =
+        offline?.localCatalogue(session)?.libraryData(library)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryData(current, library)
+            }
 
     override suspend fun libraryPage(
         session: AuthSession,
@@ -1144,9 +1168,10 @@ class CatalogRepository(
         sort: LibrarySort,
         filters: LibraryFilters,
     ): PagedLibrary =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchLibraryPage(current, library, startIndex, limit, sort, filters)
-        }
+        offline?.localCatalogue(session)?.page(library, startIndex, limit, sort, filters)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryPage(current, library, startIndex, limit, sort, filters)
+            }
 
     override suspend fun libraryResultCount(
         session: AuthSession,
@@ -1154,28 +1179,34 @@ class CatalogRepository(
         sort: LibrarySort,
         filters: LibraryFilters,
     ): Int =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchLibraryPage(
-                    current,
-                    library,
-                    0,
-                    1,
-                    sort,
-                    filters,
-                    includeFilterOptions = false,
-                )
-                .totalRecordCount
-        }
+        offline?.localCatalogue(session)?.page(library, 0, 0, sort, filters)?.totalRecordCount
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchLibraryPage(
+                        current,
+                        library,
+                        0,
+                        1,
+                        sort,
+                        filters,
+                        includeFilterOptions = false,
+                    )
+                    .totalRecordCount
+            }
 
     override suspend fun search(session: AuthSession, query: String, page: Int) =
-        authenticatedCatalogRequest(session) { current -> api.search(current, query, page) }
+        offline?.localCatalogue(session)?.search(query, page, SearchFilter.All)
+            ?: authenticatedCatalogRequest(session) { current -> api.search(current, query, page) }
 
     override suspend fun search(
         session: AuthSession,
         query: String,
         page: Int,
         filter: SearchFilter,
-    ) = authenticatedCatalogRequest(session) { current -> api.search(current, query, page, filter) }
+    ) =
+        offline?.localCatalogue(session)?.search(query, page, filter)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.search(current, query, page, filter)
+            }
 
     override suspend fun favoritesPage(
         session: AuthSession,
@@ -1183,29 +1214,33 @@ class CatalogRepository(
         limit: Int,
         sort: FavoriteSort,
     ) =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchFavoritesPage(current, startIndex, limit, sort)
-        }
+        offline?.localCatalogue(session)?.favorites(startIndex, limit, sort)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchFavoritesPage(current, startIndex, limit, sort)
+            }
 
     override suspend fun watchlist(session: AuthSession): List<MediaItem> =
-        authenticatedCatalogRequest(session) { current -> api.fetchWatchlist(current) }
+        offline?.localCatalogue(session)?.watchlist()
+            ?: authenticatedCatalogRequest(session) { current -> api.fetchWatchlist(current) }
 
     override suspend fun playlists(
         session: AuthSession,
         membershipSourceId: String?,
     ): List<PlaylistSummary> =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchPlaylists(current, membershipSourceId)
-        }
+        offline?.localCatalogue(session)?.lists()
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchPlaylists(current, membershipSourceId)
+            }
 
     override suspend fun playlist(
         session: AuthSession,
         playlistId: String,
         page: Int?,
     ): PlaylistData =
-        authenticatedCatalogRequest(session) { current ->
-            api.fetchPlaylist(current, playlistId, page)
-        }
+        offline?.localCatalogue(session)?.playlist(playlistId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.fetchPlaylist(current, playlistId, page)
+            }
 
     override suspend fun sharedPlaylist(
         session: AuthSession,
@@ -1432,16 +1467,23 @@ class CatalogRepository(
     }
 
     override suspend fun musicAlbum(session: AuthSession, albumId: String): MusicAlbumData =
-        authenticatedCatalogRequest(session) { current -> api.musicAlbum(current, albumId) }
+        offline?.localCatalogue(session)?.album(albumId)
+            ?: authenticatedCatalogRequest(session) { current -> api.musicAlbum(current, albumId) }
 
     override suspend fun musicArtist(session: AuthSession, artistId: String): MusicArtistData =
-        authenticatedCatalogRequest(session) { current -> api.musicArtist(current, artistId) }
+        offline?.localCatalogue(session)?.artist(artistId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.musicArtist(current, artistId)
+            }
 
     override suspend fun musicArtistTracks(
         session: AuthSession,
         artistId: String,
     ): List<MediaItem> =
-        authenticatedCatalogRequest(session) { current -> api.musicArtistTracks(current, artistId) }
+        offline?.localCatalogue(session)?.artist(artistId)?.tracks
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.musicArtistTracks(current, artistId)
+            }
 
     override suspend fun audioLyrics(session: AuthSession, itemId: String): AudioLyrics? {
         if (offline != null && com.zenstream.zenstreammobile.offline.OfflineRuntime.ENABLED) {
@@ -1501,16 +1543,20 @@ class CatalogRepository(
         sessionStore.cacheLibrarySort(userId, libraryId, sort)
 
     suspend fun detail(session: AuthSession, itemId: String, seasonId: String? = null) =
-        authenticatedCatalogRequest(session) { current -> api.detail(current, itemId, seasonId) }
+        offline?.localCatalogue(session)?.detail(itemId, seasonId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.detail(current, itemId, seasonId)
+            }
 
     suspend fun catalogItem(
         session: AuthSession,
         itemId: String,
         requestTimeoutMillis: Long? = null,
     ): MediaItem =
-        authenticatedCatalogRequest(session) { current ->
-            api.catalogItem(current, itemId, requestTimeoutMillis)
-        }
+        offline?.localCatalogue(session)?.item(itemId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.catalogItem(current, itemId, requestTimeoutMillis)
+            }
 
     override suspend fun setFavorite(session: AuthSession, itemId: String, favorite: Boolean) {
         if (
@@ -1691,7 +1737,10 @@ class CatalogRepository(
         orchestratorApi.fetchAudioStreamingProfiles(session.serverUrl)
 
     suspend fun playbackSource(session: AuthSession, itemId: String) =
-        authenticatedCatalogRequest(session) { current -> api.playbackSource(current, itemId) }
+        offline?.localCatalogue(session)?.playbackSource(itemId)
+            ?: authenticatedCatalogRequest(session) { current ->
+                api.playbackSource(current, itemId)
+            }
 
     suspend fun refreshPlaybackAccess(
         session: AuthSession,
@@ -1987,20 +2036,23 @@ class CatalogRepository(
     }
 
     suspend fun home(session: AuthSession, forceRefresh: Boolean = false): HomeData =
-        homeMutex.withLock {
-            val cached = homeCache
-            if (
-                !forceRefresh &&
-                    cached != null &&
-                    cached.first > System.currentTimeMillis() - 30_000
-            ) {
-                return@withLock cached.second
-            }
-            authenticatedCatalogRequest(session) { current ->
-                    api.fetchHome(current)
-                }
-                .also { homeCache = System.currentTimeMillis() to it }
+        offline?.localCatalogue(session)?.let {
+            HomeData(it.entries().take(8), homeLayoutRows(session))
         }
+            ?: homeMutex.withLock {
+                val cached = homeCache
+                if (
+                    !forceRefresh &&
+                        cached != null &&
+                        cached.first > System.currentTimeMillis() - 30_000
+                ) {
+                    return@withLock cached.second
+                }
+                authenticatedCatalogRequest(session) { current ->
+                        api.fetchHome(current)
+                    }
+                    .also { homeCache = System.currentTimeMillis() to it }
+            }
 
     private suspend fun invalidateHomeCache() {
         homeMutex.withLock { homeCache = null }

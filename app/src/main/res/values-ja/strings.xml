@@ -25,7 +25,7 @@
     <string name="offline_remove_download_help">「%1$s」を削除しますか？別のダウンロードでも保存されているメディアは、このデバイスに残ります。</string>
     <string name="offline_no_transfers">管理するダウンロードはありません。映画、番組、アルバムのダウンロード操作から追加できます。</string>
     <string name="offline_connection_settings">接続</string>
-    <string name="offline_mode_help">サーバーに接続せずに、ダウンロードを閲覧・再生します。</string>
+    <string name="offline_mode_help">ダウンロードした項目を閲覧・再生します。サーバーへの接続確認のみ行います。</string>
     <string name="offline_storage_settings">ストレージ</string>
     <string name="offline_no_limit">ダウンロード容量を制限しない</string>
     <string name="offline_limit_size">ダウンロード容量の上限（GiB）</string>
@@ -823,4 +823,7 @@
     <string name="syncplay_download_ended_title">SyncPlay &#12523;&#12540;&#12512;&#12364;&#32066;&#20102;&#12375;&#12414;&#12375;&#12383;</string>
     <string name="syncplay_download_ended_message">&#12480;&#12454;&#12531;&#12525;&#12540;&#12489;&#12375;&#12383;&#21205;&#30011;&#12399;&#19968;&#20154;&#12391;&#24341;&#12365;&#32154;&#12365;&#35222;&#32884;&#12391;&#12365;&#12414;&#12377;&#12290;</string>
     <string name="syncplay_download_continue_solo">&#19968;&#20154;&#12391;&#35222;&#32884;&#12434;&#32154;&#12369;&#12427;</string>
+<string name="offline_server_ready">オフライン · サーバーに接続できます</string>
+<string name="offline_wrong_server">オフライン · サーバーを確認できません</string>
+<string name="offline_choose_local">オフラインにする</string>
 </resources>

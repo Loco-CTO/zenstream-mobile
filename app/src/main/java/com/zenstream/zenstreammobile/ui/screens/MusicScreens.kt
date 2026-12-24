@@ -176,7 +176,8 @@ fun MusicAlbumScreen(
 ) {
     val vm: MusicAlbumViewModel =
         viewModel(
-            key = "music-album-${session.serverUrl}-${session.userId}-$albumId",
+            key =
+                "music-album-${session.serverUrl}-${session.userId}-$albumId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = MusicAlbumViewModel.Factory(repository, session, albumId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -694,7 +695,8 @@ fun MusicArtistScreen(
 ) {
     val vm: MusicArtistViewModel =
         viewModel(
-            key = "music-artist-${session.serverUrl}-${session.userId}-$artistId",
+            key =
+                "music-artist-${session.serverUrl}-${session.userId}-$artistId-${com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.runtime?.connection?.state?.collectAsStateWithLifecycle()?.value?.mode}",
             factory = MusicArtistViewModel.Factory(repository, session, artistId),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()

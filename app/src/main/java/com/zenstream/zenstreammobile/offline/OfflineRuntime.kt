@@ -232,7 +232,9 @@ class OfflineRuntime private constructor(context: Context) {
         OfflineNetworkPolicy.requireNetwork()
         val (profile, capabilities) = catalog.discover(session)
         try {
-            catalog.syncLibraryNames(session, profile.id, network.libraries(session))
+            val libraries = network.libraries(session)
+            catalog.syncLibraryNames(session, profile.id, libraries)
+            connection.retainLibraryOrder(profile.id, libraries.map { it.id })
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             // Library labels improve offline browsing but are not required to create a download.
@@ -544,7 +546,9 @@ class OfflineRuntime private constructor(context: Context) {
             connection.selectProfile(profile.id)
             dao.requestStaleMetadataCheck(profile.id, System.currentTimeMillis() - 15 * 60_000L)
             try {
-                catalog.syncLibraryNames(session, profile.id, network.libraries(session))
+                val libraries = network.libraries(session)
+                catalog.syncLibraryNames(session, profile.id, libraries)
+                connection.retainLibraryOrder(profile.id, libraries.map { it.id })
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 // Keep the downloaded catalog usable if refreshing library labels fails.

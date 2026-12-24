@@ -319,8 +319,7 @@ fun DownloadsScreen(
                         TextButton(
                             onClick = {
                                 scope.launch {
-                                    runtime.connection.setMode(ConnectionMode.AUTOMATIC)
-                                    onOnline()
+                                    if (runtime.reconnect()) onOnline()
                                 }
                             }
                         ) {
@@ -349,7 +348,15 @@ fun DownloadsScreen(
                         Text(
                             stringResource(
                                 if (connection.mode == ConnectionMode.OFFLINE)
-                                    R.string.offline_mode_label
+                                    when (connection.availability) {
+                                        Availability.AVAILABLE -> R.string.offline_server_ready
+                                        Availability.SIGN_IN -> R.string.offline_sign_in_manage
+                                        Availability.WRONG_SERVER -> R.string.offline_wrong_server
+                                        Availability.UNAVAILABLE,
+                                        Availability.CERTIFICATE ->
+                                            R.string.offline_unreachable_label
+                                        else -> R.string.offline_mode_label
+                                    }
                                 else R.string.offline_unreachable_label
                             ),
                             Modifier.weight(1f).padding(start = 8.dp),

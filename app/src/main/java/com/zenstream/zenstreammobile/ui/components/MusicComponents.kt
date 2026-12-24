@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -152,7 +151,7 @@ fun MusicArtwork(
             item
         }
     val url = imageUrl(session.serverUrl, sourceItem, "Primary", safeSize, safeSize)
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request = catalogueArtwork(sourceItem, url, session)
     val blurHash = imageBlurHash(sourceItem, "Primary")
     var imageFailed by remember(url) { mutableStateOf(url == null) }
     Box(

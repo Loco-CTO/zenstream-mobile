@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -387,7 +386,7 @@ fun MediaImage(
             if (wide) 252 else 420,
         )
     }
-    val request = url?.let { authenticatedImageRequest(LocalContext.current, it, session) }
+    val request = catalogueArtwork(item, url, session)
     BlurHashAsyncImage(
         model = request,
         imageKey = url,

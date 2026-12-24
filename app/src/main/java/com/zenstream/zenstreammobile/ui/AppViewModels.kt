@@ -1777,7 +1777,17 @@ class DetailViewModel(
             // Reading the session on a cache miss must not compete with the first detail draw.
             val preference =
                 async(Dispatchers.IO) {
-                    runCatching { cached ?: repository.loadPlaybackPreference() }
+                    runCatching {
+                        val policy = repository.offline?.connection?.state?.value
+                        cached
+                            ?: if (
+                                policy?.mode ==
+                                    com.zenstream.zenstreammobile.offline.ConnectionMode.OFFLINE
+                            )
+                                repository.cachedPlaybackPreference(policy.profile)
+                                    ?: PlaybackPreference(null, null, emptyList(), emptyList())
+                            else repository.loadPlaybackPreference()
+                    }
                 }
             val source =
                 ready.trackSource
@@ -1818,6 +1828,11 @@ class DetailViewModel(
     }
 
     suspend fun loadSubtitleAvailability(source: MediaSource) {
+        if (
+            repository.offline?.connection?.state?.value?.mode ==
+                com.zenstream.zenstreammobile.offline.ConnectionMode.OFFLINE
+        )
+            return
         val id = source.id ?: return
         val generation = loadGeneration
         if (_uiState.value.trackSource !== source) return
