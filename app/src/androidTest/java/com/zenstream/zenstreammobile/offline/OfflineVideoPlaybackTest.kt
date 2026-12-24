@@ -430,9 +430,16 @@ class OfflineVideoPlaybackTest {
                 assertRendered(engine, "mini") {
                     main.onActivity { screen -> it(screen.window.decorView) }
                 }
-                main.onActivity {
-                    assertTrue("Downloads opened another window", it.hasWindowFocus())
-                }
+                // Android can briefly focus its immersive-mode introduction during this handoff.
+                val focused =
+                    withTimeoutOrNull<Unit>(5000) {
+                        var hasFocus = false
+                        while (!hasFocus) {
+                            main.onActivity { hasFocus = it.hasWindowFocus() }
+                            if (!hasFocus) delay(25)
+                        }
+                    }
+                assertTrue("Downloads did not return focus to MainActivity", focused != null)
                 assertSame(original, VideoPlaybackSessions.active)
                 val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
                 File(context.cacheDir, "downloads-mini-$engine.png").outputStream().use {
