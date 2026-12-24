@@ -445,7 +445,8 @@ class MpvPlaybackEngine(
             retained = texture
             val surface = android.view.Surface(texture)
             output = surface
-            handler.post {
+            // TextureView.handler is the UI handler. Creation must queue behind native teardown.
+            this@MpvPlaybackEngine.handler.post {
                 if (!released) {
                     try {
                         initialize(surface, width, height)
@@ -464,7 +465,7 @@ class MpvPlaybackEngine(
             height: Int,
         ) {
             if (texture === retained && !released)
-                handler.post {
+                this@MpvPlaybackEngine.handler.post {
                     if (initialized && !released) resize(width, height)
                 }
         }
