@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.MainActivity
 import com.zenstream.zenstreammobile.PlaybackActivity
 import com.zenstream.zenstreammobile.PlaybackActivityContract
+import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.VideoPlaybackSessions
 import com.zenstream.zenstreammobile.VideoPresentation
 import com.zenstream.zenstreammobile.audio.AudioPlayerCoordinator
@@ -359,32 +360,54 @@ class OfflineVideoPlaybackTest {
                     )
                 val main = requireNotNull(host)
                 suspend fun start(id: String) {
-                    withTimeout(20000) {
-                        while (true) {
-                            val root = instrumentation.uiAutomation.rootInActiveWindow
-                            fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                                if (node == null || !node.isVisibleToUser) return null
-                                if (node.text?.toString() == "Local $id fixture") return node
-                                return (0 until node.childCount).firstNotNullOfOrNull {
-                                    find(node.getChild(it))
+                    val playLabel =
+                        context.getString(R.string.play_description, "Local $id fixture")
+                    val notificationTitle =
+                        context.getString(R.string.notification_permission_title)
+                    val dismissLabel = context.getString(R.string.notification_permission_not_now)
+                    val clicked =
+                        withTimeoutOrNull<Unit>(20000) {
+                            while (true) {
+                                val root = instrumentation.uiAutomation.rootInActiveWindow
+                                fun find(
+                                    node: AccessibilityNodeInfo?,
+                                    matches: (AccessibilityNodeInfo) -> Boolean,
+                                ): AccessibilityNodeInfo? {
+                                    if (node == null || !node.isVisibleToUser) return null
+                                    if (matches(node)) return node
+                                    return (0 until node.childCount).firstNotNullOfOrNull {
+                                        find(node.getChild(it), matches)
+                                    }
                                 }
+                                val notification =
+                                    find(root) { it.text?.toString() == notificationTitle } != null
+                                var control =
+                                    if (notification)
+                                        find(root) { it.text?.toString() == dismissLabel }
+                                    else
+                                        find(root) {
+                                            it.contentDescription?.toString() == playLabel
+                                        }
+                                while (control != null && !control.isClickable) control =
+                                    control.parent
+                                if (
+                                    control?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ==
+                                        true && !notification
+                                )
+                                    return@withTimeoutOrNull
+                                delay(100)
                             }
-                            var row = find(root)
-                            while (row != null && !row.isClickable) row = row.parent
-                            if (row?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-                                break
-                            delay(100)
                         }
-                    }
+                    assertTrue("Downloads did not expose its Play button for $id", clicked != null)
                     val opened =
-                        withTimeout(20000) {
+                        withTimeoutOrNull(20000) {
                             var playback = VideoPlaybackSessions.active
                             while (playback?.playbackModel?.uiState?.value?.itemId != id) {
                                 delay(50)
                                 playback = VideoPlaybackSessions.active
                             }
-                            requireNotNull(playback)
-                        }
+                            playback
+                        } ?: throw AssertionError("Downloads did not open playback for $id")
                     assertTrue(
                         "Downloads playback should stay in MainActivity",
                         opened.hostedInMain,
