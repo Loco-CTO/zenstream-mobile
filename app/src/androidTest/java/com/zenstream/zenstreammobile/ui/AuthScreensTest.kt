@@ -89,7 +89,7 @@ class AuthScreensTest {
         composeRule
             .onNodeWithText(context.getString(R.string.server_setup_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.orchestrator_url)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.server_url)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).assertIsDisplayed()
     }
 
@@ -128,7 +128,7 @@ class AuthScreensTest {
         }
 
         composeRule
-            .onNodeWithText(context.getString(R.string.orchestrator_url))
+            .onNodeWithText(context.getString(R.string.server_url))
             .performTextInput("http://192.168.1.20:9090")
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { requestedPermission.get() }
@@ -172,7 +172,7 @@ class AuthScreensTest {
         }
 
         composeRule
-            .onNodeWithText(context.getString(R.string.orchestrator_url))
+            .onNodeWithText(context.getString(R.string.server_url))
             .performTextInput(TEST_ORCHESTRATOR_URL)
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { configuredServer.get() != null }

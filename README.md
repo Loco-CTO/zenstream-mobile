@@ -36,7 +36,7 @@ Movies, episodes, and music can be saved in the Android app for playback without
 
 ## Configuration
 
-Enter the Orchestrator URL when the app starts.
+Enter your server URL when the app starts.
 
 - `version.properties` contains the semantic version used for builds.
 - `ANDROID_RELEASE_STORE_FILE`, `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, and `ANDROID_RELEASE_KEY_PASSWORD` configure signed release builds.
