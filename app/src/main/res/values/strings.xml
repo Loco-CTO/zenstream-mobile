@@ -74,6 +74,9 @@
     <string name="offline_download_item">Download %1$s</string>
     <string name="offline_download_limit">Download limit in GiB (blank for no limit)</string>
     <string name="offline_download_missing">Download missing members</string>
+    <string name="offline_download_season">Download season</string>
+    <string name="offline_download_missing_episodes">Download missing episodes</string>
+    <string name="offline_season_download_active">Season download in progress</string>
     <string name="offline_downloading">Downloading</string>
     <string name="offline_failed">Download failed. Retry when connected.</string>
     <string name="offline_language_help">Use language codes such as en or ja. Separate subtitle languages with commas. Items without a selected language report a failure.</string>

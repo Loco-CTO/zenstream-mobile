@@ -68,6 +68,9 @@
     <string name="offline_download_item">%1$sをダウンロード</string>
     <string name="offline_download_limit">ダウンロード上限（GiB、空欄は無制限）</string>
     <string name="offline_download_missing">未保存の項目をダウンロード</string>
+    <string name="offline_download_season">シーズンをダウンロード</string>
+    <string name="offline_download_missing_episodes">未保存のエピソードをダウンロード</string>
+    <string name="offline_season_download_active">シーズンをダウンロード中</string>
     <string name="offline_downloading">ダウンロード中</string>
     <string name="offline_failed">ダウンロードに失敗しました。接続後に再試行してください。</string>
     <string name="offline_language_help">enやjaなどの言語コードを使用してください。字幕の言語はカンマで区切ります。選択した言語がない項目は失敗と表示されます。</string>

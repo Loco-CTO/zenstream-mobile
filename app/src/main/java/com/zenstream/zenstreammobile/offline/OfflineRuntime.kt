@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal fun shouldSynchronizeAccountMutationImmediately(
     kind: String,
@@ -40,6 +42,7 @@ internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: Str
 
 class OfflineRuntime private constructor(context: Context) {
     private val appContext = context.applicationContext
+    private val seasonDownloadMutex = Mutex()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val connection = ConnectionCoordinator(context)
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -243,15 +246,27 @@ class OfflineRuntime private constructor(context: Context) {
         require(options.optString("profile", "original") in downloadProfiles(spec, capabilities))
         require(spec.kind in setOf("catalog", "playlist"))
         val frozen = org.json.JSONObject(options.toString()).put("mediaType", spec.type)
-        catalog.createSelection(
-            session,
-            profile.id,
-            spec.id,
-            spec.title,
-            spec.kind,
-            frozen,
-            frozen.optString("language", "en"),
-        )
+        suspend fun createSelection() =
+            catalog.createSelection(
+                session,
+                profile.id,
+                spec.id,
+                spec.title,
+                spec.kind,
+                frozen,
+                frozen.optString("language", "en"),
+            )
+
+        if (spec.kind == "catalog" && spec.type.equals("Season", ignoreCase = true)) {
+            seasonDownloadMutex.withLock {
+                val states = database.offline().seasonDownloadStates(profile.id, spec.id).first()
+                if (seasonDownloadActivity(states) != SeasonDownloadActivity.Idle) return true
+                frozen.put("skipExisting", true).put("preserveSavedQuality", true)
+                createSelection()
+            }
+        } else {
+            createSelection()
+        }
         connection.selectProfile(profile.id)
         return DownloadExecution.start(context, profile.id)
     }
