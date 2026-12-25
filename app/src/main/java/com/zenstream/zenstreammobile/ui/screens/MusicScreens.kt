@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -120,18 +121,22 @@ internal fun MusicPlaybackButtons(
     enabled: Boolean,
     loading: Boolean = false,
     modifier: Modifier = Modifier,
+    showShuffle: Boolean = true,
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onShuffle, enabled = enabled, modifier = Modifier.size(44.dp)) {
-            Icon(
-                painterResource(LucideR.drawable.lucide_ic_shuffle),
-                contentDescription = stringResource(shuffleLabel),
-                tint = if (enabled) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (showShuffle) {
+            IconButton(onClick = onShuffle, enabled = enabled, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    painterResource(LucideR.drawable.lucide_ic_shuffle),
+                    contentDescription = stringResource(shuffleLabel),
+                    tint =
+                        if (enabled) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         IconButton(onClick = onPlay, enabled = enabled, modifier = Modifier.size(54.dp)) {
             Surface(
@@ -371,8 +376,15 @@ private fun AlbumContent(
                         )
                     },
                     onFavorite = onFavoriteTrack,
-                    onAddToPlaylist = {
-                        PlaylistPickerButton(repository, session, track, listOf(track))
+                    onAddToPlaylist = { showTrigger, openRequest ->
+                        PlaylistPickerButton(
+                            repository,
+                            session,
+                            track,
+                            listOf(track),
+                            showTrigger = showTrigger,
+                            openRequest = openRequest,
+                        )
                     },
                     accentColor = accent,
                     modifier =
@@ -503,18 +515,6 @@ private fun AlbumHeader(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            painterResource(LucideR.drawable.lucide_ic_heart),
-                            contentDescription =
-                                stringResource(
-                                    if (album.favorite) R.string.remove_favorite
-                                    else R.string.add_favorite
-                                ),
-                            tint =
-                                if (album.favorite) accent else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
                     if (compact) {
                         PlaylistPickerButton(
                             repository,
@@ -531,6 +531,7 @@ private fun AlbumHeader(
                             )
                         }
                     } else {
+                        MusicDetailFavoriteButton(album, accent, onFavorite)
                         PlaylistPickerButton(
                             repository,
                             session,
@@ -555,6 +556,7 @@ private fun AlbumHeader(
                         playLabel = R.string.music_play_album,
                         palette = palette,
                         enabled = true,
+                        showShuffle = !compact,
                     )
                 }
             }
@@ -563,12 +565,11 @@ private fun AlbumHeader(
                     item = album,
                     subtitle = album.albumArtist ?: data.artist?.name,
                     session = session,
-                    playLabel = R.string.music_play_album,
                     shuffleLabel = R.string.music_shuffle_album,
                     queueLabel = R.string.music_add_album_to_queue,
-                    onPlay = {
+                    onFavorite = {
                         moreOpen = false
-                        onPlay()
+                        onFavorite()
                     },
                     onShuffle = {
                         moreOpen = false
@@ -880,32 +881,6 @@ private fun ArtistContent(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = onFollow, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    painterResource(LucideR.drawable.lucide_ic_bookmark),
-                                    contentDescription =
-                                        stringResource(
-                                            if (artist.following == true) R.string.music_following
-                                            else R.string.follow
-                                        ),
-                                    tint =
-                                        if (artist.following == true) accent
-                                        else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    painterResource(LucideR.drawable.lucide_ic_heart),
-                                    contentDescription =
-                                        stringResource(
-                                            if (artist.favorite) R.string.remove_favorite
-                                            else R.string.add_favorite
-                                        ),
-                                    tint =
-                                        if (artist.favorite) accent
-                                        else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
                             if (compact) {
                                 PlaylistPickerButton(
                                     repository,
@@ -927,6 +902,21 @@ private fun ArtistContent(
                                     )
                                 }
                             } else {
+                                IconButton(onClick = onFollow, modifier = Modifier.size(48.dp)) {
+                                    Icon(
+                                        painterResource(LucideR.drawable.lucide_ic_bookmark),
+                                        contentDescription =
+                                            stringResource(
+                                                if (artist.following == true)
+                                                    R.string.music_following
+                                                else R.string.follow
+                                            ),
+                                        tint =
+                                            if (artist.following == true) accent
+                                            else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                MusicDetailFavoriteButton(artist, accent, onFavorite)
                                 PlaylistPickerButton(
                                     repository,
                                     session,
@@ -956,6 +946,7 @@ private fun ArtistContent(
                                 palette = palette,
                                 enabled = !tracksLoading,
                                 loading = tracksLoading,
+                                showShuffle = !compact,
                             )
                         }
                     }
@@ -964,12 +955,17 @@ private fun ArtistContent(
                             item = artist,
                             subtitle = stringResource(R.string.music_artist),
                             session = session,
-                            playLabel = R.string.music_play_all_artist_tracks,
                             shuffleLabel = R.string.music_shuffle_artist_tracks,
                             queueLabel = R.string.music_add_to_queue,
-                            onPlay = {
+                            shuffleEnabled = !tracksLoading,
+                            queueEnabled = data.trackCount > 0 && !tracksLoading,
+                            onFavorite = {
                                 moreOpen = false
-                                onPlayAll()
+                                onFavorite()
+                            },
+                            onFollow = {
+                                moreOpen = false
+                                onFollow()
                             },
                             onShuffle = {
                                 moreOpen = false
@@ -1049,8 +1045,15 @@ private fun ArtistContent(
                     item = track,
                     isCurrent = track.id == currentTrackId,
                     onClick = { onTrackClick(tracks, index) },
-                    onAddToPlaylist = {
-                        PlaylistPickerButton(repository, session, track, listOf(track))
+                    onAddToPlaylist = { showTrigger, openRequest ->
+                        PlaylistPickerButton(
+                            repository,
+                            session,
+                            track,
+                            listOf(track),
+                            showTrigger = showTrigger,
+                            openRequest = openRequest,
+                        )
                     },
                     accentColor = accent,
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -1091,18 +1094,34 @@ private fun ArtistDetails(artist: MediaItem) {
 }
 
 @Composable
+private fun MusicDetailFavoriteButton(item: MediaItem, accent: Color, onFavorite: () -> Unit) {
+    IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
+        Icon(
+            painterResource(LucideR.drawable.lucide_ic_heart),
+            contentDescription =
+                stringResource(
+                    if (item.favorite) R.string.remove_favorite else R.string.add_favorite
+                ),
+            tint = if (item.favorite) accent else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
 private fun MusicDetailActionSheet(
     item: MediaItem,
     subtitle: String?,
     session: AuthSession,
-    playLabel: Int,
     shuffleLabel: Int,
     queueLabel: Int,
-    onPlay: () -> Unit,
+    onFavorite: () -> Unit,
     onShuffle: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onAddToQueue: () -> Unit,
+    onFollow: (() -> Unit)? = null,
     onGoToArtist: (() -> Unit)? = null,
+    shuffleEnabled: Boolean = true,
+    queueEnabled: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     AppModalBottomSheet(
@@ -1147,12 +1166,28 @@ private fun MusicDetailActionSheet(
                     }
                 }
             }
-            MusicSheetAction(LucideR.drawable.lucide_ic_play, stringResource(playLabel), onPlay)
             MusicSheetAction(
                 LucideR.drawable.lucide_ic_shuffle,
                 stringResource(shuffleLabel),
                 onShuffle,
+                enabled = shuffleEnabled,
             )
+            MusicSheetAction(
+                LucideR.drawable.lucide_ic_heart,
+                stringResource(
+                    if (item.favorite) R.string.remove_favorite else R.string.add_favorite
+                ),
+                onFavorite,
+            )
+            if (onFollow != null) {
+                MusicSheetAction(
+                    LucideR.drawable.lucide_ic_bookmark,
+                    stringResource(
+                        if (item.following == true) R.string.unfollow else R.string.follow
+                    ),
+                    onFollow,
+                )
+            }
             MusicSheetAction(
                 LucideR.drawable.lucide_ic_circle_plus,
                 stringResource(R.string.add_to_playlist),
@@ -1162,6 +1197,7 @@ private fun MusicDetailActionSheet(
                 LucideR.drawable.lucide_ic_list_plus,
                 stringResource(queueLabel),
                 onAddToQueue,
+                enabled = queueEnabled,
             )
             if (onGoToArtist != null) {
                 MusicSheetAction(
@@ -1175,11 +1211,19 @@ private fun MusicDetailActionSheet(
 }
 
 @Composable
-private fun MusicSheetAction(icon: Int, label: String, onClick: () -> Unit) {
+private fun MusicSheetAction(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val color =
+        if (enabled) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1187,11 +1231,12 @@ private fun MusicSheetAction(icon: Int, label: String, onClick: () -> Unit) {
             painterResource(icon),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = color,
         )
         Text(
             label,
             modifier = Modifier.padding(start = 18.dp),
+            color = color,
             style = MaterialTheme.typography.titleMedium,
         )
     }

@@ -43,6 +43,7 @@ Search is a Compose navigation destination. Downloads and saved music stay in th
 - Match the nearest screen's padding, item spacing, row height, artwork ratio, corner shapes, and text hierarchy. Reuse existing media rows and settings rows.
 - Settings rows with a single choice open a graphite bottom sheet with scrollable radio rows and a visible checkmark on the current choice. Tapping an option applies it and closes the sheet.
 - Show the information needed to choose or act now. Put optional detail and advanced settings behind clear labels; keep playback state, download state, and consequential choices visible.
+- Keep primary playback and download actions visible on narrow media detail screens. Put secondary actions that crowd the row in the More sheet or menu and show inline controls when the available width permits.
 - Use concise, localized labels consistently. Include units and a short explanation only where a setting's meaning or effect is unclear.
 - Avoid nested cards, repeated status badges, raw identifiers, and multiple competing accent areas. Do not remove useful context merely to make a screen look sparse.
 
