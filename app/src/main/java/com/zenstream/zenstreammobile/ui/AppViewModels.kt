@@ -704,7 +704,8 @@ class HomeViewModel(
             if (!force) return
             loadingJob?.cancel()
         }
-        if (!force && !_uiState.value.loading && _uiState.value.data != null) return
+        val state = _uiState.value
+        if (!force && !state.loading && !state.error && state.data != null) return
         _uiState.value =
             if (force) {
                 HomeUiState(
