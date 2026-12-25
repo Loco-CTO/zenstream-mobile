@@ -115,13 +115,9 @@ private fun parseReleaseUpdate(
 
     val downloadUrl = releaseApkUrl(release, tag, candidate) ?: return null
 
-    val releaseUrl =
-        release.optString("html_url").trim().takeIf {
-            it.startsWith(GITHUB_RELEASE_PAGE_PREFIX)
-        } ?: "$GITHUB_RELEASE_PAGE_PREFIX$tag"
     return AppUpdate(
         version = latest.toDisplayString(),
-        releaseUrl = releaseUrl,
+        releaseUrl = "$GITHUB_RELEASE_PAGE_PREFIX$tag",
         downloadUrl = downloadUrl,
     )
 }
@@ -136,10 +132,11 @@ private fun releaseApkUrl(release: JSONObject, tag: String, candidate: Boolean):
             else
                 entries.firstOrNull { entry ->
                     val name = entry.optString("name")
-                    name.startsWith("zenstream-mobile-") && name.endsWith(".apk", ignoreCase = true)
+                    LEGACY_APK_NAME.matches(name)
                 }
-    return asset?.optString("browser_download_url")?.trim()?.takeIf {
-        it.startsWith(GITHUB_RELEASE_DOWNLOAD_PREFIX)
+    val name = asset?.optString("name") ?: return null
+    return asset.optString("browser_download_url").trim().takeIf {
+        it == "$GITHUB_RELEASE_DOWNLOAD_PREFIX$tag/$name"
     }
 }
 
@@ -190,8 +187,9 @@ private fun parseSemanticVersion(value: String): SemanticVersion? {
 }
 
 private val PUBLISHED_VERSION = Regex("""^v?\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$""")
+private val LEGACY_APK_NAME = Regex("""^zenstream-mobile-[A-Za-z0-9._-]+\.(?i:apk)$""")
 private const val GITHUB_REPO_API_URL = "https://api.github.com/repos/Loco-CTO/zenstream-mobile"
 private const val GITHUB_RELEASE_PAGE_PREFIX =
-    "https://github.com/Loco-CTO/zenstream-mobile/releases/"
+    "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/"
 private const val GITHUB_RELEASE_DOWNLOAD_PREFIX =
     "https://github.com/Loco-CTO/zenstream-mobile/releases/download/"
