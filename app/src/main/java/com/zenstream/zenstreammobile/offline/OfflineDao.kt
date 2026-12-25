@@ -147,6 +147,19 @@ interface OfflineDao {
     fun selections(profile: String): Flow<List<OfflineSelection>>
 
     @Query(
+        """SELECT DISTINCT CASE
+            WHEN s.state IN ('enumerating','ready','queueing','paused_enumerating','paused_ready','paused_queueing')
+                THEN s.state
+            ELSE COALESCE(t.state,s.state)
+        END
+        FROM offline_selections s
+        LEFT JOIN offline_transfers t ON t.profile=s.profile AND t.selection=s.id
+        WHERE s.profile=:profile AND s.rootId=:season AND s.kind='catalog'
+            AND s.error IS NULL AND s.state NOT IN ('cancelled','removal_pending')"""
+    )
+    fun seasonDownloadStates(profile: String, season: String): Flow<List<String>>
+
+    @Query(
         "SELECT * FROM offline_selections WHERE profile=:profile AND state!='removal_pending' ORDER BY title,id LIMIT :limit OFFSET :offset"
     )
     fun selectionPage(profile: String, limit: Int, offset: Int): Flow<List<OfflineSelection>>

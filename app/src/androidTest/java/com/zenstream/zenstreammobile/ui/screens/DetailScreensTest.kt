@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -38,11 +41,24 @@ import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.MediaSource
 import com.zenstream.zenstreammobile.model.MediaStream
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
+import com.zenstream.zenstreammobile.offline.ConnectionMode
+import com.zenstream.zenstreammobile.offline.DownloadSpec
+import com.zenstream.zenstreammobile.offline.DownloadStatus
+import com.zenstream.zenstreammobile.offline.DownloadUiActions
+import com.zenstream.zenstreammobile.offline.LocalDownloadStatuses
+import com.zenstream.zenstreammobile.offline.LocalDownloadUi
+import com.zenstream.zenstreammobile.offline.OfflineProfile
+import com.zenstream.zenstreammobile.offline.OfflineRuntime
+import com.zenstream.zenstreammobile.offline.OfflineSelection
+import com.zenstream.zenstreammobile.offline.OfflineTransfer
+import com.zenstream.zenstreammobile.offline.setModeAndAwait
 import com.zenstream.zenstreammobile.ui.detailSharePath
 import com.zenstream.zenstreammobile.ui.detailShareUrl
 import com.zenstream.zenstreammobile.ui.musicAlbumSharePath
 import com.zenstream.zenstreammobile.ui.musicArtistSharePath
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -271,6 +287,167 @@ class DetailScreensTest {
 
         assertEquals(listOf("season"), toggledPlayed)
         assertEquals(listOf("season"), toggledFavorite)
+    }
+
+    @Test
+    fun selectedSeasonOffersDownloadsWithOneSeasonAndTracksItsOwnProgress() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val runtime = OfflineRuntime.get(context)
+        val dao = runtime.database.offline()
+        val previous = runBlocking { runtime.connection.state.first { it.initialized } }
+        val series = MediaItem("series", "Example Series", type = "Series")
+        val firstSeason = MediaItem("season-1", "Season 1", type = "Season", indexNumber = 1)
+        val secondSeason = MediaItem("season-2", "Season 2", type = "Season", indexNumber = 2)
+        val firstEpisodes = listOf(MediaItem("ep1", "First"), MediaItem("ep2", "Second"))
+        val session = AuthSession("https://example.invalid", "token", "user", "name")
+        val profile =
+            OfflineProfile("season-action-test", "test", session.userId, session.serverUrl, "Test")
+        val selection =
+            OfflineSelection(
+                profile.id,
+                "selection",
+                firstSeason.id,
+                "catalog",
+                firstSeason.name,
+                "{}",
+            )
+        val requested = mutableListOf<DownloadSpec>()
+        val actions =
+            DownloadUiActions(
+                runtime,
+                request = { requested += it },
+                openDownloads = {},
+                savePlaylistMetadata = {},
+                downloadMissing = {},
+                playSaved = { _, _ -> },
+            )
+        var data by
+            mutableStateOf(
+                DetailData(
+                    series,
+                    seasons = listOf(firstSeason),
+                    episodes = firstEpisodes,
+                    selectedSeasonId = firstSeason.id,
+                )
+            )
+        var statuses by mutableStateOf(emptyMap<String, DownloadStatus>())
+        fun reveal(label: Int) {
+            composeRule
+                .onNodeWithTag("detail_content_list")
+                .performScrollToNode(hasText(context.getString(label)))
+        }
+        fun click(label: Int) = composeRule.onNodeWithText(context.getString(label)).performClick()
+
+        try {
+            runBlocking {
+                dao.putProfile(profile)
+                runtime.connection.selectProfile(profile.id)
+                runtime.connection.setModeAndAwait(ConnectionMode.AUTOMATIC)
+                runtime.connection.state.first { it.profile == profile.id }
+            }
+            composeRule.setContent {
+                ZenStreamTheme {
+                    CompositionLocalProvider(
+                        LocalDownloadUi provides actions,
+                        LocalDownloadStatuses provides statuses,
+                    ) {
+                        DetailContent(
+                            data = data,
+                            session = session,
+                            padding = PaddingValues(),
+                            actionBusy = false,
+                            actionError = false,
+                            onPlay = {},
+                            onOpenItem = {},
+                            onSelectSeason = {},
+                            onTogglePlayed = {},
+                            onToggleFavorite = {},
+                        )
+                    }
+                }
+            }
+            reveal(R.string.episodes_label)
+            composeRule.waitUntil(5000) {
+                composeRule
+                    .onAllNodesWithText(context.getString(R.string.offline_download_season))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            click(R.string.offline_download_season)
+            assertEquals(firstSeason.id, requested.single().id)
+
+            composeRule.runOnIdle { statuses = mapOf("ep1" to DownloadStatus.Saved) }
+            click(R.string.offline_download_missing_episodes)
+            assertEquals(listOf(firstSeason.id, firstSeason.id), requested.map { it.id })
+
+            runBlocking {
+                dao.putSelection(selection.copy(state = "queued"))
+                dao.putTransfer(
+                    OfflineTransfer(
+                        profile.id,
+                        "transfer",
+                        selection.id,
+                        "ep2",
+                        "{}",
+                        state = "transferring",
+                    )
+                )
+            }
+            composeRule.waitUntil(5000) {
+                composeRule
+                    .onAllNodesWithText(context.getString(R.string.offline_season_download_active))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            click(R.string.offline_season_download_active)
+            assertEquals(2, requested.size)
+
+            runBlocking {
+                dao.putTransfer(
+                    OfflineTransfer(
+                        profile.id,
+                        "transfer",
+                        selection.id,
+                        "ep2",
+                        "{}",
+                        state = "complete",
+                    )
+                )
+            }
+            composeRule.runOnIdle { statuses = statuses + ("ep2" to DownloadStatus.Saved) }
+            composeRule.waitUntil(5000) {
+                composeRule
+                    .onAllNodesWithText(context.getString(R.string.offline_saved_badge))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            composeRule.runOnIdle {
+                data =
+                    data.copy(
+                        seasons = listOf(firstSeason, secondSeason),
+                        selectedSeasonId = secondSeason.id,
+                        episodes = listOf(MediaItem("ep3", "Third")),
+                    )
+            }
+            reveal(R.string.episodes_label)
+            composeRule.waitUntil(5000) {
+                composeRule
+                    .onAllNodesWithText(context.getString(R.string.offline_download_season))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            click(R.string.offline_download_season)
+            assertEquals(secondSeason.id, requested.last().id)
+        } finally {
+            runBlocking {
+                runtime.connection.selectProfile(previous.profile)
+                runtime.connection.setModeAndAwait(previous.mode)
+                dao.deleteSelectionTransfers(profile.id, selection.id)
+                dao.deleteSelection(profile.id, selection.id)
+                dao.deleteProfileRecord(profile.id)
+            }
+        }
     }
 
     @Test

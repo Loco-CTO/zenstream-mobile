@@ -7,6 +7,27 @@ import org.junit.Test
 
 class DownloadOptionsTest {
     @Test
+    fun seasonDownloadActivityDistinguishesActivePausedAndFinishedTransfers() {
+        assertEquals(SeasonDownloadActivity.Active, seasonDownloadActivity(listOf("enumerating")))
+        assertEquals(
+            SeasonDownloadActivity.Active,
+            seasonDownloadActivity(listOf("complete", "queued")),
+        )
+        assertEquals(
+            SeasonDownloadActivity.Active,
+            seasonDownloadActivity(listOf("paused", "transferring")),
+        )
+        assertEquals(
+            SeasonDownloadActivity.Paused,
+            seasonDownloadActivity(listOf("complete", "paused_ready")),
+        )
+        assertEquals(
+            SeasonDownloadActivity.Idle,
+            seasonDownloadActivity(listOf("complete", "cancelled", "failed")),
+        )
+    }
+
+    @Test
     fun missingMemberReuseRequiresTheSameTrackAndLanguageChoices() {
         val previous =
             JSONObject()

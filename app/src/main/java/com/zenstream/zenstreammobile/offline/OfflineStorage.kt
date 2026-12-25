@@ -306,6 +306,7 @@ class OfflineStorage(
         id: String,
         transferId: String,
         digest: String,
+        preserveDownloadOptions: Boolean = false,
     ): Boolean =
         withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -321,21 +322,14 @@ class OfflineStorage(
                 )
                     return@withLock false
                 check(dao.profile(profile)?.locked == false)
-                complete(
-                    existing.copy(
-                        state = "complete",
-                        descriptor =
-                            JSONObject(existing.descriptor)
-                                .put(
-                                    "downloadOptions",
-                                    JSONObject(
-                                        requireNotNull(dao.transfer(profile, transferId)).options
-                                    ),
-                                )
-                                .toString(),
-                    ),
-                    requireNotNull(dao.transfer(profile, transferId)),
-                )
+                val transfer = requireNotNull(dao.transfer(profile, transferId))
+                val descriptor =
+                    if (preserveDownloadOptions) existing.descriptor
+                    else
+                        JSONObject(existing.descriptor)
+                            .put("downloadOptions", JSONObject(transfer.options))
+                            .toString()
+                complete(existing.copy(state = "complete", descriptor = descriptor), transfer)
                 true
             }
         }
