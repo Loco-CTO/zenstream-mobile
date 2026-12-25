@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,10 +19,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
+import com.zenstream.zenstreammobile.offline.Availability
+import com.zenstream.zenstreammobile.offline.ConnectionMode
+import com.zenstream.zenstreammobile.offline.ConnectionState
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,6 +77,98 @@ class MainTopBarTest {
             .assertIsDisplayed()
             .performClick()
         assertTrue(searchClicked)
+    }
+
+    @Test
+    fun explicitOfflineStatusOffersReconnectAndLeavesOnlineActionsAvailable() {
+        val connection = mutableStateOf(ConnectionState(initialized = true, profile = "test"))
+        var reconnects = 0
+        var searches = 0
+        var notifications = 0
+        composeRule.setContent {
+            ZenStreamTheme {
+                MainTopBar(
+                    connection = connection.value,
+                    onReconnect = { reconnects++ },
+                    showSearchAction = true,
+                    onSearch = { searches++ },
+                    onNotifications = { notifications++ },
+                )
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val offline = composeRule.onNodeWithText(context.getString(R.string.offline_mode_label))
+        offline.assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            connection.value =
+                connection.value.copy(
+                    mode = ConnectionMode.OFFLINE,
+                    availability = Availability.UNAVAILABLE,
+                )
+        }
+        offline.assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.offline_go_online)).performClick()
+        assertEquals(1, reconnects)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.search)).performClick()
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.notifications))
+            .performClick()
+        assertEquals(1, searches)
+        assertEquals(1, notifications)
+
+        composeRule.runOnIdle {
+            connection.value = connection.value.copy(mode = ConnectionMode.AUTOMATIC)
+        }
+        offline.assertDoesNotExist()
+    }
+
+    @Test
+    fun serverOutageNoticeCanBeDismissedAndDoesNotBlockNavigation() {
+        val showing = mutableStateOf(true)
+        var navigations = 0
+        var offlineActions = 0
+        composeRule.setContent {
+            ZenStreamTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Button(
+                        onClick = { navigations++ },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        Text("Other destination")
+                    }
+                    if (showing.value) {
+                        ServerOutageNotice(
+                            canWorkOffline = true,
+                            onAction = {
+                                offlineActions++
+                                showing.value = false
+                            },
+                            onDismiss = { showing.value = false },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
+                }
+            }
+        }
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val message =
+            composeRule.onNodeWithText(context.getString(R.string.offline_unreachable_label))
+        message.assertIsDisplayed()
+        composeRule.onNodeWithText("Other destination").performClick()
+        assertEquals(1, navigations)
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.toast_dismiss))
+            .performClick()
+        message.assertDoesNotExist()
+        assertEquals(0, offlineActions)
+
+        composeRule.runOnIdle { showing.value = true }
+        composeRule.onNodeWithText(context.getString(R.string.offline_choose_local)).performClick()
+        assertEquals(1, offlineActions)
+        message.assertDoesNotExist()
     }
 
     @Test
