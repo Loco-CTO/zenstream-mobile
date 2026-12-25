@@ -73,6 +73,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +89,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.composables.icons.lucide.R as LucideR
+import com.zenstream.zenstreammobile.BuildConfig
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.audio.AudioCommandResult
 import com.zenstream.zenstreammobile.audio.AudioPlayerCoordinator
@@ -455,12 +459,7 @@ fun ZenStreamApp(
         UpdateAvailableDialog(
             update = update,
             onDismiss = appViewModel::dismissAvailableUpdate,
-            onOpenRelease = {
-                appViewModel.dismissAvailableUpdate()
-                if (!openReleasePage(context, update.releaseNotesUrl)) {
-                    openReleasePage(context, update.releaseUrl)
-                }
-            },
+            onOpenPage = { url -> openReleasePage(context, url) },
         )
     }
 
@@ -528,20 +527,46 @@ internal fun openReleasePage(context: Context, url: String): Boolean {
 internal fun UpdateAvailableDialog(
     update: AppUpdate,
     onDismiss: () -> Unit,
-    onOpenRelease: () -> Unit,
+    onOpenPage: (String) -> Boolean,
 ) {
+    var browserUnavailable by remember(update) { mutableStateOf(false) }
+
+    fun reportOpen(opened: Boolean) {
+        if (opened) onDismiss() else browserUnavailable = true
+    }
+
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.update_available_title)) },
-        text = { Text(stringResource(R.string.update_available_message, update.version)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.update_available_message, update.version))
+                Text(stringResource(R.string.settings_version_value, BuildConfig.ZENSTREAM_VERSION))
+                if (browserUnavailable) {
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.update_browser_unavailable),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
         confirmButton = {
-            PrimaryDialogButton(onClick = onOpenRelease) {
+            PrimaryDialogButton(
+                onClick = {
+                    reportOpen(onOpenPage(update.releaseNotesUrl) || onOpenPage(update.releaseUrl))
+                }
+            ) {
                 Text(stringResource(R.string.update_open_release))
             }
         },
         dismissButton = {
             SecondaryDialogButton(onClick = onDismiss) {
                 Text(stringResource(R.string.update_not_now))
+            }
+            SecondaryDialogButton(onClick = { reportOpen(onOpenPage(update.releaseUrl)) }) {
+                Text(stringResource(R.string.update_open_github))
             }
         },
     )

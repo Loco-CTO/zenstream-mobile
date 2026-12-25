@@ -37,6 +37,48 @@ class AppUpdateTest {
     }
 
     @Test
+    fun missingReleasePageUsesTheSelectedTagRatherThanAGenericReleasePath() {
+        val body =
+            releaseJson()
+                .replace(
+                    "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/v$RELEASE_VERSION",
+                    "",
+                )
+
+        val update = checkNotNull(parseLatestReleaseUpdate(body, INSTALLED_VERSION))
+
+        assertEquals(
+            "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/v$RELEASE_VERSION",
+            update.releaseUrl,
+        )
+    }
+
+    @Test
+    fun previewIgnoresAnApkLinkServingADifferentReleaseTag() {
+        val tag = "v1.2.0-rc.4"
+        val body =
+            releaseJson(tag)
+                .replace(
+                    "/releases/download/$tag/",
+                    "/releases/download/v1.2.0-rc.3/",
+                )
+
+        assertNull(parsePreviewReleaseUpdate("[$body]", INSTALLED_CANDIDATE, PREVIEW_COMMIT))
+    }
+
+    @Test
+    fun releaseNotesCannotPointAtADifferentReleaseFromTheSelectedApk() {
+        val body = releaseJson().replace("/releases/tag/v$RELEASE_VERSION", "/releases/latest")
+
+        val update = checkNotNull(parseLatestReleaseUpdate(body, INSTALLED_VERSION))
+
+        assertEquals(
+            "https://github.com/Loco-CTO/zenstream-mobile/releases/tag/v$RELEASE_VERSION",
+            update.releaseUrl,
+        )
+    }
+
+    @Test
     fun startupUpdateCheckTreatsNetworkFailureAsNoUpdate() = runTest {
         val updateSource =
             object : UpdateSource {
