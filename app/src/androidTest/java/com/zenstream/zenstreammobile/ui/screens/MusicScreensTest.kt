@@ -2,6 +2,7 @@ package com.zenstream.zenstreammobile.ui.screens
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
@@ -101,7 +102,7 @@ class MusicScreensTest {
                         SideEffect { playlistRequests = openRequest }
                         if (showTrigger) Text("Inline playlist control")
                     },
-                    modifier = Modifier.width(width.value),
+                    modifier = Modifier.requiredWidth(width.value),
                 )
             }
         }
