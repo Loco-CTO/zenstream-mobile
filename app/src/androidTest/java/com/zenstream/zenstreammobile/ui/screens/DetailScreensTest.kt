@@ -16,8 +16,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -260,13 +262,16 @@ class DetailScreensTest {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.onNodeWithText(context.getString(R.string.season_number, 1)).performClick()
+        val selectedSeason = hasAnyAncestor(isSelected())
         composeRule
-            .onAllNodesWithContentDescription(context.getString(R.string.mark_watched))
-            .get(1)
+            .onNode(
+                hasContentDescription(context.getString(R.string.mark_watched)) and selectedSeason
+            )
             .performClick()
         composeRule
-            .onAllNodesWithContentDescription(context.getString(R.string.add_favorite))
-            .get(1)
+            .onNode(
+                hasContentDescription(context.getString(R.string.add_favorite)) and selectedSeason
+            )
             .performClick()
 
         assertEquals(listOf("season"), toggledPlayed)

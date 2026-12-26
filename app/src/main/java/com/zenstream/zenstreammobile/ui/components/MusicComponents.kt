@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -235,72 +237,91 @@ fun AudioTrackRow(
     onClick: (MediaItem) -> Unit,
     onFavorite: ((MediaItem) -> Unit)? = null,
     onArtistClick: ((String) -> Unit)? = null,
-    onAddToPlaylist: (@Composable () -> Unit)? = null,
+    onAddToPlaylist: (@Composable (showTrigger: Boolean, openRequest: Int) -> Unit)? = null,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
     val credits = artistCreditsForTrack(item)
-    Row(
+    BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onClick(item) }
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 8.dp, vertical = 7.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                item.name,
-                color = if (isCurrent) accentColor else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (credits.isNotEmpty()) {
-                val subtitle = buildAnnotatedString {
-                    credits.forEachIndexed { index, credit ->
-                        val artistId = credit.id
-                        if (artistId != null && onArtistClick != null) {
-                            withLink(
-                                LinkAnnotation.Clickable(artistId) { onArtistClick(artistId) }
-                            ) {
-                                append(credit.name)
-                            }
-                        } else {
-                            append(credit.name)
-                        }
-                        append(artistCreditSeparator(credits, index))
-                    }
-                }
+        val compact = maxWidth < 340.dp && onFavorite != null && onAddToPlaylist != null
+        var playlistPickerRequest by remember(item.id) { mutableStateOf(0) }
+        val favoriteLabel =
+            stringResource(if (item.favorite) R.string.remove_favorite else R.string.add_favorite)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    item.name,
+                    color = if (isCurrent) accentColor else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (credits.isNotEmpty()) {
+                    val subtitle = buildAnnotatedString {
+                        credits.forEachIndexed { index, credit ->
+                            val artistId = credit.id
+                            if (artistId != null && onArtistClick != null) {
+                                withLink(
+                                    LinkAnnotation.Clickable(artistId) { onArtistClick(artistId) }
+                                ) {
+                                    append(credit.name)
+                                }
+                            } else {
+                                append(credit.name)
+                            }
+                            append(artistCreditSeparator(credits, index))
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-        }
-        com.zenstream.zenstreammobile.offline.DownloadButton(item, Modifier.size(48.dp))
-        if (onFavorite != null) {
-            IconButton(
-                onClick = { onFavorite(item) },
-                modifier = Modifier.size(44.dp),
-            ) {
-                Icon(
-                    painter = painterResource(LucideR.drawable.lucide_ic_heart),
-                    contentDescription =
-                        stringResource(
-                            if (item.favorite) R.string.remove_favorite else R.string.add_favorite
-                        ),
-                    modifier = Modifier.size(20.dp),
-                    tint = if (item.favorite) accentColor else MaterialTheme.colorScheme.onSurface,
-                )
+            com.zenstream.zenstreammobile.offline.DownloadButton(item, Modifier.size(48.dp))
+            if (onFavorite != null) {
+                if (compact) {
+                    DetailMoreMenu(stringResource(R.string.offline_actions_for, item.name)) {
+                        dismiss ->
+                        DropdownMenuItem(
+                            text = { Text(favoriteLabel) },
+                            onClick = {
+                                dismiss()
+                                onFavorite(item)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.add_to_playlist)) },
+                            onClick = {
+                                dismiss()
+                                playlistPickerRequest++
+                            },
+                        )
+                    }
+                } else {
+                    IconButton(onClick = { onFavorite(item) }, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            painter = painterResource(LucideR.drawable.lucide_ic_heart),
+                            contentDescription = favoriteLabel,
+                            modifier = Modifier.size(20.dp),
+                            tint =
+                                if (item.favorite) accentColor
+                                else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
-        }
-        if (onAddToPlaylist != null) {
-            onAddToPlaylist()
+            onAddToPlaylist?.invoke(!compact, playlistPickerRequest)
         }
     }
 }

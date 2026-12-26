@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -97,6 +99,7 @@ import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.DetailViewModel
 import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
+import com.zenstream.zenstreammobile.ui.components.DetailMoreMenu
 import com.zenstream.zenstreammobile.ui.components.ExpandableDescription
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaCard
@@ -966,7 +969,7 @@ private fun Metadata(item: MediaItem) {
 }
 
 @Composable
-private fun DetailActions(
+internal fun DetailActions(
     item: MediaItem,
     busy: Boolean,
     onPlay: () -> Unit,
@@ -978,69 +981,85 @@ private fun DetailActions(
         stringResource(if (item.played) R.string.mark_unwatched else R.string.mark_watched)
     val favoriteLabel =
         stringResource(if (item.favorite) R.string.remove_favorite else R.string.add_favorite)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(onClick = onPlay, enabled = !busy) {
-            Icon(
-                painterResource(LucideR.drawable.lucide_ic_play),
-                stringResource(R.string.play_description, item.name),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.play))
-        }
-        IconButton(
-            onClick = onTogglePlayed,
-            enabled = !busy,
-            modifier =
-                Modifier.semantics {
-                    contentDescription = watchedLabel
-                },
+    val followable = item.type == "Movie" || item.type == "Series"
+    val followingLabel =
+        stringResource(if (item.following == true) R.string.unfollow else R.string.follow)
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = MaterialTheme.colorScheme.onSurfaceVariant
+    val favoriteColor = if (item.favorite) active else inactive
+    val followingColor = if (item.following == true) active else inactive
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 360.dp
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = painterResource(LucideR.drawable.lucide_ic_check),
-                null,
-                tint =
-                    if (item.played) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconButton(
-            onClick = onToggleFavorite,
-            enabled = !busy,
-            modifier =
-                Modifier.semantics {
-                    contentDescription = favoriteLabel
-                },
-        ) {
-            Icon(
-                painter = painterResource(LucideR.drawable.lucide_ic_heart),
-                null,
-                tint =
-                    if (item.favorite) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (item.type == "Movie" || item.type == "Series") {
-            val followingLabel =
-                stringResource(if (item.following == true) R.string.unfollow else R.string.follow)
-            IconButton(
-                onClick = onToggleFollowing,
-                enabled = !busy,
-                modifier =
-                    Modifier.semantics {
-                        contentDescription = followingLabel
-                    },
-            ) {
+            Button(onClick = onPlay, enabled = !busy) {
                 Icon(
-                    painter = painterResource(LucideR.drawable.lucide_ic_bookmark),
-                    contentDescription = null,
-                    tint =
-                        if (item.following == true) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    painterResource(LucideR.drawable.lucide_ic_play),
+                    stringResource(R.string.play_description, item.name),
                 )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.play))
+            }
+            IconButton(onClick = onTogglePlayed, enabled = !busy) {
+                Icon(
+                    painterResource(LucideR.drawable.lucide_ic_check),
+                    watchedLabel,
+                    tint = if (item.played) active else inactive,
+                )
+            }
+            if (compact) {
+                DetailMoreMenu(stringResource(R.string.show_more), enabled = !busy) { dismiss ->
+                    DropdownMenuItem(
+                        text = { Text(favoriteLabel) },
+                        leadingIcon = {
+                            Icon(
+                                painterResource(LucideR.drawable.lucide_ic_heart),
+                                null,
+                                tint = favoriteColor,
+                            )
+                        },
+                        onClick = {
+                            dismiss()
+                            onToggleFavorite()
+                        },
+                    )
+                    if (followable) {
+                        DropdownMenuItem(
+                            text = { Text(followingLabel) },
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(LucideR.drawable.lucide_ic_bookmark),
+                                    null,
+                                    tint = followingColor,
+                                )
+                            },
+                            onClick = {
+                                dismiss()
+                                onToggleFollowing()
+                            },
+                        )
+                    }
+                }
+            } else {
+                IconButton(onClick = onToggleFavorite, enabled = !busy) {
+                    Icon(
+                        painterResource(LucideR.drawable.lucide_ic_heart),
+                        favoriteLabel,
+                        tint = favoriteColor,
+                    )
+                }
+                if (followable) {
+                    IconButton(onClick = onToggleFollowing, enabled = !busy) {
+                        Icon(
+                            painterResource(LucideR.drawable.lucide_ic_bookmark),
+                            followingLabel,
+                            tint = followingColor,
+                        )
+                    }
+                }
             }
         }
     }
