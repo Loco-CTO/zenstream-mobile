@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,7 +65,8 @@ internal fun ServerOutageNotice(
                 .statusBarsPadding()
                 .padding(start = 12.dp, end = 12.dp, top = 64.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-        actionOnNewLine = LocalDensity.current.fontScale >= 1.3f,
+        // Keep the action visible and tappable alongside the dismiss button.
+        actionOnNewLine = true,
         action = {
             TextButton(
                 onClick = onAction,

@@ -15,12 +15,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
@@ -125,6 +127,27 @@ class MainTopBarTest {
     }
 
     @Test
+    fun freshOutageNoticeInvokesOfflineAction() {
+        var actions = 0
+        composeRule.setContent {
+            ZenStreamTheme {
+                Box(Modifier.fillMaxSize()) {
+                    ServerOutageNotice(
+                        canWorkOffline = true,
+                        onAction = { actions++ },
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule
+            .onNodeWithText(context.getString(R.string.offline_choose_local))
+            .performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(1, actions) }
+    }
+
+    @Test
     fun serverOutageNoticeCanBeDismissedAndDoesNotBlockNavigation() {
         val showing = mutableStateOf(true)
         var navigations = 0
@@ -157,17 +180,19 @@ class MainTopBarTest {
         val message =
             composeRule.onNodeWithText(context.getString(R.string.offline_unreachable_label))
         message.assertIsDisplayed()
-        composeRule.onNodeWithText("Other destination").performClick()
+        composeRule.onNodeWithText("Other destination").performTouchInput { click() }
         assertEquals(1, navigations)
         composeRule
             .onNodeWithContentDescription(context.getString(R.string.toast_dismiss))
-            .performClick()
+            .performTouchInput { click() }
         message.assertDoesNotExist()
         assertEquals(0, offlineActions)
 
         composeRule.runOnIdle { showing.value = true }
-        composeRule.onNodeWithText(context.getString(R.string.offline_choose_local)).performClick()
-        assertEquals(1, offlineActions)
+        composeRule
+            .onNodeWithText(context.getString(R.string.offline_choose_local))
+            .performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(1, offlineActions) }
         message.assertDoesNotExist()
     }
 
