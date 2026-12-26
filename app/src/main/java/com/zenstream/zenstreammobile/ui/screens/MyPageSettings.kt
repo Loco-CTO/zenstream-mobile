@@ -488,7 +488,10 @@ internal fun MyPageSettingsContent(
 }
 
 @Composable
-internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Unit) {
+internal fun MyPageSettingsFooter(
+    onLogout: (keepDownloadsLocked: Boolean) -> Unit,
+    serverUrl: String? = null,
+) {
     var logoutConfirmationOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -502,6 +505,7 @@ internal fun MyPageSettingsFooter(onLogout: (keepDownloadsLocked: Boolean) -> Un
         ) {
             Text(stringResource(R.string.logout))
         }
+        ConnectionDiagnosticsAction(serverUrl = serverUrl)
         Text(
             text = stringResource(R.string.settings_version_value, BuildConfig.ZENSTREAM_VERSION),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

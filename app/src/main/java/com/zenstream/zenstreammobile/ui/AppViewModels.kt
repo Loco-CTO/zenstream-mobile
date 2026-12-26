@@ -657,7 +657,11 @@ internal constructor(
     class Factory(private val repository: CatalogRepository) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            LoginViewModel { username, password -> repository.authenticate(username, password) }
+            LoginViewModel { username, password ->
+                AuthLifecycleLog.event("login_started")
+                repository.authenticate(username, password)
+                AuthLifecycleLog.event("login_succeeded")
+            }
                 as T
     }
 }

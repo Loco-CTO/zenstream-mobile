@@ -37,6 +37,7 @@ internal object AuthLifecycleLog {
         errorType: String? = null,
         detail: String? = null,
     ) {
+        authDiagnosticEvent(name, statusCode, detail)?.let(connectionDiagnostics::record)
         val host =
             session
                 ?.serverUrl

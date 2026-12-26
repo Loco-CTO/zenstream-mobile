@@ -57,8 +57,36 @@ class OrchestratorApi(
             }
         }
 
-    suspend fun fetchConfig(orchestratorUrl: String) =
-        parseProxyConfig(fetchConfigBody(orchestratorUrl, timeoutMillis = 10_000))
+    suspend fun fetchConfig(orchestratorUrl: String) {
+        val stage = DiagnosticStage.SERVER_CHECK
+        connectionDiagnostics.record(ConnectionDiagnosticEvent(stage, DiagnosticOutcome.STARTED))
+        var apiVersion: Int? = null
+        try {
+            val config = JSONObject(fetchConfigBody(orchestratorUrl, timeoutMillis = 10_000))
+            apiVersion = config.optInt("apiVersion", 0).takeIf { it > 0 }
+            validateCatalogCapability(config)
+            connectionDiagnostics.record(
+                ConnectionDiagnosticEvent(
+                    stage,
+                    DiagnosticOutcome.SUCCEEDED,
+                    apiVersion = apiVersion,
+                )
+            )
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            connectionDiagnostics.record(
+                ConnectionDiagnosticEvent(
+                    stage,
+                    DiagnosticOutcome.FAILED,
+                    failure = connectionFailure(error),
+                    statusCode = (error as? OrchestratorException)?.statusCode,
+                    apiVersion = apiVersion,
+                )
+            )
+            throw error
+        }
+    }
 
     suspend fun fetchAudioStreamingProfiles(orchestratorUrl: String): Set<String> =
         parseAudioStreamingProfiles(JSONObject(fetchConfigBody(orchestratorUrl)))
@@ -303,8 +331,10 @@ private fun parsePlaybackPreference(value: JSONObject): PlaybackPreference {
 internal class UnsupportedServerCapabilitiesException :
     IllegalStateException("Orchestrator does not support the catalog")
 
-fun parseProxyConfig(body: String) {
-    val catalog = JSONObject(body).opt("catalog")
+fun parseProxyConfig(body: String) = validateCatalogCapability(JSONObject(body))
+
+private fun validateCatalogCapability(config: JSONObject) {
+    val catalog = config.opt("catalog")
     if (catalog != null && catalog !is Boolean) {
         throw JSONException("Invalid catalog capability")
     }
