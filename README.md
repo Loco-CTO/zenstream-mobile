@@ -80,8 +80,9 @@ Install a local debug build on a connected device or emulator with:
 
 ## Troubleshooting
 
-- For an Android emulator connecting to an Orchestrator running on the host, use `http://10.0.2.2:<port>` and ensure the server is bound to an address the emulator can reach.
-- For a physical device, use the host computer's LAN address instead of `127.0.0.1`, and allow the port through the firewall.
+- Open **Connection diagnostics** from server setup, sign-in or the Settings footer. **Test server connection** checks compatibility with the current address without applying it or changing account data. **Copy diagnostics** includes recent connection stages, supported failure categories and device context. The app keeps at most twelve events in memory for up to thirty minutes.
+- Use an HTTPS server URL with a certificate trusted by Android for public and LAN deployments of the signed app. A trusted HTTPS reverse proxy can serve an Orchestrator that is listening on HTTP behind the proxy. For a physical device, use a hostname or address the device can reach and allow that port through the firewall. Grant local network access when Android requests it for a LAN server. The app uses Android's standard certificate validation and cleartext rules.
+- Debug builds allow HTTP for local development. For an emulator reaching an Orchestrator on the host, use `http://10.0.2.2:<port>` and bind the server to an address the emulator can reach. A successful debug HTTP connection does not verify signed-app LAN compatibility.
 - If a release build fails, verify the four `ANDROID_RELEASE_*` signing settings and the keystore path.
 
 ## Releases

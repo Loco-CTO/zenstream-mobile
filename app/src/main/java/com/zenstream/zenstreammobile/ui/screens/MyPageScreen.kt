@@ -305,7 +305,9 @@ fun MyPageScreen(
                     item {
                         MyPageSettingsTabs(onOpenSection = { settingsSection = it })
                     }
-                    item { MyPageSettingsFooter(onLogout = onLogout) }
+                    item {
+                        MyPageSettingsFooter(onLogout = onLogout, serverUrl = session.serverUrl)
+                    }
                 } else {
                     item {
                         MyPageSectionHeader(
