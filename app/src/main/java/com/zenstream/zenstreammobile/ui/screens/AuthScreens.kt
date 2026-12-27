@@ -129,7 +129,7 @@ fun ServerSetupScreen(
                 errorResource = null
                 localNetworkPermissionDenied = false
             },
-            label = { Text(stringResource(R.string.orchestrator_url)) },
+            label = { Text(stringResource(R.string.server_url)) },
             placeholder = { Text(stringResource(R.string.server_url_hint)) },
             singleLine = true,
             keyboardOptions =
