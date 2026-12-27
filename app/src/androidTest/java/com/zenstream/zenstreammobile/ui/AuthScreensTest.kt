@@ -94,6 +94,24 @@ class AuthScreensTest {
     }
 
     @Test
+    fun serverSetupOpensDiagnosticsWithoutApplyingTheAddress() {
+        val privateAddress = "https://private.example.test"
+        var validated = false
+        composeRule.setContent {
+            ZenStreamTheme {
+                ServerSetupScreen(initialServerUrl = privateAddress) { validated = true }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.onNodeWithText(context.getString(R.string.connect_diagnostics)).performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.diagnostics_privacy))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.diagnostics_copy)).assertExists()
+        composeRule.runOnIdle { assertFalse(validated) }
+    }
+
+    @Test
     fun serverSetupRestoresPreviouslyEnteredAddress() {
         composeRule.setContent {
             ZenStreamTheme {

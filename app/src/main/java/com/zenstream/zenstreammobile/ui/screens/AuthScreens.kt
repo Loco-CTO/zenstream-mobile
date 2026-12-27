@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,7 +51,11 @@ import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.AuthLifecycleLog
 import com.zenstream.zenstreammobile.data.CatalogRepository
+import com.zenstream.zenstreammobile.data.ConnectionDiagnosticEvent
+import com.zenstream.zenstreammobile.data.DiagnosticOutcome
+import com.zenstream.zenstreammobile.data.DiagnosticStage
 import com.zenstream.zenstreammobile.data.OrchestratorException
+import com.zenstream.zenstreammobile.data.connectionDiagnostics
 import com.zenstream.zenstreammobile.data.connectionFailure
 import com.zenstream.zenstreammobile.data.normalizeServerUrl
 import com.zenstream.zenstreammobile.data.serverRequiresLocalNetworkPermission
@@ -163,6 +169,13 @@ fun ServerSetupScreen(
                                     validate(normalizedServer)
                                 }
                             } else {
+                                connectionDiagnostics.record(
+                                    ConnectionDiagnosticEvent(
+                                        DiagnosticStage.SERVER_CHECK,
+                                        DiagnosticOutcome.FAILED,
+                                        localNetworkPermissionMissing = true,
+                                    )
+                                )
                                 localNetworkPermissionDenied = true
                                 errorResource = R.string.local_network_permission_denied
                                 busy = false
@@ -185,6 +198,7 @@ fun ServerSetupScreen(
                 Text(stringResource(R.string.local_network_permission_open_settings))
             }
         }
+        ConnectionDiagnosticsAction(serverUrl = server)
         if (onCancel != null) {
             TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.cancel))
@@ -266,6 +280,8 @@ fun LoginScreen(repository: CatalogRepository, onChangeServer: () -> Unit) {
         ) {
             Text(stringResource(R.string.change_server))
         }
+        val serverUrl by repository.serverUrl.collectAsStateWithLifecycle(initialValue = null)
+        ConnectionDiagnosticsAction(serverUrl = serverUrl)
         com.zenstream.zenstreammobile.offline.LocalDownloadUi.current?.let { downloads ->
             TextButton(onClick = downloads.openDownloads, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.offline_downloads))
@@ -299,7 +315,7 @@ private fun AuthContainer(content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 480.dp),
+            modifier = Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
