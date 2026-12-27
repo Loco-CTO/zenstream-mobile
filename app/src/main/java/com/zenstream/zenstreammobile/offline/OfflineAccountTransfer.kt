@@ -4,6 +4,7 @@ import android.system.Os
 import android.system.OsConstants
 import androidx.room.withTransaction
 import java.io.File
+import java.io.FileOutputStream
 import org.json.JSONObject
 
 /** Device-specific data from the authenticated server's committed transfer receipt. */
@@ -311,10 +312,26 @@ internal class OfflineAccountTransfer(
             )
         } else {
             check(parent.isDirectory || parent.mkdirs())
-            // Both profiles live under the same app-private directory. Link without overwriting.
-            Os.link(source.path, destination.path)
+            // Android app storage can deny hard links. Publish only a complete, verified copy.
+            val temporary = File(parent, "${destination.name}.account-transfer-part")
+            check(!temporary.exists() || temporary.delete())
+            try {
+                FileOutputStream(temporary).use { output ->
+                    source.inputStream().use { it.copyTo(output) }
+                    output.fd.sync()
+                }
+                check(temporary.length() == source.length() && sha256(temporary) == digest) {
+                    "The copied offline download failed its integrity check."
+                }
+                check(!destination.exists()) {
+                    "The destination offline file changed during recovery."
+                }
+                Os.rename(temporary.path, destination.path)
+            } finally {
+                temporary.delete()
+            }
         }
-        // An interrupted attempt can leave a verified link before syncing its directory.
+        // An interrupted attempt can leave a verified copy before syncing its directory.
         syncDirectory(parent)
         syncDirectory(requireNotNull(parent.parentFile))
         syncDirectory(paths.root)

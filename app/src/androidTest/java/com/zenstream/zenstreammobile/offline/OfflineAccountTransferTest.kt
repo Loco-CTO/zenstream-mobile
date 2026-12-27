@@ -200,7 +200,19 @@ class OfflineAccountTransferTest {
                 "CREATE TRIGGER fail_receipt BEFORE INSERT ON offline_account_transfer_receipts BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
             )
             val interrupted = runCatching { storage.recoverAccountTransfer(plan) {} }
-            assertTrue(interrupted.exceptionOrNull() is SQLiteConstraintException)
+            val failure =
+                requireNotNull(interrupted.exceptionOrNull()) {
+                    "Recovery committed despite the injected receipt-write failure."
+                }
+            if (
+                failure !is SQLiteConstraintException ||
+                    failure.message?.contains("injected failure") != true
+            ) {
+                throw AssertionError(
+                    "Recovery failed before the injected receipt-write failure.",
+                    failure,
+                )
+            }
             assertNull(dao.accountTransferReceipt(plan.operationId))
             assertNotNull(dao.accountStage(plan.operationId))
             assertNotNull(dao.asset(source, sourceId))
