@@ -71,7 +71,11 @@ class OfflineMigrationTest {
             assertEquals(42L, profile?.nextSequence)
             assertEquals(3L, profile?.historyEpoch)
             assertEquals(4L, profile?.privacyEpoch)
-            assertEquals(9, current.openHelper.readableDatabase.version)
+            assertEquals(10, current.openHelper.readableDatabase.version)
+            assertEquals(
+                emptyList<OfflineAccountStage>(),
+                current.offline().accountStagesForProfile("p"),
+            )
             assertFalse(current.offline().isRetiredProfile("p"))
             current
                 .offline()
