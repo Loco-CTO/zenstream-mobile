@@ -94,6 +94,7 @@ import com.zenstream.zenstreammobile.model.MediaSource
 import com.zenstream.zenstreammobile.model.MediaStream
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
+import com.zenstream.zenstreammobile.offline.SeasonDownloadAction
 import com.zenstream.zenstreammobile.ui.DetailViewModel
 import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
@@ -1091,6 +1092,9 @@ private fun EpisodeSection(
                 onToggleSeasonPlayed = onToggleSeasonPlayed,
                 onToggleSeasonFavorite = onToggleSeasonFavorite,
             )
+        }
+        if (selected != null && !loading) {
+            SeasonDownloadAction(selected, data.episodes)
         }
     }
     Spacer(Modifier.height(4.dp))

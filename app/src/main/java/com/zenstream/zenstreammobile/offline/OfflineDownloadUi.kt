@@ -169,6 +169,57 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun SeasonDownloadAction(season: MediaItem, episodes: List<MediaItem>) {
+    val actions = LocalDownloadUi.current ?: return
+    val statuses = LocalDownloadStatuses.current ?: return
+    val connection by actions.runtime.connection.state.collectAsState()
+    val profile = connection.profile
+    val activity =
+        if (profile == null) SeasonDownloadActivity.Idle
+        else
+            key(actions.runtime, profile, season.id) {
+                val states by
+                    remember {
+                            actions.runtime.database
+                                .offline()
+                                .seasonDownloadStates(profile, season.id)
+                        }
+                        .collectAsState(initial = null)
+                states?.let(::seasonDownloadActivity)
+            } ?: return
+    val online = connection.mode != ConnectionMode.OFFLINE
+    val status = statuses[season.id]
+    val savedEpisodes = episodes.count { statuses[it.id] == DownloadStatus.Saved }
+    val allEpisodesSaved =
+        online &&
+            status != DownloadStatus.Partial &&
+            episodes.isNotEmpty() &&
+            savedEpisodes == episodes.size
+    val hasSavedEpisodes = status != null || savedEpisodes > 0
+    val manage =
+        activity != SeasonDownloadActivity.Idle || allEpisodesSaved || (!online && hasSavedEpisodes)
+    val label =
+        when {
+            activity == SeasonDownloadActivity.Active -> R.string.offline_season_download_active
+            activity == SeasonDownloadActivity.Paused -> R.string.offline_paused
+            allEpisodesSaved -> R.string.offline_saved_badge
+            !online -> status?.label ?: R.string.offline_contains_downloads
+            hasSavedEpisodes -> R.string.offline_download_missing_episodes
+            else -> R.string.offline_download_season
+        }
+    if (!manage && (!online || episodes.isEmpty())) return
+    TextButton(
+        onClick = {
+            if (manage) actions.openDownloads()
+            else actions.request(DownloadSpec(season.id, season.name, type = "Season"))
+        },
+        enabled = manage || connection.authentication != OnlineAuthentication.NEEDS_SIGN_IN,
+    ) {
+        Text(stringResource(label))
+    }
+}
+
+@Composable
 internal fun DownloadedBadge(itemId: String, modifier: Modifier = Modifier) {
     val status = LocalDownloadStatuses.current?.get(itemId) ?: return
     CardBadgeSurface(modifier) {

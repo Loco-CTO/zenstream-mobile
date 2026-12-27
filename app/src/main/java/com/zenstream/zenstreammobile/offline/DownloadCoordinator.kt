@@ -277,12 +277,25 @@ class DownloadCoordinator(
             if (requestedOptions.optBoolean("skipExisting")) {
                 for (asset in dao.playable(profile.id, original.item)) {
                     val savedOptions = JSONObject(asset.descriptor).optJSONObject("downloadOptions")
+                    val preserveSavedQuality = requestedOptions.optBoolean("preserveSavedQuality")
                     if (
-                        asset.quality != requestedOptions.optString("profile", "original") ||
-                            !sameDownloadChoices(requestedOptions, savedOptions ?: JSONObject())
+                        !preserveSavedQuality &&
+                            (asset.quality != requestedOptions.optString("profile", "original") ||
+                                !sameDownloadChoices(
+                                    requestedOptions,
+                                    savedOptions ?: JSONObject(),
+                                ))
                     )
                         continue
-                    if (storage.adoptCompleted(profile.id, asset.id, original.id, asset.sha256)) {
+                    if (
+                        storage.adoptCompleted(
+                            profile.id,
+                            asset.id,
+                            original.id,
+                            asset.sha256,
+                            preserveDownloadOptions = preserveSavedQuality,
+                        )
+                    ) {
                         return
                     }
                 }
