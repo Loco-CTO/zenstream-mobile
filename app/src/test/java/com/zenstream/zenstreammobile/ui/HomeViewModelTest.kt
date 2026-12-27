@@ -8,6 +8,7 @@ import com.zenstream.zenstreammobile.model.LibraryData
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.MediaRow
 import com.zenstream.zenstreammobile.model.RowTitle
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,6 +111,59 @@ class HomeViewModelTest {
             }
         )
         assertFalse(viewModel.uiState.value.error)
+    }
+
+    @Test
+    fun retryRecoversHomeAfterInitialAndForcedLoadFailures() = runTest {
+        val recoveredFeatured = CompletableDeferred<List<MediaItem>>()
+        var serverAvailable = false
+        var featuredAttempts = 0
+        fun <T> serverResponse(value: T): T {
+            if (!serverAvailable) throw IOException("Server unavailable")
+            return value
+        }
+
+        val source =
+            FakeHomeDataSource(
+                featuredRequest = {
+                    featuredAttempts++
+                    serverResponse(Unit)
+                    recoveredFeatured.await()
+                },
+                continueWatchingRequest = { serverResponse(emptyList()) },
+                nextUpRequest = { serverResponse(emptyList()) },
+                recommendationsRequest = { serverResponse(emptyList()) },
+                derivedRequest = { serverResponse(DerivedHomeData()) },
+                librariesRequest = { serverResponse(emptyList()) },
+            )
+        val viewModel = HomeViewModel(source, session)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.error)
+        assertEquals(1, featuredAttempts)
+
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.error)
+        assertEquals(2, featuredAttempts)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.error)
+        assertEquals(3, featuredAttempts)
+
+        serverAvailable = true
+        viewModel.load()
+        viewModel.load()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.loading)
+        assertFalse(viewModel.uiState.value.error)
+        assertEquals(4, featuredAttempts)
+
+        recoveredFeatured.complete(listOf(MediaItem("recovered", "Recovered")))
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.loading)
+        assertFalse(viewModel.uiState.value.error)
+        assertEquals("recovered", viewModel.uiState.value.data?.featured?.single()?.id)
     }
 
     @Test
