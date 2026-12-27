@@ -483,6 +483,12 @@ class CatalogRepository(
     suspend fun offlineSourceDetails(session: AuthSession, itemId: String): JSONObject =
         authenticatedCatalogRequest(session) { api.offlineSourceDetails(it, itemId) }
 
+    internal suspend fun offlineAccountTransferReceipt(
+        session: AuthSession,
+        operationId: String,
+    ): JSONObject =
+        authenticatedCatalogRequest(session) { api.offlineAccountTransferReceipt(it, operationId) }
+
     private val homeMutex = Mutex()
     private val interfaceLocaleMutex = Mutex()
     private val playbackPreferenceMutex = Mutex()

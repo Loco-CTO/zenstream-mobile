@@ -178,17 +178,30 @@ class OfflineCatalogRepository(
         val capabilities = capabilities(session)
         val instance = capabilities.getString("serverInstanceId")
         val id = OfflineProfile.identity(instance, session.userId)
-        val existing = dao.profile(id)
-        check(existing?.deletePending != true) {
-            "Offline downloads for this profile are being removed."
+        val profile = database.withTransaction {
+            check(!dao.isRetiredProfile(id)) {
+                "This offline profile was consolidated into another account."
+            }
+            val existing = dao.profile(id)
+            check(existing?.deletePending != true) {
+                "Offline downloads for this profile are being removed."
+            }
+            val discovered =
+                existing?.copy(
+                    serverUrl = session.serverUrl,
+                    displayName = session.username,
+                    locked = false,
+                )
+                    ?: OfflineProfile(
+                        id,
+                        instance,
+                        session.userId,
+                        session.serverUrl,
+                        session.username,
+                    )
+            dao.putProfile(discovered)
+            discovered
         }
-        val profile =
-            existing?.copy(
-                serverUrl = session.serverUrl,
-                displayName = session.username,
-                locked = false,
-            ) ?: OfflineProfile(id, instance, session.userId, session.serverUrl, session.username)
-        dao.putProfile(profile)
         return profile to capabilities
     }
 

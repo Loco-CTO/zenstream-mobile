@@ -16,6 +16,26 @@ private const val RUNNABLE_SELECTION =
 
 @Dao
 interface OfflineDao {
+    @Insert suspend fun insertAccountTransferReceipt(receipt: OfflineAccountTransferReceipt)
+
+    @Query("SELECT * FROM offline_account_transfer_receipts WHERE operationId=:operationId")
+    suspend fun accountTransferReceipt(operationId: String): OfflineAccountTransferReceipt?
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM offline_account_transfer_receipts WHERE sourceProfile=:profile)"
+    )
+    suspend fun isRetiredProfile(profile: String): Boolean
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM offline_transfers WHERE profile=:profile AND state NOT IN ('complete','cancelled'))"
+    )
+    suspend fun hasUnfinishedTransfer(profile: String): Boolean
+
+    @Query(
+        "SELECT * FROM offline_members WHERE profile=:profile AND selection=:selection ORDER BY ordinal,item"
+    )
+    suspend fun accountTransferMembers(profile: String, selection: String): List<OfflineMember>
+
     @Upsert suspend fun putAudioQueue(value: OfflineAudioQueue)
 
     @Query("SELECT * FROM offline_audio_queues WHERE profile=:profile")

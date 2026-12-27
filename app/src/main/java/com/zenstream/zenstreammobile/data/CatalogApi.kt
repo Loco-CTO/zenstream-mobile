@@ -1801,6 +1801,15 @@ class CatalogApi(
     internal suspend fun offlineSourceDetails(session: AuthSession, itemId: String): JSONObject =
         requestJson(session, "/api/playback/items/${android.net.Uri.encode(itemId)}/source")
 
+    internal suspend fun offlineAccountTransferReceipt(
+        session: AuthSession,
+        operationId: String,
+    ): JSONObject =
+        requestJson(
+            session,
+            "/api/account/consolidation-preparations/${android.net.Uri.encode(operationId)}/receipt",
+        )
+
     internal suspend fun offlineBinaryRequest(
         session: AuthSession,
         path: String,

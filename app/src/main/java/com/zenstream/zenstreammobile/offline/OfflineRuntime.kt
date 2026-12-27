@@ -537,6 +537,31 @@ class OfflineRuntime private constructor(context: Context) {
         if (selectedId != null) connection.selectProfile(selectedId)
     }
 
+    /** Only the authenticated receipt coordinator may call this after the server commits. */
+    internal suspend fun recoverAccountTransfer(
+        session: AuthSession,
+        plan: VerifiedOfflineAccountTransfer,
+    ): Boolean {
+        suspend fun requireDestination() {
+            requireCurrentSession(session)
+            check(session.userId == plan.destinationAccount)
+            check(session.serverUrl.trimEnd('/') == plan.serverUrl.trimEnd('/'))
+            check(sessionStore.deviceId() == plan.deviceId)
+        }
+        requireDestination()
+        val capabilities = catalog.capabilities(session)
+        check(capabilities.getString("serverInstanceId") == plan.serverInstance)
+        val receipt = network.offlineAccountTransferReceipt(session, plan.operationId)
+        check(
+            receipt.getInt("version") == 1 &&
+                receipt.getString("state") == "committed" &&
+                receipt.getString("operationId") == plan.operationId &&
+                receipt.getString("serverInstanceId") == plan.serverInstance &&
+                receipt.getString("destinationAccountId") == plan.destinationAccount
+        )
+        return storage.recoverAccountTransfer(plan, ::requireDestination)
+    }
+
     /**
      * Locks profiles for other accounts and unlocks only after capabilities authenticate this
      * identity.

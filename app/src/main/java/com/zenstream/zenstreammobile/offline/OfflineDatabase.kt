@@ -265,6 +265,18 @@ data class OfflineAudioQueue(
     val updatedAt: Long,
 )
 
+@Entity(
+    tableName = "offline_account_transfer_receipts",
+    indices = [Index(value = ["sourceProfile"], unique = true)],
+)
+data class OfflineAccountTransferReceipt(
+    @PrimaryKey val operationId: String,
+    val sourceProfile: String,
+    val destinationProfile: String,
+    val deviceId: String,
+    val reviewId: String,
+)
+
 @Database(
     entities =
         [
@@ -284,8 +296,9 @@ data class OfflineAudioQueue(
             OfflinePlaylistEntry::class,
             OfflineOperation::class,
             OfflineAudioQueue::class,
+            OfflineAccountTransferReceipt::class,
         ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class OfflineDatabase : RoomDatabase() {
@@ -380,6 +393,18 @@ abstract class OfflineDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_8_9 =
+            object : Migration(8, 9) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE offline_account_transfer_receipts (operationId TEXT NOT NULL, sourceProfile TEXT NOT NULL, destinationProfile TEXT NOT NULL, deviceId TEXT NOT NULL, reviewId TEXT NOT NULL, PRIMARY KEY(operationId))"
+                    )
+                    db.execSQL(
+                        "CREATE UNIQUE INDEX index_offline_account_transfer_receipts_sourceProfile ON offline_account_transfer_receipts(sourceProfile)"
+                    )
+                }
+            }
+
         fun get(context: Context): OfflineDatabase =
             instance
                 ?: synchronized(this) {
@@ -397,6 +422,7 @@ abstract class OfflineDatabase : RoomDatabase() {
                                 MIGRATION_5_6,
                                 MIGRATION_6_7,
                                 MIGRATION_7_8,
+                                MIGRATION_8_9,
                             )
                             .build()
                             .also { instance = it }
