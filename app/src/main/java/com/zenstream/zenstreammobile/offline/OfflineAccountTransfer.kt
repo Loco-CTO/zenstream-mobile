@@ -292,6 +292,7 @@ internal class OfflineAccountTransfer(
         digest: String,
         existing: Boolean,
     ) {
+        val parent = requireNotNull(destination.parentFile)
         if (destination.exists() || existing) {
             check(
                 destination.isFile &&
@@ -299,14 +300,14 @@ internal class OfflineAccountTransfer(
                     sha256(destination) == digest
             )
         } else {
-            val parent = requireNotNull(destination.parentFile)
             check(parent.isDirectory || parent.mkdirs())
             // Both profiles live under the same app-private directory. Link without overwriting.
             Os.link(source.path, destination.path)
-            syncDirectory(parent)
-            syncDirectory(requireNotNull(parent.parentFile))
-            syncDirectory(paths.root)
         }
+        // An interrupted attempt can leave a verified link before syncing its directory.
+        syncDirectory(parent)
+        syncDirectory(requireNotNull(parent.parentFile))
+        syncDirectory(paths.root)
     }
 
     private fun syncDirectory(directory: File) {
