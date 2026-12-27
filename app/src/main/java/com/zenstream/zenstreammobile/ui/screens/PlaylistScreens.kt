@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,9 +89,12 @@ import com.zenstream.zenstreammobile.model.PlaylistEntry
 import com.zenstream.zenstreammobile.model.PlaylistSummary
 import com.zenstream.zenstreammobile.model.appendPlaylistPage
 import com.zenstream.zenstreammobile.model.playlistStartIndex
+import com.zenstream.zenstreammobile.offline.DownloadButton
+import com.zenstream.zenstreammobile.offline.DownloadSpec
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
 import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
 import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
+import com.zenstream.zenstreammobile.ui.components.DetailMoreMenu
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
 import com.zenstream.zenstreammobile.ui.components.MediaImage
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
@@ -1129,6 +1133,8 @@ private fun PlaylistArtwork(
     }
 }
 
+private data class PlaylistHeaderAction(val icon: Int, val label: Int, val run: () -> Unit)
+
 @Composable
 private fun PlaylistDetailContent(
     data: PlaylistData?,
@@ -1360,46 +1366,33 @@ private fun PlaylistDetailContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val downloadSpec =
-                                        com.zenstream.zenstreammobile.offline.DownloadSpec(
-                                            summary.id,
-                                            summary.name,
-                                            "playlist",
-                                            "Playlist",
-                                        )
-                                    com.zenstream.zenstreammobile.offline.DownloadButton(
-                                        downloadSpec
-                                    )
-                                    if (downloadUi != null)
-                                        IconButton(
-                                            onClick = {
+                                val downloadSpec =
+                                    DownloadSpec(summary.id, summary.name, "playlist", "Playlist")
+                                val sharePlaylistLabel = stringResource(R.string.share_playlist)
+                                val secondaryActions = buildList {
+                                    if (downloadUi != null) {
+                                        add(
+                                            PlaylistHeaderAction(
+                                                LucideR.drawable.lucide_ic_database,
+                                                R.string.offline_save_playlist_metadata,
+                                            ) {
                                                 downloadUi.savePlaylistMetadata(downloadSpec)
                                             }
-                                        ) {
-                                            Icon(
-                                                painterResource(
-                                                    LucideR.drawable.lucide_ic_database
-                                                ),
-                                                stringResource(
-                                                    R.string.offline_save_playlist_metadata
-                                                ),
-                                            )
-                                        }
+                                        )
+                                    }
+                                    val shareToken = summary.shareToken
                                     if (
                                         summary.isOwner &&
                                             !summary.isPrivate &&
-                                            !summary.shareToken.isNullOrBlank()
+                                            !shareToken.isNullOrBlank()
                                     ) {
-                                        val sharePlaylistLabel =
-                                            stringResource(R.string.share_playlist)
-                                        IconButton(
-                                            onClick = {
+                                        add(
+                                            PlaylistHeaderAction(
+                                                LucideR.drawable.lucide_ic_share_2,
+                                                R.string.share_playlist,
+                                            ) {
                                                 val url =
-                                                    "${session.serverUrl.trimEnd('/')}/shared/playlist/${summary.shareToken}"
+                                                    "${session.serverUrl.trimEnd('/')}/shared/playlist/$shareToken"
                                                 context.startActivity(
                                                     Intent.createChooser(
                                                         Intent(Intent.ACTION_SEND)
@@ -1409,46 +1402,86 @@ private fun PlaylistDetailContent(
                                                     )
                                                 )
                                             }
-                                        ) {
-                                            Icon(
-                                                painterResource(LucideR.drawable.lucide_ic_share_2),
-                                                contentDescription =
-                                                    stringResource(R.string.share_playlist),
-                                            )
-                                        }
+                                        )
                                     }
                                     if (summary.isOwner) {
-                                        IconButton(
-                                            onClick = onEdit,
-                                            modifier = Modifier.size(48.dp),
-                                        ) {
-                                            Icon(
-                                                painterResource(LucideR.drawable.lucide_ic_pencil),
-                                                contentDescription =
-                                                    stringResource(R.string.edit_playlist),
+                                        add(
+                                            PlaylistHeaderAction(
+                                                LucideR.drawable.lucide_ic_pencil,
+                                                R.string.edit_playlist,
+                                                onEdit,
                                             )
-                                        }
-                                        IconButton(
-                                            onClick = onDelete,
-                                            modifier = Modifier.size(48.dp),
-                                        ) {
-                                            Icon(
-                                                painterResource(LucideR.drawable.lucide_ic_trash_2),
-                                                contentDescription =
-                                                    stringResource(R.string.delete_playlist),
+                                        )
+                                        add(
+                                            PlaylistHeaderAction(
+                                                LucideR.drawable.lucide_ic_trash_2,
+                                                R.string.delete_playlist,
+                                                onDelete,
                                             )
-                                        }
+                                        )
                                     }
-                                    Spacer(Modifier.weight(1f))
-                                    MusicPlaybackButtons(
-                                        onShuffle = { onPlayFull(null, true) },
-                                        onPlay = { onPlayFull(null, false) },
-                                        shuffleLabel = R.string.shuffle,
-                                        playLabel = R.string.play_all,
-                                        palette = actionPalette,
-                                        enabled = summary.itemCount > 0 && !playBusy,
-                                        loading = playBusy,
-                                    )
+                                }
+                                val canPlay = summary.itemCount > 0 && !playBusy
+                                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                                    val compact = maxWidth < 420.dp
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        DownloadButton(downloadSpec)
+                                        if (compact) {
+                                            DetailMoreMenu(stringResource(R.string.show_more)) {
+                                                dismiss ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(stringResource(R.string.shuffle))
+                                                    },
+                                                    enabled = canPlay,
+                                                    onClick = {
+                                                        dismiss()
+                                                        onPlayFull(null, true)
+                                                    },
+                                                )
+                                                secondaryActions.forEach { action ->
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(stringResource(action.label))
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(painterResource(action.icon), null)
+                                                        },
+                                                        onClick = {
+                                                            dismiss()
+                                                            action.run()
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            secondaryActions.forEach { action ->
+                                                IconButton(
+                                                    onClick = action.run,
+                                                    modifier = Modifier.size(48.dp),
+                                                ) {
+                                                    Icon(
+                                                        painterResource(action.icon),
+                                                        stringResource(action.label),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        MusicPlaybackButtons(
+                                            onShuffle = { onPlayFull(null, true) },
+                                            onPlay = { onPlayFull(null, false) },
+                                            shuffleLabel = R.string.shuffle,
+                                            playLabel = R.string.play_all,
+                                            palette = actionPalette,
+                                            enabled = canPlay,
+                                            loading = playBusy,
+                                            showShuffle = !compact,
+                                        )
+                                    }
                                 }
                             }
                         }

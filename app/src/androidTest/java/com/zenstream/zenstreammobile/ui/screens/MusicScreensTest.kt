@@ -1,7 +1,11 @@
 package com.zenstream.zenstreammobile.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -79,6 +83,96 @@ class MusicScreensTest {
         val layout = results.single()
         assertEquals(1, layout.lineCount)
         assertTrue(layout.isLineEllipsized(0))
+    }
+
+    @Test
+    fun narrowTrackCombinesFavoriteAndPlaylistWhileKeepingPlaybackAvailable() {
+        val item = MediaItem("track", "Example Track", type = "Audio")
+        val width = mutableStateOf(300.dp)
+        var played = 0
+        var favorites = 0
+        var playlistRequests = 0
+        composeRule.setContent {
+            ZenStreamTheme {
+                AudioTrackRow(
+                    item = item,
+                    onClick = { played++ },
+                    onFavorite = { favorites++ },
+                    onAddToPlaylist = { showTrigger, openRequest ->
+                        SideEffect { playlistRequests = openRequest }
+                        if (showTrigger) Text("Inline playlist control")
+                    },
+                    modifier = Modifier.requiredWidth(width.value),
+                )
+            }
+        }
+
+        val context = composeRule.activity
+        val favorite = context.getString(R.string.add_favorite)
+        val more =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.offline_actions_for, item.name)
+            )
+        composeRule.onNodeWithContentDescription(favorite).assertDoesNotExist()
+        composeRule.onNodeWithText("Inline playlist control").assertDoesNotExist()
+        composeRule.onNodeWithText(item.name).performClick()
+        more.performClick()
+        composeRule.onNodeWithText(favorite).performClick()
+        more.performClick()
+        composeRule.onNodeWithText(context.getString(R.string.add_to_playlist)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, played)
+            assertEquals(1, favorites)
+            assertEquals(1, playlistRequests)
+            width.value = 390.dp
+        }
+
+        more.assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(favorite).assertIsDisplayed()
+        composeRule.onNodeWithText("Inline playlist control").assertIsDisplayed()
+    }
+
+    @Test
+    fun narrowAlbumKeepsPlayAndPutsFavoriteAndShuffleInMore() {
+        val album = MediaItem(id = "album", name = "Example Album", type = "MusicAlbum")
+        val track = MediaItem(id = "track", name = "Example Track", type = "Audio")
+        val repository =
+            FakeMusicDataSource(album = MusicAlbumData(album = album, tracks = listOf(track)))
+        val session = AuthSession("https://example.com", "token", "user", "name")
+        val playbackModes = mutableListOf<Boolean>()
+        composeRule.setContent {
+            ZenStreamTheme {
+                Box(Modifier.width(300.dp)) {
+                    MusicAlbumScreen(
+                        repository = repository,
+                        session = session,
+                        albumId = album.id,
+                        onBack = {},
+                        onOpenArtist = {},
+                        onOpenAlbum = {},
+                        onPlayTracks = { _, _, shuffle -> playbackModes += shuffle },
+                        onAddToQueue = {},
+                    )
+                }
+            }
+        }
+
+        val context = composeRule.activity
+        val shuffle = context.getString(R.string.music_shuffle_album)
+        val favorite = context.getString(R.string.add_favorite)
+        val more = composeRule.onNodeWithContentDescription(context.getString(R.string.show_more))
+        composeRule.onNodeWithContentDescription(shuffle).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(favorite).assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.music_play_album))
+            .assertIsDisplayed()
+            .performClick()
+        more.performClick()
+        composeRule.onNodeWithText(favorite).performClick()
+        more.performClick()
+        composeRule.onNodeWithText(context.getString(R.string.remove_favorite)).assertIsDisplayed()
+        composeRule.onNodeWithText(shuffle).performClick()
+        composeRule.runOnIdle { assertEquals(listOf(false, true), playbackModes) }
     }
 
     @Test
