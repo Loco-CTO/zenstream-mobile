@@ -61,6 +61,8 @@ class OfflineMigrationTest {
                     OfflineDatabase.MIGRATION_5_6,
                     OfflineDatabase.MIGRATION_6_7,
                     OfflineDatabase.MIGRATION_7_8,
+                    OfflineDatabase.MIGRATION_8_9,
+                    OfflineDatabase.MIGRATION_9_10,
                 )
                 .build()
         try {
@@ -69,7 +71,12 @@ class OfflineMigrationTest {
             assertEquals(42L, profile?.nextSequence)
             assertEquals(3L, profile?.historyEpoch)
             assertEquals(4L, profile?.privacyEpoch)
-            assertEquals(8, current.openHelper.readableDatabase.version)
+            assertEquals(10, current.openHelper.readableDatabase.version)
+            assertEquals(
+                emptyList<OfflineAccountStage>(),
+                current.offline().accountStagesForProfile("p"),
+            )
+            assertFalse(current.offline().isRetiredProfile("p"))
             current
                 .offline()
                 .putMaintenance(OfflineAssetMaintenance("p", "asset", lastSuccess = 123))

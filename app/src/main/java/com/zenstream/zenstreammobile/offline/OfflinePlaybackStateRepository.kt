@@ -34,6 +34,7 @@ class OfflinePlaybackStateRepository(
         val position = positionSeconds.finiteNonNegative()
         val duration = durationSeconds.finiteNonNegative()
         database.withTransaction {
+            if (dao.accountStagesForProfile(profileId).isNotEmpty()) return@withTransaction
             val profile = requireProfile(profileId).copy(historyEnabled = historyEnabled)
             dao.putProfile(profile)
             val activity = activity(profile)
@@ -74,6 +75,7 @@ class OfflinePlaybackStateRepository(
         historyEnabled: Boolean,
     ) {
         database.withTransaction {
+            if (dao.accountStagesForProfile(profileId).isNotEmpty()) return@withTransaction
             val profile = requireProfile(profileId).copy(historyEnabled = historyEnabled)
             dao.putProfile(profile)
             val activity = activity(profile)
@@ -226,6 +228,7 @@ class OfflinePlaybackStateRepository(
         playbackInstanceId: String,
         historyEnabled: Boolean,
     ): Boolean = database.withTransaction {
+        if (dao.accountStagesForProfile(profileId).isNotEmpty()) return@withTransaction false
         val profile = requireProfile(profileId).copy(historyEnabled = historyEnabled)
         dao.putProfile(profile)
         if (!historyEnabled || dao.operation(profileId, playbackInstanceId) != null)

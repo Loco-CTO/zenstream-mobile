@@ -1794,12 +1794,30 @@ class CatalogApi(
         method: String = "GET",
         body: JSONObject? = null,
     ): JSONObject {
-        require(path.startsWith("/api/offline/") || path == "/api/account/sync")
+        require(
+            path.startsWith("/api/offline/") ||
+                path == "/api/account/sync" ||
+                path == "/api/account/consolidation-preparations" ||
+                path.matches(
+                    Regex(
+                        "/api/account/consolidation-preparations/[a-fA-F0-9-]{36}/(?:stage|recover-device)"
+                    )
+                )
+        )
         return requestJson(session, path, method = method, body = body?.toString())
     }
 
     internal suspend fun offlineSourceDetails(session: AuthSession, itemId: String): JSONObject =
         requestJson(session, "/api/playback/items/${android.net.Uri.encode(itemId)}/source")
+
+    internal suspend fun offlineAccountTransferReceipt(
+        session: AuthSession,
+        operationId: String,
+    ): JSONObject =
+        requestJson(
+            session,
+            "/api/account/consolidation-preparations/${android.net.Uri.encode(operationId)}/receipt",
+        )
 
     internal suspend fun offlineBinaryRequest(
         session: AuthSession,

@@ -16,6 +16,61 @@ private const val RUNNABLE_SELECTION =
 
 @Dao
 interface OfflineDao {
+    @Insert suspend fun insertAccountStage(stage: OfflineAccountStage)
+
+    @Query("SELECT * FROM offline_account_stages WHERE operationId=:operation")
+    suspend fun accountStage(operation: String): OfflineAccountStage?
+
+    @Query(
+        "SELECT * FROM offline_account_stages WHERE sourceProfile=:profile OR destinationProfile=:profile"
+    )
+    suspend fun accountStagesForProfile(profile: String): List<OfflineAccountStage>
+
+    @Query("DELETE FROM offline_account_stages WHERE operationId=:operation")
+    suspend fun removeAccountStage(operation: String)
+
+    @Query(
+        "UPDATE offline_account_stages SET sourceConfirmed=1 WHERE operationId=:operation AND stageId=:stage AND sourceProfile=:profile"
+    )
+    suspend fun confirmSourceAccountStage(operation: String, stage: String, profile: String): Int
+
+    @Query(
+        "UPDATE offline_account_stages SET destinationConfirmed=1 WHERE operationId=:operation AND stageId=:stage AND destinationProfile=:profile"
+    )
+    suspend fun confirmDestinationAccountStage(
+        operation: String,
+        stage: String,
+        profile: String,
+    ): Int
+
+    @Upsert suspend fun putAccountSyncReceipt(receipt: OfflineAccountSyncReceipt)
+
+    @Query("SELECT * FROM offline_account_sync_receipts WHERE profile=:profile")
+    suspend fun accountSyncReceipt(profile: String): OfflineAccountSyncReceipt?
+
+    @Query("DELETE FROM offline_account_sync_receipts WHERE profile=:profile")
+    suspend fun removeAccountSyncReceipt(profile: String)
+
+    @Insert suspend fun insertAccountTransferReceipt(receipt: OfflineAccountTransferReceipt)
+
+    @Query("SELECT * FROM offline_account_transfer_receipts WHERE operationId=:operationId")
+    suspend fun accountTransferReceipt(operationId: String): OfflineAccountTransferReceipt?
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM offline_account_transfer_receipts WHERE sourceProfile=:profile)"
+    )
+    suspend fun isRetiredProfile(profile: String): Boolean
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM offline_transfers WHERE profile=:profile AND state NOT IN ('complete','cancelled'))"
+    )
+    suspend fun hasUnfinishedTransfer(profile: String): Boolean
+
+    @Query(
+        "SELECT * FROM offline_members WHERE profile=:profile AND selection=:selection ORDER BY ordinal,item"
+    )
+    suspend fun accountTransferMembers(profile: String, selection: String): List<OfflineMember>
+
     @Upsert suspend fun putAudioQueue(value: OfflineAudioQueue)
 
     @Query("SELECT * FROM offline_audio_queues WHERE profile=:profile")
@@ -145,6 +200,19 @@ interface OfflineDao {
 
     @Query("SELECT * FROM offline_selections WHERE profile=:profile ORDER BY title,id")
     fun selections(profile: String): Flow<List<OfflineSelection>>
+
+    @Query(
+        """SELECT DISTINCT CASE
+            WHEN s.state IN ('enumerating','ready','queueing','paused_enumerating','paused_ready','paused_queueing')
+                THEN s.state
+            ELSE COALESCE(t.state,s.state)
+        END
+        FROM offline_selections s
+        LEFT JOIN offline_transfers t ON t.profile=s.profile AND t.selection=s.id
+        WHERE s.profile=:profile AND s.rootId=:season AND s.kind='catalog'
+            AND s.error IS NULL AND s.state NOT IN ('cancelled','removal_pending')"""
+    )
+    fun seasonDownloadStates(profile: String, season: String): Flow<List<String>>
 
     @Query(
         "SELECT * FROM offline_selections WHERE profile=:profile AND state!='removal_pending' ORDER BY title,id LIMIT :limit OFFSET :offset"

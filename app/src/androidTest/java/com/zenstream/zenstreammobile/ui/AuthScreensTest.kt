@@ -89,8 +89,26 @@ class AuthScreensTest {
         composeRule
             .onNodeWithText(context.getString(R.string.server_setup_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.orchestrator_url)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.server_url)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).assertIsDisplayed()
+    }
+
+    @Test
+    fun serverSetupOpensDiagnosticsWithoutApplyingTheAddress() {
+        val privateAddress = "https://private.example.test"
+        var validated = false
+        composeRule.setContent {
+            ZenStreamTheme {
+                ServerSetupScreen(initialServerUrl = privateAddress) { validated = true }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.onNodeWithText(context.getString(R.string.connect_diagnostics)).performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.diagnostics_privacy))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.diagnostics_copy)).assertExists()
+        composeRule.runOnIdle { assertFalse(validated) }
     }
 
     @Test
@@ -128,7 +146,7 @@ class AuthScreensTest {
         }
 
         composeRule
-            .onNodeWithText(context.getString(R.string.orchestrator_url))
+            .onNodeWithText(context.getString(R.string.server_url))
             .performTextInput("http://192.168.1.20:9090")
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { requestedPermission.get() }
@@ -172,7 +190,7 @@ class AuthScreensTest {
         }
 
         composeRule
-            .onNodeWithText(context.getString(R.string.orchestrator_url))
+            .onNodeWithText(context.getString(R.string.server_url))
             .performTextInput(TEST_ORCHESTRATOR_URL)
         composeRule.onNodeWithText(context.getString(R.string.continue_label)).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { configuredServer.get() != null }

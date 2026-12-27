@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal fun shouldSynchronizeAccountMutationImmediately(
     kind: String,
@@ -40,6 +42,8 @@ internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: Str
 
 class OfflineRuntime private constructor(context: Context) {
     private val appContext = context.applicationContext
+    private val seasonDownloadMutex = Mutex()
+    private val accountStagingMutex = Mutex()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val connection = ConnectionCoordinator(context)
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -70,6 +74,12 @@ class OfflineRuntime private constructor(context: Context) {
             limitBytes = { connection.downloadLimitBytes.value },
         )
     private val network = CatalogRepository(CatalogApi(), sessionStore)
+    private val accountStaging =
+        OfflineAccountStaging(database, storage.paths) { session, path, method, body ->
+            requireCurrentSession(session)
+            OfflineNetworkPolicy.requireNetwork()
+            network.offlineRequest(session, path, method, body)
+        }
     val catalog =
         OfflineCatalogRepository(database) { session, path, method, body ->
             check(connection.state.value.mode != ConnectionMode.OFFLINE) {
@@ -243,15 +253,27 @@ class OfflineRuntime private constructor(context: Context) {
         require(options.optString("profile", "original") in downloadProfiles(spec, capabilities))
         require(spec.kind in setOf("catalog", "playlist"))
         val frozen = org.json.JSONObject(options.toString()).put("mediaType", spec.type)
-        catalog.createSelection(
-            session,
-            profile.id,
-            spec.id,
-            spec.title,
-            spec.kind,
-            frozen,
-            frozen.optString("language", "en"),
-        )
+        suspend fun createSelection() =
+            catalog.createSelection(
+                session,
+                profile.id,
+                spec.id,
+                spec.title,
+                spec.kind,
+                frozen,
+                frozen.optString("language", "en"),
+            )
+
+        if (spec.kind == "catalog" && spec.type.equals("Season", ignoreCase = true)) {
+            seasonDownloadMutex.withLock {
+                val states = database.offline().seasonDownloadStates(profile.id, spec.id).first()
+                if (seasonDownloadActivity(states) != SeasonDownloadActivity.Idle) return true
+                frozen.put("skipExisting", true).put("preserveSavedQuality", true)
+                createSelection()
+            }
+        } else {
+            createSelection()
+        }
         connection.selectProfile(profile.id)
         return DownloadExecution.start(context, profile.id)
     }
@@ -297,6 +319,13 @@ class OfflineRuntime private constructor(context: Context) {
         if (!ENABLED) return false
         val prepared = mutationProfile(session) ?: return false
         val (profile, online) = prepared
+        if (database.offline().accountStagesForProfile(profile.id).isNotEmpty()) {
+            check(kind in setOf("checkpoint", "complete", "music_play")) {
+                "Finish the staged account transfer before editing account data."
+            }
+            // Do not fall through to an online mutation for background progress.
+            return true
+        }
         val before = database.offline().targetOperations(profile.id, target).lastOrNull()
         val applied =
             when (kind) {
@@ -389,6 +418,9 @@ class OfflineRuntime private constructor(context: Context) {
         val (profile, online) = prepared
 
         val dao = database.offline()
+        check(dao.accountStagesForProfile(profile.id).isEmpty()) {
+            "Finish the staged account transfer before editing playlists."
+        }
         val row = dao.playlist(profile.id, playlistId)?.takeUnless { it.deleted } ?: return null
         val metadata = org.json.JSONObject(row.metadata)
         if (
@@ -425,6 +457,9 @@ class OfflineRuntime private constructor(context: Context) {
         if (!ENABLED) return null
         val prepared = mutationProfile(session) ?: return null
         val (profile, online) = prepared
+        check(database.offline().accountStagesForProfile(profile.id).isEmpty()) {
+            "Finish the staged account transfer before creating playlists."
+        }
         val playlistId = playlists.create(profile.id, name, description)
         val operation = database.offline().targetOperations(profile.id, playlistId).lastOrNull()
         if (
@@ -522,6 +557,85 @@ class OfflineRuntime private constructor(context: Context) {
         if (selectedId != null) connection.selectProfile(selectedId)
     }
 
+    /** Only the authenticated receipt coordinator may call this after the server commits. */
+    internal suspend fun recoverAccountTransfer(
+        session: AuthSession,
+        plan: VerifiedOfflineAccountTransfer,
+    ): Boolean {
+        suspend fun requireDestination() {
+            requireCurrentSession(session)
+            check(session.userId == plan.destinationAccount)
+            check(session.serverUrl.trimEnd('/') == plan.serverUrl.trimEnd('/'))
+            check(sessionStore.deviceId() == plan.deviceId)
+        }
+        requireDestination()
+        val capabilities = catalog.capabilities(session)
+        check(capabilities.getString("serverInstanceId") == plan.serverInstance)
+        val receipt = network.offlineAccountTransferReceipt(session, plan.operationId)
+        check(
+            receipt.getInt("version") == 1 &&
+                receipt.getString("state") == "committed" &&
+                receipt.getString("operationId") == plan.operationId &&
+                receipt.getString("serverInstanceId") == plan.serverInstance &&
+                receipt.getString("destinationAccountId") == plan.destinationAccount
+        )
+        return storage.recoverAccountTransfer(plan, ::requireDestination)
+    }
+
+    internal suspend fun stageDownloadsForAccountTransfer(profileId: String): OfflineStageResult =
+        accountStagingMutex.withLock {
+            val session = requireNotNull(sessionStore.session.first())
+            val profile = catalog.discover(session).first
+            check(profile.id == profileId)
+            stopPlaybackForIdentityChange()
+            if (database.offline().accountStagesForProfile(profile.id).isEmpty()) {
+                accountSync.reconcile(profile.id, session)
+            }
+            storage.withAccountStaging {
+                accountStaging.prepare(session, profile, sessionStore.deviceId()) {
+                    requireCurrentSession(session)
+                }
+            }
+        }
+
+    internal suspend fun recoverStagedDownloads(profileId: String): OfflineStageResult =
+        accountStagingMutex.withLock {
+            val session = requireNotNull(sessionStore.session.first())
+            val profile = catalog.discover(session).first
+            check(profile.id == profileId)
+            stopPlaybackForIdentityChange()
+            accountStaging.recover(
+                session,
+                profile,
+                sessionStore.deviceId(),
+                { requireCurrentSession(session) },
+            ) { plan ->
+                recoverAccountTransfer(session, plan)
+            }
+        }
+
+    internal suspend fun switchStagedDownloadAccount(profileId: String) {
+        accountStagingMutex.withLock {
+            val session = requireNotNull(sessionStore.session.first())
+            val dao = database.offline()
+            val profile = requireNotNull(dao.profile(profileId))
+            val stage = dao.accountStagesForProfile(profileId).single()
+            check(
+                profile.account == session.userId &&
+                    profile.serverUrl == session.serverUrl &&
+                    stage.serverInstance == profile.serverInstance &&
+                    stage.deviceId == sessionStore.deviceId() &&
+                    (if (profileId == stage.sourceProfile) stage.sourceConfirmed
+                    else stage.destinationConfirmed)
+            )
+            prepareForLogout(session, keepDownloadsLocked = true)
+            // A normal sign-out revokes the server session. A transfer switch drops all local
+            // credentials but leaves its existing stage session valid until the bounded stage
+            // expires.
+            network.clearSessionForAccountTransfer(session)
+        }
+    }
+
     /**
      * Locks profiles for other accounts and unlocks only after capabilities authenticate this
      * identity.
@@ -545,6 +659,10 @@ class OfflineRuntime private constructor(context: Context) {
                 .filter { it.id != profile.id && !it.locked }
                 .forEach { lockProfileForIdentityChange(it) }
             connection.selectProfile(profile.id)
+            if (dao.accountStagesForProfile(profile.id).isNotEmpty()) {
+                recoverStagedDownloads(profile.id)
+                if (dao.accountStagesForProfile(profile.id).isNotEmpty()) return
+            }
             dao.requestStaleMetadataCheck(profile.id, System.currentTimeMillis() - 15 * 60_000L)
             try {
                 val libraries = network.libraries(session)
@@ -632,6 +750,7 @@ class OfflineRuntime private constructor(context: Context) {
         if (policy.authentication == OnlineAuthentication.NEEDS_SIGN_IN) return
         val id = policy.profile ?: return
         val profile = database.offline().profile(id)?.takeUnless { it.locked } ?: return
+        if (database.offline().accountStagesForProfile(id).isNotEmpty()) return
         val session = sessionStore.session.first() ?: return
         if (profile.account != session.userId || profile.serverUrl != session.serverUrl) return
         if (!matchesCurrentServerIdentity(id, session)) return

@@ -70,6 +70,9 @@ class OfflineAccountSyncCoordinator(
                     )
                 )
                 dao.acknowledge(profileId, through)
+                dao.putAccountSyncReceipt(
+                    OfflineAccountSyncReceipt(profileId, through, batch.last().id)
+                )
             }
             processed += batch.size
             profile = requireNotNull(dao.profile(profileId))

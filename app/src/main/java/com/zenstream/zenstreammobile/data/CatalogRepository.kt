@@ -483,6 +483,12 @@ class CatalogRepository(
     suspend fun offlineSourceDetails(session: AuthSession, itemId: String): JSONObject =
         authenticatedCatalogRequest(session) { api.offlineSourceDetails(it, itemId) }
 
+    internal suspend fun offlineAccountTransferReceipt(
+        session: AuthSession,
+        operationId: String,
+    ): JSONObject =
+        authenticatedCatalogRequest(session) { api.offlineAccountTransferReceipt(it, operationId) }
+
     private val homeMutex = Mutex()
     private val interfaceLocaleMutex = Mutex()
     private val playbackPreferenceMutex = Mutex()
@@ -1034,6 +1040,16 @@ class CatalogRepository(
         accountRefreshMutex.withLock {
             clearSessionLocalState()
             sessionStore.clearSession(reason)
+            _authRefreshState.value = AuthRefreshState.Idle
+        }
+    }
+
+    internal suspend fun clearSessionForAccountTransfer(expected: AuthSession) {
+        accountRefreshMutex.withLock {
+            val current = requireNotNull(session.first())
+            check(current.userId == expected.userId && current.serverUrl == expected.serverUrl)
+            check(sessionStore.clearSessionIfCurrent(current, "account_transfer_switch"))
+            clearSessionLocalState()
             _authRefreshState.value = AuthRefreshState.Idle
         }
     }

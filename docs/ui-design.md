@@ -25,6 +25,7 @@ Search is a Compose navigation destination. Downloads and saved music stay in th
 
 - Preserve the main destinations and their order: Home, Favorites, Library, and My Page. Keep selected states and destination labels consistent.
 - Search remains a full-screen dialog opened from the shared top bar on its supported tabs. Dismissal returns to the originating tab. My Page owns its settings and Services subpages; retain its documented reset behavior when reselected or left.
+- The top-bar title shows a reconnect chip in explicit Offline mode. A confirmed server outage displays a dismissible notification with an Offline action when a saved profile is available. Downloads settings provides manual access to Offline mode.
 - Keep the crossfade between My List or Library and My Page. Measure each tab’s top bar and body together within its own destination so the outgoing content and its status-bar inset stay in place until the fade ends.
 - Put item-specific actions on their owning item/detail surface. Use tabs for peer content, a sheet for a bounded contextual choice, and a screen for a substantial task. Avoid nested sheets/dialogs and duplicate routes to the same settings.
 - Respect Android Back and the existing navigation stack: dismiss the current temporary surface before leaving its parent. Preserve relevant list position, filters, and entered data when returning.
@@ -43,6 +44,7 @@ Search is a Compose navigation destination. Downloads and saved music stay in th
 - Match the nearest screen's padding, item spacing, row height, artwork ratio, corner shapes, and text hierarchy. Reuse existing media rows and settings rows.
 - Settings rows with a single choice open a graphite bottom sheet with scrollable radio rows and a visible checkmark on the current choice. Tapping an option applies it and closes the sheet.
 - Show the information needed to choose or act now. Put optional detail and advanced settings behind clear labels; keep playback state, download state, and consequential choices visible.
+- Keep primary playback and download actions visible on narrow media detail screens. Put secondary actions that crowd the row in the More sheet or menu and show inline controls when the available width permits.
 - Use concise, localized labels consistently. Include units and a short explanation only where a setting's meaning or effect is unclear.
 - Avoid nested cards, repeated status badges, raw identifiers, and multiple competing accent areas. Do not remove useful context merely to make a screen look sparse.
 

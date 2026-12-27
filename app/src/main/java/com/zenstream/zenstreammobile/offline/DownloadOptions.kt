@@ -12,6 +12,33 @@ data class DownloadSpec(
     val durationSeconds: Double? = null,
 )
 
+internal enum class SeasonDownloadActivity {
+    Idle,
+    Active,
+    Paused,
+}
+
+private val activeSeasonDownloadStates =
+    setOf(
+        "enumerating",
+        "ready",
+        "queueing",
+        "queued",
+        "resolving",
+        "preparing",
+        "transferring",
+        "verifying",
+        "publishing",
+    )
+
+internal fun seasonDownloadActivity(states: List<String>): SeasonDownloadActivity =
+    when {
+        states.any(activeSeasonDownloadStates::contains) -> SeasonDownloadActivity.Active
+        states.any { it == "paused" || it.startsWith("paused_") || it == "identity_paused" } ->
+            SeasonDownloadActivity.Paused
+        else -> SeasonDownloadActivity.Idle
+    }
+
 internal val downloadableTextSubtitles =
     setOf("srt", "subrip", "webvtt", "ass", "ssa", "mov_text", "text")
 

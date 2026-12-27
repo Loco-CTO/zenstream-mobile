@@ -151,9 +151,33 @@ class OfflineStorage(
     internal fun leaseCount(profile: String, assetId: String): Int =
         leases["$profile:$assetId"] ?: 0
 
+    internal suspend fun <T> withAccountStaging(block: suspend () -> T): T = mutex.withLock {
+        block()
+    }
+
     init {
         check(root.isDirectory || root.mkdirs()) { "Download storage is unavailable." }
     }
+
+    internal suspend fun recoverAccountTransfer(
+        plan: VerifiedOfflineAccountTransfer,
+        requireDestinationSession: suspend () -> Unit,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                OfflineAccountTransfer(database, paths)
+                    .recover(
+                        plan,
+                        requireDestinationSession,
+                        { profile, asset ->
+                            leaseCount(profile, asset) > 0 ||
+                                dao.supplements(profile, asset).any {
+                                    (supplementLeases[it.relativePath] ?: 0) > 0
+                                }
+                        },
+                    )
+            }
+        }
 
     suspend fun reserve(profile: String, transferId: String, total: Long): OfflineTransfer =
         withContext(Dispatchers.IO) {
@@ -306,6 +330,7 @@ class OfflineStorage(
         id: String,
         transferId: String,
         digest: String,
+        preserveDownloadOptions: Boolean = false,
     ): Boolean =
         withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -321,21 +346,14 @@ class OfflineStorage(
                 )
                     return@withLock false
                 check(dao.profile(profile)?.locked == false)
-                complete(
-                    existing.copy(
-                        state = "complete",
-                        descriptor =
-                            JSONObject(existing.descriptor)
-                                .put(
-                                    "downloadOptions",
-                                    JSONObject(
-                                        requireNotNull(dao.transfer(profile, transferId)).options
-                                    ),
-                                )
-                                .toString(),
-                    ),
-                    requireNotNull(dao.transfer(profile, transferId)),
-                )
+                val transfer = requireNotNull(dao.transfer(profile, transferId))
+                val descriptor =
+                    if (preserveDownloadOptions) existing.descriptor
+                    else
+                        JSONObject(existing.descriptor)
+                            .put("downloadOptions", JSONObject(transfer.options))
+                            .toString()
+                complete(existing.copy(state = "complete", descriptor = descriptor), transfer)
                 true
             }
         }
@@ -540,10 +558,14 @@ class OfflineStorage(
         withContext(Dispatchers.IO) {
             val current = dao.profile(profile) ?: return@withContext
             database.withTransaction {
+                check(dao.accountStagesForProfile(profile).isEmpty()) {
+                    "Resolve the staged account transfer before deleting downloads."
+                }
                 dao.putProfile(current.copy(locked = true, deletePending = true))
                 dao.cancelAllTransfers(profile)
                 dao.cancelEnumeration(profile)
                 dao.deleteAllAssetReferences(profile)
+                dao.removeAccountSyncReceipt(profile)
             }
 
             var transferOffset = 0
@@ -659,23 +681,25 @@ class OfflineStorage(
     /** Hash buckets keep directory inspection small; no recursive whole-storage walk. */
     suspend fun sweepBucket(profile: String, bucket: Int, offset: Int = 0): Int? =
         withContext(Dispatchers.IO) {
-            require(bucket in 0..255 && offset >= 0)
-            val bucketName = bucket.toString(16).padStart(2, '0')
-            val probe = paths.resolve(paths.relative(profile, bucketName.padEnd(64, '0')))
-            val entries = probe.parentFile?.listFiles()?.sortedBy { it.name }.orEmpty()
-            val page = entries.drop(offset).take(100)
-            for (file in page) {
-                if (!file.isFile || System.currentTimeMillis() - file.lastModified() < 86400000)
-                    continue
-                val relative = file.relativeTo(paths.root.canonicalFile).invariantSeparatorsPath
-                val id = file.name.substringBefore('.')
-                if (
-                    dao.fileReferences(profile, relative, id) == 0 &&
-                        (supplementLeases[relative] ?: 0) == 0 &&
-                        paths.resolve(relative) == file.canonicalFile
-                )
-                    file.delete()
+            mutex.withLock {
+                require(bucket in 0..255 && offset >= 0)
+                val bucketName = bucket.toString(16).padStart(2, '0')
+                val probe = paths.resolve(paths.relative(profile, bucketName.padEnd(64, '0')))
+                val entries = probe.parentFile?.listFiles()?.sortedBy { it.name }.orEmpty()
+                val page = entries.drop(offset).take(100)
+                for (file in page) {
+                    if (!file.isFile || System.currentTimeMillis() - file.lastModified() < 86400000)
+                        continue
+                    val relative = file.relativeTo(paths.root.canonicalFile).invariantSeparatorsPath
+                    val id = file.name.substringBefore('.')
+                    if (
+                        dao.fileReferences(profile, relative, id) == 0 &&
+                            (supplementLeases[relative] ?: 0) == 0 &&
+                            paths.resolve(relative) == file.canonicalFile
+                    )
+                        file.delete()
+                }
+                if (offset + page.size < entries.size) offset + page.size else null
             }
-            if (offset + page.size < entries.size) offset + page.size else null
         }
 }
