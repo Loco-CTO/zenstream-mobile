@@ -26,7 +26,10 @@ class OfflineAccountTransferTest {
         val name = "offline-transfer-${UUID.randomUUID()}"
         val root = File(context.cacheDir, name)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        fun open() = Room.databaseBuilder(context, OfflineDatabase::class.java, name).build()
+        fun open() =
+            Room.databaseBuilder(context, OfflineDatabase::class.java, name)
+                .addCallback(OfflineDatabase.accountStageCallback)
+                .build()
         var database = open()
         try {
             val server = "installation"
@@ -122,6 +125,7 @@ class OfflineAccountTransferTest {
                             mapOf(destinationId to second.sha256),
                         )
                     ),
+                    stageId = "stage",
                 )
 
             val unreviewed =
@@ -153,12 +157,52 @@ class OfflineAccountTransferTest {
             assertFalse(importedPath.exists())
             dao.deleteAllOperations(source)
 
+            dao.insertAccountStage(
+                OfflineAccountStage(
+                    plan.operationId,
+                    source,
+                    destination,
+                    server,
+                    plan.deviceId,
+                    requireNotNull(plan.stageId),
+                    "0".repeat(64),
+                    "1".repeat(64),
+                    "{}",
+                )
+            )
+            for (profile in listOf(source, destination)) {
+                assertTrue(
+                    runCatching { dao.deleteAsset(profile, sourceId) }.isSuccess ==
+                        (profile == destination)
+                )
+                assertTrue(
+                    runCatching {
+                            dao.insertOperation(
+                                OfflineOperation(
+                                    profile,
+                                    1,
+                                    "late",
+                                    "track",
+                                    "checkpoint",
+                                    0L,
+                                    false,
+                                    0L,
+                                    0L,
+                                    0L,
+                                    "{}",
+                                )
+                            )
+                        }
+                        .exceptionOrNull() is SQLiteConstraintException
+                )
+            }
             database.openHelper.writableDatabase.execSQL(
                 "CREATE TRIGGER fail_receipt BEFORE INSERT ON offline_account_transfer_receipts BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
             )
             val interrupted = runCatching { storage.recoverAccountTransfer(plan) {} }
             assertTrue(interrupted.exceptionOrNull() is SQLiteConstraintException)
             assertNull(dao.accountTransferReceipt(plan.operationId))
+            assertNotNull(dao.accountStage(plan.operationId))
             assertNotNull(dao.asset(source, sourceId))
             assertNull(dao.asset(destination, sourceId))
             assertEquals(sourceBytes, sourcePath.readText())
@@ -170,6 +214,7 @@ class OfflineAccountTransferTest {
             val resumed = OfflineStorage(database, root, scope)
             assertTrue(resumed.recoverAccountTransfer(plan) {})
             assertNull(database.offline().asset(source, sourceId))
+            assertNull(database.offline().accountStage(plan.operationId))
             assertTrue(database.offline().isRetiredProfile(source))
             assertEquals(
                 "selection",

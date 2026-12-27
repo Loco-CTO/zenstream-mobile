@@ -1794,7 +1794,16 @@ class CatalogApi(
         method: String = "GET",
         body: JSONObject? = null,
     ): JSONObject {
-        require(path.startsWith("/api/offline/") || path == "/api/account/sync")
+        require(
+            path.startsWith("/api/offline/") ||
+                path == "/api/account/sync" ||
+                path == "/api/account/consolidation-preparations" ||
+                path.matches(
+                    Regex(
+                        "/api/account/consolidation-preparations/[a-fA-F0-9-]{36}/(?:stage|recover-device)"
+                    )
+                )
+        )
         return requestJson(session, path, method = method, body = body?.toString())
     }
 

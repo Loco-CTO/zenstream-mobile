@@ -62,6 +62,7 @@ class OfflineMigrationTest {
                     OfflineDatabase.MIGRATION_6_7,
                     OfflineDatabase.MIGRATION_7_8,
                     OfflineDatabase.MIGRATION_8_9,
+                    OfflineDatabase.MIGRATION_9_10,
                 )
                 .build()
         try {

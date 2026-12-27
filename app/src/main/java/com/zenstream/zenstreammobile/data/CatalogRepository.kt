@@ -1044,6 +1044,16 @@ class CatalogRepository(
         }
     }
 
+    internal suspend fun clearSessionForAccountTransfer(expected: AuthSession) {
+        accountRefreshMutex.withLock {
+            val current = requireNotNull(session.first())
+            check(current.userId == expected.userId && current.serverUrl == expected.serverUrl)
+            check(sessionStore.clearSessionIfCurrent(current, "account_transfer_switch"))
+            clearSessionLocalState()
+            _authRefreshState.value = AuthRefreshState.Idle
+        }
+    }
+
     override suspend fun clearSessionIfCurrent(session: AuthSession) {
         accountRefreshMutex.withLock {
             val rejected = _authRefreshState.value as? AuthRefreshState.Rejected

@@ -20,6 +20,7 @@ internal data class VerifiedOfflineAccountTransfer(
     val catalogIds: Set<String>,
     val selectionIds: Set<String>,
     val assets: List<ReviewedOfflineTransferAsset>,
+    val stageId: String? = null,
 )
 
 internal data class ReviewedOfflineTransferAsset(
@@ -87,6 +88,15 @@ internal class OfflineAccountTransfer(
         database.withTransaction {
             check(snapshot(plan, sourceId, destinationId) == before) {
                 "The offline library changed after transfer review."
+            }
+            plan.stageId?.let {
+                val stage = requireNotNull(dao.accountStage(plan.operationId))
+                check(
+                    stage.stageId == it &&
+                        stage.sourceProfile == sourceId &&
+                        stage.destinationProfile == destinationId
+                )
+                dao.removeAccountStage(plan.operationId)
             }
             for (item in before.items) {
                 if (dao.item(destinationId, item.id) == null) {

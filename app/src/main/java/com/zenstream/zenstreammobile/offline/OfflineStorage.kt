@@ -151,6 +151,10 @@ class OfflineStorage(
     internal fun leaseCount(profile: String, assetId: String): Int =
         leases["$profile:$assetId"] ?: 0
 
+    internal suspend fun <T> withAccountStaging(block: suspend () -> T): T = mutex.withLock {
+        block()
+    }
+
     init {
         check(root.isDirectory || root.mkdirs()) { "Download storage is unavailable." }
     }
@@ -554,10 +558,14 @@ class OfflineStorage(
         withContext(Dispatchers.IO) {
             val current = dao.profile(profile) ?: return@withContext
             database.withTransaction {
+                check(dao.accountStagesForProfile(profile).isEmpty()) {
+                    "Resolve the staged account transfer before deleting downloads."
+                }
                 dao.putProfile(current.copy(locked = true, deletePending = true))
                 dao.cancelAllTransfers(profile)
                 dao.cancelEnumeration(profile)
                 dao.deleteAllAssetReferences(profile)
+                dao.removeAccountSyncReceipt(profile)
             }
 
             var transferOffset = 0

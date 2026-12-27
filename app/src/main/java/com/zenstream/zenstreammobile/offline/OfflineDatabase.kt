@@ -277,6 +277,57 @@ data class OfflineAccountTransferReceipt(
     val reviewId: String,
 )
 
+@Entity(tableName = "offline_account_sync_receipts")
+data class OfflineAccountSyncReceipt(
+    @PrimaryKey val profile: String,
+    val sequence: Long,
+    val operationId: String,
+)
+
+@Entity(tableName = "offline_account_stages")
+data class OfflineAccountStage(
+    @PrimaryKey val operationId: String,
+    val sourceProfile: String,
+    val destinationProfile: String,
+    val serverInstance: String,
+    val deviceId: String,
+    val stageId: String,
+    val secret: String,
+    val digest: String,
+    val inventory: String,
+    val sourceConfirmed: Boolean = false,
+    val destinationConfirmed: Boolean = false,
+)
+
+private fun createAccountStageGuards(db: SupportSQLiteDatabase) {
+    for (table in
+        listOf(
+            "offline_operations",
+            "offline_assets",
+            "offline_asset_refs",
+            "offline_selections",
+            "offline_members",
+            "offline_supplements",
+            "offline_transfers",
+        )) {
+        for (action in listOf("INSERT", "UPDATE", "DELETE")) {
+            val sides =
+                when (action) {
+                    "INSERT" -> "NEW.profile"
+                    "DELETE" -> "OLD.profile"
+                    else -> "OLD.profile, NEW.profile"
+                }
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS ${table}_account_stage_${action.lowercase()} " +
+                    "BEFORE $action ON $table WHEN EXISTS(" +
+                    "SELECT 1 FROM offline_account_stages WHERE sourceProfile IN ($sides) " +
+                    "OR destinationProfile IN ($sides)) " +
+                    "BEGIN SELECT RAISE(ABORT,'Offline account transfer is staged'); END"
+            )
+        }
+    }
+}
+
 @Database(
     entities =
         [
@@ -297,8 +348,10 @@ data class OfflineAccountTransferReceipt(
             OfflineOperation::class,
             OfflineAudioQueue::class,
             OfflineAccountTransferReceipt::class,
+            OfflineAccountSyncReceipt::class,
+            OfflineAccountStage::class,
         ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class OfflineDatabase : RoomDatabase() {
@@ -405,6 +458,24 @@ abstract class OfflineDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_9_10 =
+            object : Migration(9, 10) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE offline_account_sync_receipts (profile TEXT NOT NULL, sequence INTEGER NOT NULL, operationId TEXT NOT NULL, PRIMARY KEY(profile))"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE offline_account_stages (operationId TEXT NOT NULL, sourceProfile TEXT NOT NULL, destinationProfile TEXT NOT NULL, serverInstance TEXT NOT NULL, deviceId TEXT NOT NULL, stageId TEXT NOT NULL, secret TEXT NOT NULL, digest TEXT NOT NULL, inventory TEXT NOT NULL, sourceConfirmed INTEGER NOT NULL, destinationConfirmed INTEGER NOT NULL, PRIMARY KEY(operationId))"
+                    )
+                    createAccountStageGuards(db)
+                }
+            }
+
+        internal val accountStageCallback =
+            object : RoomDatabase.Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) = createAccountStageGuards(db)
+            }
+
         fun get(context: Context): OfflineDatabase =
             instance
                 ?: synchronized(this) {
@@ -423,7 +494,9 @@ abstract class OfflineDatabase : RoomDatabase() {
                                 MIGRATION_6_7,
                                 MIGRATION_7_8,
                                 MIGRATION_8_9,
+                                MIGRATION_9_10,
                             )
+                            .addCallback(accountStageCallback)
                             .build()
                             .also { instance = it }
                 }

@@ -16,6 +16,41 @@ private const val RUNNABLE_SELECTION =
 
 @Dao
 interface OfflineDao {
+    @Insert suspend fun insertAccountStage(stage: OfflineAccountStage)
+
+    @Query("SELECT * FROM offline_account_stages WHERE operationId=:operation")
+    suspend fun accountStage(operation: String): OfflineAccountStage?
+
+    @Query(
+        "SELECT * FROM offline_account_stages WHERE sourceProfile=:profile OR destinationProfile=:profile"
+    )
+    suspend fun accountStagesForProfile(profile: String): List<OfflineAccountStage>
+
+    @Query("DELETE FROM offline_account_stages WHERE operationId=:operation")
+    suspend fun removeAccountStage(operation: String)
+
+    @Query(
+        "UPDATE offline_account_stages SET sourceConfirmed=1 WHERE operationId=:operation AND stageId=:stage AND sourceProfile=:profile"
+    )
+    suspend fun confirmSourceAccountStage(operation: String, stage: String, profile: String): Int
+
+    @Query(
+        "UPDATE offline_account_stages SET destinationConfirmed=1 WHERE operationId=:operation AND stageId=:stage AND destinationProfile=:profile"
+    )
+    suspend fun confirmDestinationAccountStage(
+        operation: String,
+        stage: String,
+        profile: String,
+    ): Int
+
+    @Upsert suspend fun putAccountSyncReceipt(receipt: OfflineAccountSyncReceipt)
+
+    @Query("SELECT * FROM offline_account_sync_receipts WHERE profile=:profile")
+    suspend fun accountSyncReceipt(profile: String): OfflineAccountSyncReceipt?
+
+    @Query("DELETE FROM offline_account_sync_receipts WHERE profile=:profile")
+    suspend fun removeAccountSyncReceipt(profile: String)
+
     @Insert suspend fun insertAccountTransferReceipt(receipt: OfflineAccountTransferReceipt)
 
     @Query("SELECT * FROM offline_account_transfer_receipts WHERE operationId=:operationId")
