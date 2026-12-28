@@ -880,4 +880,6 @@
     <string name="offline_account_stage_released">移行が終了しました。ダウンロードを再び変更できます。</string>
     <string name="offline_account_stage_missing">このアカウントで準備済みの移行はありません。</string>
     <string name="offline_account_stage_error">移行を確認できませんでした。両方のアカウントが同期済みで、ダウンロードが完了していることを確認してから、もう一度お試しください。</string>
+    <string name="offline_delete_all_downloads">すべてのダウンロードを削除</string>
+    <string name="offline_delete_all_downloads_help">この端末の現在のプロフィールの保存済みメディアをすべて削除し、ダウンロードをキャンセルしますか？再生中のメディアは再生終了後に削除されます。</string>
 </resources>

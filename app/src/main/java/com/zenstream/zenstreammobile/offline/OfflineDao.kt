@@ -195,6 +195,11 @@ interface OfflineDao {
 
     @Upsert suspend fun putSelection(value: OfflineSelection)
 
+    @Query(
+        "SELECT id FROM offline_selections WHERE profile=:profile AND state!='removal_pending' LIMIT 1"
+    )
+    suspend fun nextSelectionToRemove(profile: String): String?
+
     @Query("SELECT * FROM offline_selections WHERE profile=:profile AND id=:id")
     suspend fun selection(profile: String, id: String): OfflineSelection?
 

@@ -897,4 +897,6 @@
     <string name="offline_account_stage_released">The transfer ended. You can change your downloads again.</string>
     <string name="offline_account_stage_missing">No account transfer is ready for this account.</string>
     <string name="offline_account_stage_error">Could not verify the transfer. Check that both accounts are synced and their downloads are complete, then try again.</string>
+    <string name="offline_delete_all_downloads">Delete all downloads</string>
+    <string name="offline_delete_all_downloads_help">Remove all saved media and cancel downloads for this profile on this device? Downloads currently playing are removed after playback stops.</string>
 </resources>
