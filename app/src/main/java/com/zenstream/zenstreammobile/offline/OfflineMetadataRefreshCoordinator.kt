@@ -311,8 +311,28 @@ class OfflineMetadataRefreshCoordinator(
         if (bundle.isNull("lyrics") && savedLyrics?.optString("source") == "netease") {
             bundle.put("lyrics", savedLyrics)
         }
+        val previousSupplements = dao.supplements(profile.id, asset.id)
+        val savedByKey = previousSupplements.associateBy { it.key }
+        // Matching server revisions do not prove that an older or interrupted download
+        // actually retained every image, including artwork for parent series.
+        val missingArtwork =
+            bundle.optJSONArray("artwork")?.objects().orEmpty().any { image ->
+                val url = image.optString("url")
+                if (url.isBlank() || url == "null") return@any false
+                val key = "art:${image.optString("itemId")}:${image.optString("type")}"
+                val saved = savedByKey[key] ?: return@any true
+                val revision = image.optString("revision").ifBlank { image.optString("sha256") }
+                (revision.isNotBlank() && saved.revision != revision) ||
+                    !runCatching {
+                            storage.paths.resolve(saved.relativePath).let {
+                                it.isFile && it.length() > 0
+                            }
+                        }
+                        .getOrDefault(false)
+            }
         if (
             oldBundle != null &&
+                !missingArtwork &&
                 (oldBundle.optJSONArray("downloadWarnings")?.length() ?: 0) == 0 &&
                 oldBundle.optString("presentationRevision") ==
                     bundle.optString("presentationRevision") &&
@@ -322,7 +342,6 @@ class OfflineMetadataRefreshCoordinator(
         )
             return
 
-        val previousSupplements = dao.supplements(profile.id, asset.id)
         val downloaded = downloadSupplements(profile.id, session, asset.id, bundle)
         descriptor.put("bundle", bundle)
         try {

@@ -1128,7 +1128,7 @@ class CatalogRepository(
     }
 
     override suspend fun homeFeatured(session: AuthSession) =
-        offline?.localCatalogue(session)?.entries()?.take(8)
+        offline?.localCatalogue(session)?.featured()
             ?: authenticatedCatalogRequest(session) { current -> api.fetchHomeFeatured(current) }
 
     override suspend fun homeContinueWatching(session: AuthSession) =

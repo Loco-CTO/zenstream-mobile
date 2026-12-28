@@ -60,6 +60,17 @@ internal class DownloadCatalogue(private val runtime: OfflineRuntime, private va
 
     suspend fun next() = runtime.playbackState.nextUp(profile)
 
+    /** Home can only feature titles whose backdrop is available on this device. */
+    suspend fun featured() =
+        selectOfflineFeaturedItems(
+            page = { offset -> catalog.browseDownloads(profile, null, "", offset = offset) },
+            hasBackdrop = { item ->
+                listOfNotNull(item.id, item.albumId, item.seriesId, item.parentId).distinct().any {
+                    runtime.audio.artwork(profile, it, "Backdrop") != null
+                }
+            },
+        )
+
     suspend fun entries(
         library: String? = null,
         parent: MediaItem? = null,
@@ -181,6 +192,32 @@ internal class DownloadCatalogue(private val runtime: OfflineRuntime, private va
         runtime.playlists.playlists(profile).first().mapNotNull {
             if (it.complete) playlist(it.id).summary.takeIf { it.itemCount > 0 } else null
         }
+}
+
+/**
+ * Scan bounded pages before applying the hero limit so missing artwork cannot hide later titles.
+ */
+internal suspend fun selectOfflineFeaturedItems(
+    page: suspend (Int) -> List<MediaItem>,
+    hasBackdrop: suspend (MediaItem) -> Boolean,
+    limit: Int = com.zenstream.zenstreammobile.data.HOME_FEATURED_ITEM_LIMIT,
+    pageSize: Int = OFFLINE_CATALOG_PAGE_SIZE,
+): List<MediaItem> {
+    require(limit > 0 && pageSize > 0)
+    val selected = mutableListOf<MediaItem>()
+    val seen = mutableSetOf<String>()
+    var offset = 0
+    while (selected.size < limit) {
+        val items = page(offset)
+        for (item in items) {
+            if (item.type !in setOf("Movie", "Series", "Episode") || !seen.add(item.id)) continue
+            if (hasBackdrop(item)) selected += item
+            if (selected.size == limit) break
+        }
+        if (items.size < pageSize) break
+        offset += items.size
+    }
+    return selected
 }
 
 internal fun downloadedPage(

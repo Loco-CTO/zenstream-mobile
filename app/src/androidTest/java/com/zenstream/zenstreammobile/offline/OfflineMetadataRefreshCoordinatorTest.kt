@@ -28,6 +28,79 @@ import org.junit.Test
 
 class OfflineMetadataRefreshCoordinatorTest {
     @Test
+    fun refreshRepairsMissingParentBackdropEvenWhenBundleRevisionsMatch() = runBlocking {
+        for (missingReference in listOf(true, false)) Fixture().use { fixture ->
+            val primary = "episode poster".toByteArray()
+            val backdrop = "series backdrop".toByteArray()
+            val fresh = bundle("p1", "s1", artworkBytes = primary)
+            fresh.getJSONArray("items").apply {
+                getJSONObject(0).put("type", "episode").put("seriesId", "series")
+                put(JSONObject().put("id", "series").put("type", "series").put("name", "Series"))
+            }
+            fresh
+                .getJSONArray("artwork")
+                .put(
+                    JSONObject()
+                        .put("itemId", "series")
+                        .put("type", "Backdrop")
+                        .put("url", "https://example.invalid/artwork")
+                        .put("sha256", sha256(backdrop))
+                        .put("revision", "series-backdrop")
+                )
+            fixture.seed("Episode", fresh)
+            val primaryPath =
+                fixture.storage.paths.relative(fixture.profileId, sha256(primary), "art")
+            fixture.storage.paths.resolve(primaryPath).apply {
+                parentFile!!.mkdirs()
+                writeBytes(primary)
+            }
+            val parentPath =
+                fixture.storage.paths.relative(fixture.profileId, sha256(backdrop), "art")
+            fixture.dao.putSupplements(
+                listOfNotNull(
+                    OfflineSupplement(
+                        fixture.profileId,
+                        fixture.assetId,
+                        "art:movie:Primary",
+                        primaryPath,
+                        "art-s1",
+                        "{}",
+                    ),
+                    if (missingReference) null
+                    else
+                        OfflineSupplement(
+                            fixture.profileId,
+                            fixture.assetId,
+                            "art:series:Backdrop",
+                            parentPath,
+                            "series-backdrop",
+                            "{}",
+                        ),
+                )
+            )
+
+            // The initial bundle says the backdrop exists, but its local reference is absent.
+            fixture.refresh(
+                reconcileResult("unchanged", "unchanged"),
+                fresh,
+                binaryResponses = mapOf("artwork" to backdrop),
+            )
+            assertEquals(1, fixture.binaryCalls)
+            val saved =
+                fixture.dao.supplements(fixture.profileId, fixture.assetId).associateBy { it.key }
+            assertEquals(setOf("art:movie:Primary", "art:series:Backdrop"), saved.keys)
+            val file =
+                fixture.storage.paths.resolve(saved.getValue("art:series:Backdrop").relativePath)
+            assertArrayEquals(backdrop, file.readBytes())
+            assertArrayEquals(primary, fixture.storage.paths.resolve(primaryPath).readBytes())
+            assertArrayEquals(
+                fixture.mediaBytes,
+                fixture.storage.paths.resolve(fixture.mediaPath).readBytes(),
+            )
+        }
+    }
+
+    @Test
     fun refreshDownloadsItemScopedSubtitleOverHttpAndPublishesUpdatedMetadata() = runBlocking {
         Fixture().use { fixture ->
             MockWebServer().use { server ->
