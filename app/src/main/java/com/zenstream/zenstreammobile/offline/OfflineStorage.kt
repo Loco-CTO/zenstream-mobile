@@ -151,10 +151,6 @@ class OfflineStorage(
     internal fun leaseCount(profile: String, assetId: String): Int =
         leases["$profile:$assetId"] ?: 0
 
-    internal suspend fun <T> withAccountStaging(block: suspend () -> T): T = mutex.withLock {
-        block()
-    }
-
     init {
         check(root.isDirectory || root.mkdirs()) { "Download storage is unavailable." }
     }
