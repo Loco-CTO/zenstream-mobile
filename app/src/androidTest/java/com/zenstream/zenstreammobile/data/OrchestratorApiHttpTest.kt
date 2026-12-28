@@ -4,6 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.SubtitleStyle
+import com.zenstream.zenstreammobile.offline.ConnectionMode
+import com.zenstream.zenstreammobile.offline.OfflineNetworkPolicy
+import com.zenstream.zenstreammobile.offline.OfflineRuntime
+import com.zenstream.zenstreammobile.offline.setModeAndAwait
 import java.net.UnknownHostException
 import java.time.Instant
 import java.util.UUID
@@ -171,19 +175,44 @@ class OrchestratorApiHttpTest {
     fun retainedAvatarActionPreservesRotatedCredentialsWhenSavingAccountMetadata() = runBlocking {
         val original =
             AuthSession(server.url("/").toString().trimEnd('/'), "access-before", "user-1", "Test")
-        val (repository, store) = createRepository("avatar_after_rotation", original)
-        store.saveSession(original.copy(token = "access-after", refreshToken = "refresh-after"))
-        server.enqueue(MockResponse().setResponseCode(204))
+        val (_, store) = createRepository("avatar_after_rotation", original)
+        val runtime = OfflineRuntime.get(InstrumentationRegistry.getInstrumentation().targetContext)
+        val connection = runtime.connection
+        val previousMode = connection.state.first { it.initialized }.mode
+        val previousServer = connection.serverUrl
+        try {
+            connection.setModeAndAwait(ConnectionMode.AUTOMATIC)
+            connection.serverUrl = original.serverUrl
+            val rotated = original.copy(token = "access-after", refreshToken = "refresh-after")
+            store.saveSession(rotated)
+            val repository =
+                CatalogRepository(
+                    CatalogApi(OfflineNetworkPolicy.client(OkHttpClient())),
+                    store,
+                    OrchestratorApi(OkHttpClient()),
+                    runtime,
+                )
+            server.enqueue(MockResponse().setBody("{\"user\":{\"id\":\"user-1\"}}"))
+            assertTrue(repository.verifyProfileConnection(rotated))
+            val verification = server.takeRequest()
+            assertEquals("/api/auth/me", verification.path)
+            assertEquals("Bearer access-after", verification.getHeader("Authorization"))
+            server.enqueue(MockResponse().setResponseCode(204))
 
-        val updated = repository.removeAvatar(original)
+            val updated = repository.removeAvatar(original)
 
-        val request = server.takeRequest()
-        assertEquals("DELETE", request.method)
-        assertEquals("Bearer access-after", request.getHeader("Authorization"))
-        assertEquals("access-after", updated.token)
-        assertEquals("access-after", store.session.first()?.token)
-        assertNull(updated.avatarVersion)
-        store.clearAll()
+            val request = server.takeRequest()
+            assertEquals("DELETE", request.method)
+            assertEquals("Bearer access-after", request.getHeader("Authorization"))
+            assertEquals("access-after", updated.token)
+            assertEquals("access-after", store.session.first()?.token)
+            assertNull(updated.avatarVersion)
+        } finally {
+            connection.invalidateProfileHealth()
+            connection.serverUrl = previousServer
+            connection.setModeAndAwait(previousMode)
+            store.clearAll()
+        }
     }
 
     @Test

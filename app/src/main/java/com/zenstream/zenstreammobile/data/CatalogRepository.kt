@@ -701,7 +701,6 @@ class CatalogRepository(
         uri: Uri,
         crop: AvatarCrop,
     ): AuthSession {
-        requireProfileChangesAllowed(session)
         val version =
             authenticatedCatalogRequest(session) { current ->
                 requireProfileChangesAllowed(current)
@@ -711,7 +710,6 @@ class CatalogRepository(
     }
 
     suspend fun removeAvatar(session: AuthSession): AuthSession {
-        requireProfileChangesAllowed(session)
         authenticatedCatalogRequest(session) { current ->
             requireProfileChangesAllowed(current)
             api.deleteAvatar(current)
@@ -725,7 +723,6 @@ class CatalogRepository(
         newPassword: String,
         confirmNewPassword: String,
     ) {
-        requireProfileChangesAllowed(session)
         authenticatedCatalogRequest(session) { current ->
             requireProfileChangesAllowed(current)
             api.changePassword(current, currentPassword, newPassword, confirmNewPassword)
