@@ -1566,7 +1566,9 @@ internal suspend fun awaitStoredDetailSource(load: suspend () -> DetailData): Me
     for (wait in listOf(1500L, 3500L, 8000L)) {
         delay(wait)
         val detail = load()
-        detail.playbackSource?.let { return it }
+        detail.playbackSource?.let {
+            return it
+        }
         if (!detail.playbackSourcePending) return null
     }
     return null
@@ -1817,14 +1819,20 @@ class DetailViewModel(
         val cached = repository.freshPlaybackPreference(session)
         val ready = loadedDetailState(data, cached)
         val previous = _uiState.value
-        val previousSource = previous.trackSource?.takeIf {
-            previous.data?.item?.id == data.item.id
-        }
-        val keepPrevious = previousSource != null &&
-            (data.playbackSourcePending || ready.trackSource?.id == previousSource.id)
-        val displayed = if (keepPrevious) {
-            ready.copy(trackSource = ready.trackSource ?: previousSource, trackSelection = previous.trackSelection)
-        } else ready
+        val previousSource =
+            previous.trackSource?.takeIf {
+                previous.data?.item?.id == data.item.id
+            }
+        val keepPrevious =
+            previousSource != null &&
+                (data.playbackSourcePending || ready.trackSource?.id == previousSource.id)
+        val displayed =
+            if (keepPrevious) {
+                ready.copy(
+                    trackSource = ready.trackSource ?: previousSource,
+                    trackSelection = previous.trackSelection,
+                )
+            } else ready
         // Play can use the selection immediately. On a new screen keep selector layout
         // off the first frame. Refreshes can reuse the already composed controls.
         _uiState.value =
@@ -1850,22 +1858,26 @@ class DetailViewModel(
                             else repository.loadPlaybackPreference()
                     }
                 }
-            val source = ready.trackSource ?: runCatching {
-                if (data.playbackSourcePending) {
-                    awaitStoredDetailSource { repository.detail(session, item.id) }
-                } else {
-                    repository.playbackSource(session, item.id)
-                }
-            }.getOrNull()
+            val source =
+                ready.trackSource
+                    ?: runCatching {
+                            if (data.playbackSourcePending) {
+                                awaitStoredDetailSource { repository.detail(session, item.id) }
+                            } else {
+                                repository.playbackSource(session, item.id)
+                            }
+                        }
+                        .getOrNull()
             if (generation != loadGeneration) return@launch
             if (source == null) {
                 preference.cancel()
                 _uiState.update { it.copy(trackError = it.trackSource == null) }
                 return@launch
             }
-            val initial = _uiState.value.trackSelection?.takeIf {
-                _uiState.value.trackSource?.id == source.id
-            } ?: ready.trackSelection ?: defaultTrackSelection(source, cached)
+            val initial =
+                _uiState.value.trackSelection?.takeIf {
+                    _uiState.value.trackSource?.id == source.id
+                } ?: ready.trackSelection ?: defaultTrackSelection(source, cached)
             if (ready.trackSource == null) {
                 _uiState.update { it.copy(trackSource = source, trackSelection = initial) }
             }

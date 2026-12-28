@@ -12,7 +12,11 @@ class DetailViewModelTest {
     @Test
     fun pendingTracksRecoverWhenTheStoredSourceBecomesAvailable() = runTest {
         val source = MediaSource("source", mediaStreams = listOf(MediaStream(7, "Subtitle")))
-        val pending = DetailData(item = MediaItem("e", "Episode", type = "Episode"), playbackSourcePending = true)
+        val pending =
+            DetailData(
+                item = MediaItem("e", "Episode", type = "Episode"),
+                playbackSourcePending = true,
+            )
         var requests = 0
         val result = awaitStoredDetailSource {
             requests++
@@ -26,8 +30,12 @@ class DetailViewModelTest {
     @Test
     fun pendingTrackPollingStopsAfterTheBoundedAttempts() = runTest {
         var requests = 0
-        val pending = DetailData(item = MediaItem("m", "Movie", type = "Movie"), playbackSourcePending = true)
-        val result = awaitStoredDetailSource { requests++; pending }
+        val pending =
+            DetailData(item = MediaItem("m", "Movie", type = "Movie"), playbackSourcePending = true)
+        val result = awaitStoredDetailSource {
+            requests++
+            pending
+        }
         assertEquals(null, result)
         assertEquals(3, requests)
     }
