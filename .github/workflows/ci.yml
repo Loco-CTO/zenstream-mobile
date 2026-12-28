@@ -265,3 +265,14 @@ jobs:
         run: |
           ./bin/deepsource report --analyzer test-coverage --key kotlin --value-file app/build/reports/kover/combined.xml --use-oidc \
             --commit "$(git rev-parse HEAD)"
+
+  dependency-compatibility:
+    name: Dependency compatibility
+    needs: [build]
+    if: ${{ !cancelled() && !inputs.coverage_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful validation
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: test "$RESULT" = success
