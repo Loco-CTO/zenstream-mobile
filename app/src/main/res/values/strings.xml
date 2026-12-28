@@ -887,4 +887,6 @@
     <string name="diagnostics_event">%1$s: %2$s</string>
     <string name="diagnostics_server_api">Server API %1$d</string>
     <string name="diagnostics_http_status">HTTP %1$d</string>
+    <string name="offline_delete_all_downloads">Delete all downloads</string>
+    <string name="offline_delete_all_downloads_help">Remove all saved media and cancel downloads for this profile on this device? Downloads currently playing are removed after playback stops.</string>
 </resources>

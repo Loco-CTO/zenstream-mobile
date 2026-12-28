@@ -25,6 +25,7 @@ import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
 import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,6 +46,8 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
     val context = LocalContext.current
     var failure by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<OfflineSelection?>(null) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    var deletingAll by remember { mutableStateOf(false) }
     fun perform(action: suspend () -> Unit) {
         scope.launch {
             try {
@@ -99,6 +102,23 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
                 }
             }
         }
+        if (!selections.isNullOrEmpty() || deletingAll)
+            item {
+                OutlinedButton(
+                    enabled = !deletingAll,
+                    onClick = { confirmDeleteAll = true },
+                ) {
+                    Icon(
+                        painterResource(LucideR.drawable.lucide_ic_trash_2),
+                        null,
+                        Modifier.size(18.dp),
+                    )
+                    Text(
+                        stringResource(R.string.offline_delete_all_downloads),
+                        Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
         if (failure)
             item {
                 Text(
@@ -155,6 +175,42 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
                         }
                 }
             }
+    }
+    if (confirmDeleteAll) {
+        AppAlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            title = { Text(stringResource(R.string.offline_delete_all_downloads)) },
+            text = { Text(stringResource(R.string.offline_delete_all_downloads_help)) },
+            confirmButton = {
+                PrimaryDialogButton(
+                    onClick = {
+                        confirmDeleteAll = false
+                        deletingAll = true
+                        scope.launch {
+                            try {
+                                runtime.scope
+                                    .async { runtime.downloads.removeAllDownloads(profile.id) }
+                                    .await()
+                                failure = false
+                                offset = 0
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                failure = true
+                            } finally {
+                                deletingAll = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.offline_delete_all_downloads))
+                }
+            },
+            dismissButton = {
+                SecondaryDialogButton(onClick = { confirmDeleteAll = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
     removing?.let { selection ->
         AppAlertDialog(

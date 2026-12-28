@@ -196,6 +196,14 @@ class DownloadCoordinator(
         worked || pending.isNotEmpty()
     }
 
+    /** Serialize bulk removal with transfers and collection refresh work. */
+    suspend fun removeAllDownloads(profile: String) = runMutex.withLock {
+        while (true) {
+            val selection = dao.nextSelectionToRemove(profile) ?: break
+            storage.removeSelection(profile, selection)
+        }
+    }
+
     /** Serialize removal with transfers so a deleted episode cannot be republished. */
     suspend fun removeDownloadedItem(profile: String, selection: String, item: String) =
         runMutex.withLock {

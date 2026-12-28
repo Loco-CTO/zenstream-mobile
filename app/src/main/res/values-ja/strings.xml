@@ -870,4 +870,6 @@
     <string name="diagnostics_event">%1$s: %2$s</string>
     <string name="diagnostics_server_api">サーバー API %1$d</string>
     <string name="diagnostics_http_status">HTTP %1$d</string>
+    <string name="offline_delete_all_downloads">すべてのダウンロードを削除</string>
+    <string name="offline_delete_all_downloads_help">この端末の現在のプロフィールの保存済みメディアをすべて削除し、ダウンロードをキャンセルしますか？再生中のメディアは再生終了後に削除されます。</string>
 </resources>
