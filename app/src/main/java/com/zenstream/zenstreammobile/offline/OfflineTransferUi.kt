@@ -188,7 +188,9 @@ internal fun ColumnScope.TransferDownloadList(runtime: OfflineRuntime, profile: 
                         deletingAll = true
                         scope.launch {
                             try {
-                                runtime.scope.async { runtime.downloads.removeAllDownloads(profile.id) }.await()
+                                runtime.scope
+                                    .async { runtime.downloads.removeAllDownloads(profile.id) }
+                                    .await()
                                 failure = false
                                 offset = 0
                             } catch (error: Exception) {
