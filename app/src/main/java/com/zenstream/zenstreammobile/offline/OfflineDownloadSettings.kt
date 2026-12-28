@@ -140,7 +140,6 @@ internal fun DownloadSettings(
         }
         DownloadNotificationSettings()
         DownloadBatterySettings()
-        AccountTransferDownloadSettings(runtime, profile.id)
         Text(
             stringResource(R.string.offline_storage_settings),
             style = MaterialTheme.typography.titleSmall,
@@ -292,72 +291,5 @@ internal fun DownloadSettings(
             Icon(painterResource(LucideR.drawable.lucide_ic_refresh_cw), null, Modifier.size(18.dp))
             Text(stringResource(R.string.offline_refresh_metadata), Modifier.padding(start = 8.dp))
         }
-    }
-}
-
-@Composable
-private fun AccountTransferDownloadSettings(runtime: OfflineRuntime, profileId: String) {
-    val scope = rememberCoroutineScope()
-    var busy by remember(profileId) { mutableStateOf(false) }
-    var status by remember(profileId) { mutableStateOf<Int?>(null) }
-    fun perform(recover: Boolean) {
-        busy = true
-        scope.launch {
-            try {
-                val result =
-                    if (recover) runtime.recoverStagedDownloads(profileId)
-                    else runtime.stageDownloadsForAccountTransfer(profileId)
-                status =
-                    when (result) {
-                        OfflineStageResult.STAGED -> R.string.offline_account_stage_ready
-                        OfflineStageResult.WAITING -> R.string.offline_account_stage_waiting
-                        OfflineStageResult.RECOVERED -> R.string.offline_account_stage_recovered
-                        OfflineStageResult.RELEASED -> R.string.offline_account_stage_released
-                        OfflineStageResult.NO_PREPARATION -> R.string.offline_account_stage_missing
-                    }
-            } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                status = R.string.offline_account_stage_error
-            } finally {
-                busy = false
-            }
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            stringResource(R.string.offline_account_stage_title),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            stringResource(R.string.offline_account_stage_help),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        TextButton(onClick = { perform(false) }, enabled = !busy) {
-            Text(stringResource(R.string.offline_account_stage_action))
-        }
-        TextButton(onClick = { perform(true) }, enabled = !busy) {
-            Text(stringResource(R.string.offline_account_stage_recover_action))
-        }
-        if (status == R.string.offline_account_stage_ready) {
-            TextButton(
-                enabled = !busy,
-                onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            runtime.switchStagedDownloadAccount(profileId)
-                        } catch (error: Exception) {
-                            if (error is kotlinx.coroutines.CancellationException) throw error
-                            status = R.string.offline_account_stage_error
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.offline_account_stage_switch_account))
-            }
-        }
-        status?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     }
 }

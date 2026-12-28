@@ -869,15 +869,4 @@
     <string name="diagnostics_event">%1$s: %2$s</string>
     <string name="diagnostics_server_api">サーバー API %1$d</string>
     <string name="diagnostics_http_status">HTTP %1$d</string>
-    <string name="offline_account_stage_title">アカウントの移行</string>
-    <string name="offline_account_stage_help">この端末で両方のアカウントにサインインし、保留中の変更を同期してください。サーバーで移行が確定するまで、両方のアカウントのダウンロード変更が一時停止されます。</string>
-    <string name="offline_account_stage_action">このアカウントのダウンロードを準備</string>
-    <string name="offline_account_stage_recover_action">移行したダウンロードを復元</string>
-    <string name="offline_account_stage_switch_account">もう一方の移行アカウントに切り替え</string>
-    <string name="offline_account_stage_ready">このアカウントの準備が完了しました。もう一方のアカウントにサインインして準備し、サーバーで移行を承認してください。</string>
-    <string name="offline_account_stage_waiting">移行の完了を待っています。承認後に移行先アカウントでサインインしてください。</string>
-    <string name="offline_account_stage_recovered">移行したダウンロードをこのアカウントで利用できます。</string>
-    <string name="offline_account_stage_released">移行が終了しました。ダウンロードを再び変更できます。</string>
-    <string name="offline_account_stage_missing">このアカウントで準備済みの移行はありません。</string>
-    <string name="offline_account_stage_error">移行を確認できませんでした。両方のアカウントが同期済みで、ダウンロードが完了していることを確認してから、もう一度お試しください。</string>
 </resources>
