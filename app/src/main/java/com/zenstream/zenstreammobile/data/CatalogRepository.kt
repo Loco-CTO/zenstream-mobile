@@ -39,6 +39,7 @@ import com.zenstream.zenstreammobile.model.ViewerHeartbeat
 import com.zenstream.zenstreammobile.model.homeSectionId
 import com.zenstream.zenstreammobile.model.orderedHomeRows
 import com.zenstream.zenstreammobile.offline.localCatalogue
+import java.io.IOException
 import java.time.Instant
 import java.util.LinkedHashMap
 import java.util.UUID
@@ -636,6 +637,64 @@ class CatalogRepository(
             .getOrThrow()
     }
 
+    internal val profileAvatarCache: ProfileAvatarCache
+        get() = sessionStore.avatarCache
+
+    internal suspend fun cacheCurrentAvatar(session: AuthSession): Boolean {
+        if (
+            session.avatarVersion.isNullOrBlank() ||
+                profileAvatarCache.fileFor(session) != null ||
+                !profileAvatarCache.mayRetry(session)
+        )
+            return true
+        val (requested, bytes) =
+            authenticatedCatalogRequest(session) { current ->
+                if (current.avatarVersion.isNullOrBlank())
+                    return@authenticatedCatalogRequest current to null
+                current to api.ownAvatar(current)
+            }
+        return bytes != null &&
+            profileAvatarCache.saveIfCurrent(requested, bytes) { sessionStore.session.first() }
+    }
+
+    internal suspend fun verifyProfileConnection(session: AuthSession): Boolean {
+        val connection = offline?.connection ?: return false
+        val generation = connection.profileCheckGeneration()
+        return try {
+            val verified =
+                authenticatedCatalogRequest(session) { current ->
+                    api.verifyProfileConnection(current)
+                    current
+                }
+            val active = sessionStore.session.first()
+            active != null &&
+                active.serverUrl == verified.serverUrl &&
+                active.userId == verified.userId &&
+                active.token == verified.token &&
+                connection.noteProfileVerified(verified, generation)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            connection.invalidateProfileHealth()
+            false
+        }
+    }
+
+    internal suspend fun requireProfileChangesAllowed(session: AuthSession) {
+        val active = sessionStore.session.first()
+        if (
+            active == null ||
+                active.serverUrl != session.serverUrl ||
+                active.userId != session.userId ||
+                active.token != session.token ||
+                !com.zenstream.zenstreammobile.offline.profileChangesAllowed(
+                    offline?.connection?.state?.value,
+                    active,
+                )
+        )
+            throw IOException("Connect to the server to change your profile.")
+    }
+
     suspend fun uploadAvatar(
         session: AuthSession,
         resolver: ContentResolver,
@@ -644,13 +703,17 @@ class CatalogRepository(
     ): AuthSession {
         val version =
             authenticatedCatalogRequest(session) { current ->
+                requireProfileChangesAllowed(current)
                 api.uploadAvatar(current, resolver, uri, crop)
             }
         return updateAvatarVersionIfCurrent(session, version)
     }
 
     suspend fun removeAvatar(session: AuthSession): AuthSession {
-        authenticatedCatalogRequest(session) { current -> api.deleteAvatar(current) }
+        authenticatedCatalogRequest(session) { current ->
+            requireProfileChangesAllowed(current)
+            api.deleteAvatar(current)
+        }
         return updateAvatarVersionIfCurrent(session, null)
     }
 
@@ -661,6 +724,7 @@ class CatalogRepository(
         confirmNewPassword: String,
     ) {
         authenticatedCatalogRequest(session) { current ->
+            requireProfileChangesAllowed(current)
             api.changePassword(current, currentPassword, newPassword, confirmNewPassword)
         }
     }
@@ -703,6 +767,7 @@ class CatalogRepository(
         val resolvedLocale = sessionStore.resolveInterfaceLocale(mode)
         val savedLocale =
             authenticatedOrchestratorRequest(current) { value ->
+                requireProfileChangesAllowed(value)
                 orchestratorApi.setLocale(value.serverUrl, value.token, resolvedLocale)
             }
         check(savedLocale == resolvedLocale) { "Orchestrator returned a different locale" }
@@ -1026,6 +1091,7 @@ class CatalogRepository(
     override suspend fun saveMetadataPreference(language: String?): MetadataPreference {
         val current = session.first() ?: error("Authentication required")
         return authenticatedOrchestratorRequest(current) { value ->
+                requireProfileChangesAllowed(value)
                 orchestratorApi.setMetadataPreference(value.serverUrl, value.token, language)
             }
             .also {
@@ -1040,16 +1106,6 @@ class CatalogRepository(
         accountRefreshMutex.withLock {
             clearSessionLocalState()
             sessionStore.clearSession(reason)
-            _authRefreshState.value = AuthRefreshState.Idle
-        }
-    }
-
-    internal suspend fun clearSessionForAccountTransfer(expected: AuthSession) {
-        accountRefreshMutex.withLock {
-            val current = requireNotNull(session.first())
-            check(current.userId == expected.userId && current.serverUrl == expected.serverUrl)
-            check(sessionStore.clearSessionIfCurrent(current, "account_transfer_switch"))
-            clearSessionLocalState()
             _authRefreshState.value = AuthRefreshState.Idle
         }
     }
@@ -1572,10 +1628,15 @@ class CatalogRepository(
     override suspend fun saveLibrarySort(userId: String, libraryId: String, sort: LibrarySort) =
         sessionStore.cacheLibrarySort(userId, libraryId, sort)
 
-    suspend fun detail(session: AuthSession, itemId: String, seasonId: String? = null) =
+    suspend fun detail(
+        session: AuthSession,
+        itemId: String,
+        seasonId: String? = null,
+        headerOnly: Boolean = false,
+    ) =
         offline?.localCatalogue(session)?.detail(itemId, seasonId)
             ?: authenticatedCatalogRequest(session) { current ->
-                api.detail(current, itemId, seasonId)
+                api.detail(current, itemId, seasonId, headerOnly)
             }
 
     suspend fun catalogItem(
@@ -1982,6 +2043,7 @@ class CatalogRepository(
     override suspend fun saveWatchHistoryPreference(enabled: Boolean): Boolean {
         val current = session.first() ?: error("Authentication required")
         return authenticatedOrchestratorRequest(current) { value ->
+                requireProfileChangesAllowed(value)
                 orchestratorApi.setWatchHistoryPreference(
                     value.serverUrl,
                     value.token,
@@ -1994,6 +2056,7 @@ class CatalogRepository(
     override suspend fun clearWatchHistory() {
         val current = session.first() ?: error("Authentication required")
         authenticatedOrchestratorRequest(current) { value ->
+            requireProfileChangesAllowed(value)
             orchestratorApi.clearWatchHistory(value.serverUrl, value.token)
         }
         invalidateCatalogState()
@@ -2045,6 +2108,7 @@ class CatalogRepository(
     ): PlaybackPreference = playbackPreferenceMutex.withLock {
         val current = session.first() ?: error("Authentication required")
         authenticatedOrchestratorRequest(current) { value ->
+                requireProfileChangesAllowed(value)
                 orchestratorApi.setPlaybackPreference(
                     value.serverUrl,
                     value.token,

@@ -72,6 +72,28 @@ class SessionStore(
     },
 ) {
     private val dataStore = sessionDataStore(context, dataStoreName)
+    internal val avatarCache = ProfileAvatarCache.forStore(context, dataStoreName)
+
+    private data class AvatarEntry(val server: String, val userId: String, val version: String?)
+
+    private fun avatarEntry(prefs: Preferences): AvatarEntry? {
+        val server = validatedServerUrl(prefs) ?: return null
+        val userId = prefs[Keys.userId]?.takeIf(String::isNotBlank) ?: return null
+        return AvatarEntry(server, userId, prefs[Keys.avatarVersion])
+    }
+
+    private suspend fun discardPreviousAvatar(previous: AvatarEntry?, current: AuthSession?) {
+        if (previous == null) return
+        if (
+            current == null ||
+                previous.server != current.serverUrl ||
+                previous.userId != current.userId
+        ) {
+            avatarCache.removeAccount(previous.server, previous.userId)
+        } else if (previous.version != current.avatarVersion) {
+            avatarCache.removeVersion(previous.server, previous.userId, previous.version)
+        }
+    }
 
     private object Keys {
         val orchestratorUrl = stringPreferencesKey("orchestrator_url")
@@ -332,9 +354,12 @@ class SessionStore(
     }
 
     suspend fun saveSession(session: AuthSession) {
+        var previous: AvatarEntry? = null
         dataStore.edit {
+            previous = avatarEntry(it)
             writeSession(it, session)
         }
+        discardPreviousAvatar(previous, session)
         AuthLifecycleLog.event("credentials_persisted", session)
     }
 
@@ -356,30 +381,40 @@ class SessionStore(
         refreshed: AuthSession,
     ): Boolean {
         var saved = false
+        var previous: AvatarEntry? = null
         dataStore.edit { prefs ->
             val current = decodeSession(prefs)
             if (
                 sameSessionGeneration(current, expected) &&
                     current?.refreshAttemptId == expected.refreshAttemptId
             ) {
+                previous = avatarEntry(prefs)
                 writeSession(prefs, refreshed.copy(refreshAttemptId = null))
                 saved = true
             }
         }
-        if (saved) AuthLifecycleLog.event("rotated_credentials_persisted", refreshed)
+        if (saved) {
+            discardPreviousAvatar(previous, refreshed)
+            AuthLifecycleLog.event("rotated_credentials_persisted", refreshed)
+        }
         return saved
     }
 
     suspend fun saveSessionIfCurrent(expected: AuthSession, updated: AuthSession): Boolean {
         var saved = false
+        var previous: AvatarEntry? = null
         dataStore.edit { prefs ->
             val current = decodeSession(prefs)
             if (sameSessionGeneration(current, expected)) {
+                previous = avatarEntry(prefs)
                 writeSession(prefs, updated.copy(refreshAttemptId = current?.refreshAttemptId))
                 saved = true
             }
         }
-        if (saved) AuthLifecycleLog.event("credentials_updated", updated)
+        if (saved) {
+            discardPreviousAvatar(previous, updated)
+            AuthLifecycleLog.event("credentials_updated", updated)
+        }
         return saved
     }
 
@@ -395,7 +430,10 @@ class SessionStore(
                 cleared = true
             }
         }
-        if (cleared) AuthLifecycleLog.event("credentials_cleared", session, detail = reason)
+        if (cleared) {
+            avatarCache.removeAccount(session.serverUrl, session.userId)
+            AuthLifecycleLog.event("credentials_cleared", session, detail = reason)
+        }
         return cleared
     }
 
@@ -710,15 +748,18 @@ class SessionStore(
             if (snapshots == null || snapshots.length() == 0) it.remove(Keys.audioQueueSnapshots)
             else it[Keys.audioQueueSnapshots] = snapshots.toString()
         }
+        discardPreviousAvatar(avatarEntry(current), null)
         AuthLifecycleLog.event("credentials_cleared", detail = reason)
     }
 
     suspend fun clearAll(replacementServer: String? = null) {
         val server = replacementServer?.let(::normalizeServerUrl)
+        var previous: AvatarEntry? = null
         // Keep player engine, time display mode, and subtitle style when the
         // configured server or account changes; these preferences belong to
         // this installation.
         dataStore.edit {
+            previous = avatarEntry(it)
             it.remove(Keys.orchestratorUrl)
             it.remove(Keys.serverUrl)
             it.remove(Keys.pendingServerUrl)
@@ -740,6 +781,7 @@ class SessionStore(
             it.remove(Keys.playbackPreferences)
             if (server != null) writeServerConfig(it, server)
         }
+        discardPreviousAvatar(previous, null)
         AuthLifecycleLog.event("credentials_cleared", detail = "server_or_account_change")
     }
 

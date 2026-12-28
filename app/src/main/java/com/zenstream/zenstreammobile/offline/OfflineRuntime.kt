@@ -582,22 +582,6 @@ class OfflineRuntime private constructor(context: Context) {
         return storage.recoverAccountTransfer(plan, ::requireDestination)
     }
 
-    internal suspend fun stageDownloadsForAccountTransfer(profileId: String): OfflineStageResult =
-        accountStagingMutex.withLock {
-            val session = requireNotNull(sessionStore.session.first())
-            val profile = catalog.discover(session).first
-            check(profile.id == profileId)
-            stopPlaybackForIdentityChange()
-            if (database.offline().accountStagesForProfile(profile.id).isEmpty()) {
-                accountSync.reconcile(profile.id, session)
-            }
-            storage.withAccountStaging {
-                accountStaging.prepare(session, profile, sessionStore.deviceId()) {
-                    requireCurrentSession(session)
-                }
-            }
-        }
-
     internal suspend fun recoverStagedDownloads(profileId: String): OfflineStageResult =
         accountStagingMutex.withLock {
             val session = requireNotNull(sessionStore.session.first())
@@ -613,28 +597,6 @@ class OfflineRuntime private constructor(context: Context) {
                 recoverAccountTransfer(session, plan)
             }
         }
-
-    internal suspend fun switchStagedDownloadAccount(profileId: String) {
-        accountStagingMutex.withLock {
-            val session = requireNotNull(sessionStore.session.first())
-            val dao = database.offline()
-            val profile = requireNotNull(dao.profile(profileId))
-            val stage = dao.accountStagesForProfile(profileId).single()
-            check(
-                profile.account == session.userId &&
-                    profile.serverUrl == session.serverUrl &&
-                    stage.serverInstance == profile.serverInstance &&
-                    stage.deviceId == sessionStore.deviceId() &&
-                    (if (profileId == stage.sourceProfile) stage.sourceConfirmed
-                    else stage.destinationConfirmed)
-            )
-            prepareForLogout(session, keepDownloadsLocked = true)
-            // A normal sign-out revokes the server session. A transfer switch drops all local
-            // credentials but leaves its existing stage session valid until the bounded stage
-            // expires.
-            network.clearSessionForAccountTransfer(session)
-        }
-    }
 
     /**
      * Locks profiles for other accounts and unlocks only after capabilities authenticate this

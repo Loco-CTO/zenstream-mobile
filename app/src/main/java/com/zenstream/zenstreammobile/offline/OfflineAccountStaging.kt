@@ -1,16 +1,11 @@
 package com.zenstream.zenstreammobile.offline
 
 import android.net.Uri
-import androidx.room.withTransaction
 import com.zenstream.zenstreammobile.model.AuthSession
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class OfflineStageResult {
-    STAGED,
     WAITING,
     RECOVERED,
     RELEASED,
@@ -23,116 +18,6 @@ internal class OfflineAccountStaging(
     private val request: OfflineRequest,
 ) {
     private val dao = database.offline()
-
-    suspend fun prepare(
-        session: AuthSession,
-        profile: OfflineProfile,
-        device: String,
-        requireSession: suspend () -> Unit,
-    ): OfflineStageResult {
-        val preparations = request(session, PREPARATIONS, "GET", null).getJSONArray("preparations")
-        val relevant =
-            (0 until preparations.length()).map(preparations::getJSONObject).filter {
-                it.getString("serverInstanceId") == profile.serverInstance &&
-                    session.userId in
-                        listOf(
-                            it.getString("sourceAccountId"),
-                            it.getString("destinationAccountId"),
-                        )
-            }
-        val pending = relevant.filter { it.getString("state") == "preparing" }
-        check(pending.size < 2)
-        val preparation = pending.singleOrNull()
-        if (preparation == null) {
-            var released = false
-            for (terminal in relevant.filter { it.getString("state") in TERMINAL_STATES }) {
-                val operation = terminal.getString("operationId")
-                val stage = dao.accountStage(operation) ?: continue
-                if (profile.id == stage.sourceProfile && stage.deviceId == device) {
-                    requireSession()
-                    dao.removeAccountStage(operation)
-                    released = true
-                }
-            }
-            return if (released) OfflineStageResult.RELEASED else OfflineStageResult.NO_PREPARATION
-        }
-        val operation = preparation.getString("operationId")
-        val source =
-            OfflineProfile.identity(
-                profile.serverInstance,
-                preparation.getString("sourceAccountId"),
-            )
-        val destination =
-            OfflineProfile.identity(
-                profile.serverInstance,
-                preparation.getString("destinationAccountId"),
-            )
-        check(source != destination)
-        requireSession()
-        val verified = verifyFiles(source, destination)
-        val stage = database.withTransaction {
-            val sourceProfile = requireNotNull(dao.profile(source))
-            val destinationProfile = requireNotNull(dao.profile(destination))
-            for (current in listOf(sourceProfile, destinationProfile)) {
-                check(current.serverUrl.trimEnd('/') == profile.serverUrl.trimEnd('/'))
-                check(!current.deletePending && !dao.isRetiredProfile(current.id))
-                requireCursor(current)
-            }
-            val previous = dao.accountStage(operation)
-            val inventory = inventory(sourceProfile, destinationProfile, verified)
-            if (previous != null) {
-                check(
-                    previous.sourceProfile == source && previous.destinationProfile == destination
-                )
-                check(
-                    previous.serverInstance == profile.serverInstance && previous.deviceId == device
-                )
-                check(previous.inventory == inventory.toString())
-                return@withTransaction previous
-            }
-            check(dao.accountStagesForProfile(source).isEmpty())
-            check(dao.accountStagesForProfile(destination).isEmpty())
-            val document = inventory.toString()
-            OfflineAccountStage(
-                    operation,
-                    source,
-                    destination,
-                    profile.serverInstance,
-                    device,
-                    UUID.randomUUID().toString(),
-                    ByteArray(32).also(SecureRandom()::nextBytes).hex(),
-                    MessageDigest.getInstance("SHA-256").digest(document.toByteArray()).hex(),
-                    document,
-                )
-                .also { dao.insertAccountStage(it) }
-        }
-        requireSession()
-        val cursor = cursorFor(stage, profile.id)
-        val response =
-            request(
-                session,
-                "$PREPARATIONS/${Uri.encode(operation)}/stage",
-                "POST",
-                deviceRequest(stage)
-                    .put("syncDeviceId", device)
-                    .put("sequence", cursor.getLong("sequence"))
-                    .put("acknowledgedOperationId", cursor.get("acknowledgedOperationId"))
-                    .put("inventoryDigest", stage.digest)
-                    .put("collisions", JSONObject()),
-            )
-        check(
-            response.getInt("version") == 1 &&
-                response.getString("state") == "staged" &&
-                response.getString("stageId") == stage.stageId
-        )
-        requireSession()
-        val confirmed =
-            if (profile.id == stage.sourceProfile)
-                dao.confirmSourceAccountStage(operation, stage.stageId, profile.id)
-            else dao.confirmDestinationAccountStage(operation, stage.stageId, profile.id)
-        check(confirmed == 1)
-        return OfflineStageResult.STAGED
-    }
 
     suspend fun recover(
         session: AuthSession,
@@ -363,8 +248,6 @@ internal class OfflineAccountStaging(
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)
 
     private fun JSONArray.strings(): List<String> = (0 until length()).map(::getString)
-
-    private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 
     companion object {
         private const val PREPARATIONS = "/api/account/consolidation-preparations"

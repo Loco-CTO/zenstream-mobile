@@ -147,6 +147,7 @@
     <string name="logout_download_policy_description">Remove saved media and offline account data from this device, or keep it locked until you sign in again with the same account and server.</string>
     <string name="logout_remove_downloads">Remove saved downloads</string>
     <string name="logout_keep_downloads_locked">Keep downloads locked</string>
+    <string name="profile_changes_require_connection">Connect to your server to change account settings.</string>
     <string name="offline_mode_active">Offline mode · network activity is paused</string>
     <string name="offline_local_available">Your saved library is available on this device</string>
     <string name="offline_go_online">Go online</string>
@@ -886,17 +887,6 @@
     <string name="diagnostics_event">%1$s: %2$s</string>
     <string name="diagnostics_server_api">Server API %1$d</string>
     <string name="diagnostics_http_status">HTTP %1$d</string>
-    <string name="offline_account_stage_title">Account transfer</string>
-    <string name="offline_account_stage_help">Sign in to each account on this device and sync any pending edits first. Preparing pauses download changes on both accounts until the server resolves the transfer.</string>
-    <string name="offline_account_stage_action">Prepare this account’s downloads</string>
-    <string name="offline_account_stage_recover_action">Recover transferred downloads</string>
-    <string name="offline_account_stage_switch_account">Switch to the other transfer account</string>
-    <string name="offline_account_stage_ready">This account is prepared. Sign in to the other account and prepare it, then approve the transfer on the server.</string>
-    <string name="offline_account_stage_waiting">Waiting for the transfer to finish. Sign in with the destination account after approval.</string>
-    <string name="offline_account_stage_recovered">Transferred downloads are available on this account.</string>
-    <string name="offline_account_stage_released">The transfer ended. You can change your downloads again.</string>
-    <string name="offline_account_stage_missing">No account transfer is ready for this account.</string>
-    <string name="offline_account_stage_error">Could not verify the transfer. Check that both accounts are synced and their downloads are complete, then try again.</string>
     <string name="offline_delete_all_downloads">Delete all downloads</string>
     <string name="offline_delete_all_downloads_help">Remove all saved media and cancel downloads for this profile on this device? Downloads currently playing are removed after playback stops.</string>
 </resources>

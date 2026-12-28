@@ -338,6 +338,64 @@ class CatalogApi(
             }
         }
 
+    /** Verify the current account using a bounded authenticated request. */
+    internal suspend fun verifyProfileConnection(session: AuthSession) {
+        val user =
+            requestJson(session, "/api/auth/me", requestTimeoutMillis = 5_000L)
+                .optJSONObject("user")
+        if (user?.optString("id") != session.userId) {
+            throw CatalogException(502, "Server returned a different account")
+        }
+    }
+
+    /** Fetch the signed-in account's versioned avatar without caching other image requests. */
+    internal suspend fun ownAvatar(session: AuthSession): ByteArray =
+        suspendCancellableCoroutine { continuation ->
+            val version = requireNotNull(session.avatarVersion?.takeIf(String::isNotBlank))
+            val request =
+                Request.Builder()
+                    .url(userAvatarUrl(session.serverUrl, session.userId, version))
+                    .header("Authorization", authorizationHeader(session.token))
+                    .header("Accept", "image/*")
+                    .get()
+                    .build()
+            val call = httpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        response.use {
+                            if (!continuation.isActive) return
+                            val result = runCatching {
+                                if (!it.isSuccessful) {
+                                    throw CatalogException(
+                                        it.code,
+                                        "Avatar request failed with ${it.code}",
+                                    )
+                                }
+                                val body = it.body
+                                if (body.contentLength() > AVATAR_MAX_BYTES) {
+                                    throw AvatarFileTooLargeException()
+                                }
+                                val source = body.source()
+                                if (source.request(AVATAR_MAX_BYTES + 1)) {
+                                    throw AvatarFileTooLargeException()
+                                }
+                                source.readByteArray()
+                            }
+                            result
+                                .onSuccess(continuation::resume)
+                                .onFailure(continuation::resumeWithException)
+                        }
+                    }
+                }
+            )
+        }
+
     suspend fun deleteAvatar(session: AuthSession) =
         withContext(Dispatchers.IO) {
             requestJson(session, "/api/account/avatar", method = "DELETE")
@@ -1544,19 +1602,19 @@ class CatalogApi(
         session: AuthSession,
         itemId: String,
         requestedSeasonId: String? = null,
+        headerOnly: Boolean = false,
     ): DetailData =
         withContext(Dispatchers.IO) {
             try {
-                val suffix =
-                    requestedSeasonId
-                        ?.let {
-                            "?seasonId=${android.net.Uri.encode(it)}"
-                        }
-                        .orEmpty()
+                val query = buildMap {
+                    if (headerOnly) put("section", "header")
+                    requestedSeasonId?.let { put("seasonId", it) }
+                }
                 val payload =
                     requestJson(
                         session,
-                        "/api/catalog/items/${android.net.Uri.encode(itemId)}/detail$suffix",
+                        "/api/catalog/items/${encodePathSegment(itemId)}/detail",
+                        query = query,
                     )
                 val data = parseDetailData(payload)
                 return@withContext if (
@@ -1797,11 +1855,8 @@ class CatalogApi(
         require(
             path.startsWith("/api/offline/") ||
                 path == "/api/account/sync" ||
-                path == "/api/account/consolidation-preparations" ||
                 path.matches(
-                    Regex(
-                        "/api/account/consolidation-preparations/[a-fA-F0-9-]{36}/(?:stage|recover-device)"
-                    )
+                    Regex("/api/account/consolidation-preparations/[a-fA-F0-9-]{36}/recover-device")
                 )
         )
         return requestJson(session, path, method = method, body = body?.toString())
