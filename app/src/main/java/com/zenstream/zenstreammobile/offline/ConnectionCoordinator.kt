@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zenstream.zenstreammobile.model.AuthSession
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -59,6 +60,7 @@ data class ConnectionState(
     val reachability: ServerReachability = ServerReachability.UNKNOWN,
     val authentication: OnlineAuthentication = OnlineAuthentication.UNKNOWN,
     val profile: String? = null,
+    val profileLease: ProfileConnectionLease? = null,
 )
 
 internal fun reportedServerReachability(status: Int?, error: Throwable?): ServerReachability? =
@@ -174,6 +176,50 @@ class ConnectionCoordinator(context: Context) {
     private val _state = MutableStateFlow(ConnectionState())
     val state = _state.asStateFlow()
     @Volatile var serverUrl: String? = null
+    private val profileHealthLock = Any()
+    private var profileFailureGeneration = 0L
+
+    internal fun profileCheckGeneration(): Long =
+        synchronized(profileHealthLock) { profileFailureGeneration }
+
+    internal fun invalidateProfileHealth() =
+        synchronized(profileHealthLock) {
+            profileFailureGeneration++
+            _state.update { it.copy(profileLease = null) }
+        }
+
+    internal fun expireProfileLease(lease: ProfileConnectionLease) =
+        synchronized(profileHealthLock) {
+            val age = System.currentTimeMillis() - lease.verifiedAtMillis
+            if (_state.value.profileLease == lease && age !in 0..PROFILE_CONNECTION_LEASE_MILLIS) {
+                profileFailureGeneration++
+                _state.update { it.copy(profileLease = null) }
+            }
+        }
+
+    internal fun noteProfileVerified(session: AuthSession, generation: Long): Boolean =
+        synchronized(profileHealthLock) {
+            val state = _state.value
+            if (
+                generation != profileFailureGeneration ||
+                    serverUrl != session.serverUrl ||
+                    !state.initialized ||
+                    state.mode != ConnectionMode.AUTOMATIC ||
+                    state.reachability != ServerReachability.REACHABLE ||
+                    state.authentication != OnlineAuthentication.AUTHENTICATED
+            )
+                return@synchronized false
+            _state.update {
+                it.copy(
+                    profileLease =
+                        ProfileConnectionLease(
+                            profileConnectionKey(session),
+                            System.currentTimeMillis(),
+                        )
+                )
+            }
+            true
+        }
 
     init {
         current = this
@@ -191,7 +237,13 @@ class ConnectionCoordinator(context: Context) {
                         if (prefs[modeKey] == "offline") ConnectionMode.OFFLINE
                         else ConnectionMode.AUTOMATIC
                     _state.update {
-                        it.copy(initialized = true, mode = mode, profile = prefs[profileKey])
+                        it.copy(
+                            initialized = true,
+                            mode = mode,
+                            profile = prefs[profileKey],
+                            profileLease =
+                                if (mode == ConnectionMode.OFFLINE) null else it.profileLease,
+                        )
                     }
                     OfflineNetworkPolicy.publish(mode == ConnectionMode.AUTOMATIC)
                 }
@@ -211,6 +263,7 @@ class ConnectionCoordinator(context: Context) {
 
     suspend fun setMode(mode: ConnectionMode) {
         if (mode == ConnectionMode.OFFLINE) {
+            invalidateProfileHealth()
             OfflineNetworkPolicy.publish(false)
             _state.update { it.copy(mode = mode, availability = Availability.UNKNOWN) }
         }
@@ -276,18 +329,24 @@ class ConnectionCoordinator(context: Context) {
         )
             return
         val reachability = reportedServerReachability(status, error)
-        _state.update {
-            it.copy(
-                reachability = reachability ?: it.reachability,
-                authentication =
-                    when (status) {
-                        401 -> OnlineAuthentication.NEEDS_SIGN_IN
-                        in 200..299 ->
-                            if (authorized) OnlineAuthentication.AUTHENTICATED
-                            else it.authentication
-                        else -> it.authentication
-                    },
-            )
+        // Reachability and permission to change an account have different failure rules.
+        val failed = profileRequestFailed(status, error)
+        synchronized(profileHealthLock) {
+            if (failed) profileFailureGeneration++
+            _state.update {
+                it.copy(
+                    reachability = reachability ?: it.reachability,
+                    profileLease = if (failed) null else it.profileLease,
+                    authentication =
+                        when (status) {
+                            401 -> OnlineAuthentication.NEEDS_SIGN_IN
+                            in 200..299 ->
+                                if (authorized) OnlineAuthentication.AUTHENTICATED
+                                else it.authentication
+                            else -> it.authentication
+                        },
+                )
+            }
         }
     }
 

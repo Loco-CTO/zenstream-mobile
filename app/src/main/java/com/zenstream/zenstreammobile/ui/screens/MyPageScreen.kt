@@ -60,12 +60,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.composables.icons.lucide.R as LucideR
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.model.AuthSession
+import com.zenstream.zenstreammobile.offline.ConnectionMode
+import com.zenstream.zenstreammobile.offline.PROFILE_CONNECTION_LEASE_MILLIS
+import com.zenstream.zenstreammobile.offline.profileAvatarRefreshAllowed
+import com.zenstream.zenstreammobile.offline.profileChangesAllowed
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
 import com.zenstream.zenstreammobile.ui.HomeLayoutViewModel
 import com.zenstream.zenstreammobile.ui.SettingsViewModel
@@ -114,6 +121,46 @@ fun MyPageScreen(
             factory = SettingsViewModel.Factory(repository),
         )
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val connection = repository.offline?.connection?.state?.collectAsStateWithLifecycle()?.value
+    val canEditProfile = profileChangesAllowed(connection, session)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lease = connection?.profileLease
+    LaunchedEffect(lease, lifecycleOwner) {
+        if (lease != null) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val remaining =
+                    lease.verifiedAtMillis + PROFILE_CONNECTION_LEASE_MILLIS -
+                        System.currentTimeMillis()
+                if (remaining > 0) kotlinx.coroutines.delay(remaining + 1)
+                repository.offline?.connection?.expireProfileLease(lease)
+            }
+        }
+    }
+    LaunchedEffect(
+        repository,
+        session.serverUrl,
+        session.userId,
+        session.token,
+        connection?.initialized,
+        connection?.mode,
+        lifecycleOwner,
+    ) {
+        if (connection?.initialized == true && connection.mode == ConnectionMode.AUTOMATIC) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                repository.offline?.connection?.let { coordinator ->
+                    coordinator.state.value.profileLease?.let(coordinator::expireProfileLease)
+                }
+                while (true) {
+                    val state = repository.offline?.connection?.state?.value
+                    val verified =
+                        if (profileAvatarRefreshAllowed(state)) {
+                            repository.verifyProfileConnection(session)
+                        } else false
+                    kotlinx.coroutines.delay(if (verified) 20_000L else 5_000L)
+                }
+            }
+        }
+    }
     val homeLayoutViewModel: HomeLayoutViewModel =
         viewModel(
             key = "home-layout-${session.serverUrl}-${session.userId}",
@@ -161,6 +208,10 @@ fun MyPageScreen(
         clearingWatchHistory = false
         clearWatchHistoryError = false
         listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(canEditProfile) {
+        if (!canEditProfile) avatarActionsOpen = false
     }
 
     LaunchedEffect(settingsSection) {
@@ -239,6 +290,7 @@ fun MyPageScreen(
                     }
                     item {
                         ChangePasswordForm(
+                            canEdit = canEditProfile,
                             onSubmitPasswordChange = {
                                 currentPassword,
                                 newPassword,
@@ -259,6 +311,7 @@ fun MyPageScreen(
                     item {
                         ProfileSettingsPage(
                             session = session,
+                            canEdit = canEditProfile,
                             avatarError = avatarError,
                             onBack = { profileOpen = false },
                             onEditAvatar = { avatarActionsOpen = true },
@@ -339,6 +392,7 @@ fun MyPageScreen(
                             MyPageSettingsContent(
                                 section = activeSection,
                                 state = settingsState,
+                                canEditAccountSettings = canEditProfile,
                                 onInterfaceLocaleChange = settingsViewModel::setInterfaceLocaleMode,
                                 onMetadataLanguageChange = settingsViewModel::setMetadataLanguage,
                                 onPlaybackPreferenceChange =
@@ -404,6 +458,7 @@ fun MyPageScreen(
     if (deleteConfirmationOpen) {
         AvatarDeleteConfirmationDialog(
             deleting = removingAvatar,
+            canEdit = canEditProfile,
             onDismiss = { deleteConfirmationOpen = false },
             onConfirm = {
                 if (session.avatarVersion != null) {
@@ -429,6 +484,7 @@ fun MyPageScreen(
         AvatarEditorDialog(
             session = session,
             repository = repository,
+            canEdit = canEditProfile,
             onSessionChanged = {},
             onDismiss = { editorOpen = false },
             pickedUri = avatarPickerResult,
@@ -440,6 +496,7 @@ fun MyPageScreen(
     if (clearWatchHistoryOpen) {
         ClearWatchHistoryDialog(
             clearing = clearingWatchHistory,
+            canEdit = canEditProfile,
             error = clearWatchHistoryError,
             onDismiss = { clearWatchHistoryOpen = false },
             onConfirm = {
@@ -504,6 +561,7 @@ private fun ChangePasswordSectionHeader(onBack: () -> Unit) {
 @Composable
 internal fun ChangePasswordForm(
     onSubmitPasswordChange: suspend (String, String, String) -> Unit,
+    canEdit: Boolean = true,
     onClose: () -> Unit,
     onContinueToLogin: () -> Unit,
     onSuccessStateChanged: (Boolean) -> Unit = {},
@@ -541,7 +599,7 @@ internal fun ChangePasswordForm(
     }
 
     fun submit() {
-        if (submitting) return
+        if (submitting || !canEdit) return
         error =
             when {
                 newPassword.length < 8 -> passwordTooShortMessage
@@ -573,6 +631,7 @@ internal fun ChangePasswordForm(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (!canEdit) ProfileConnectionNotice()
         PasswordField(
             label = stringResource(R.string.current_password),
             value = currentPassword,
@@ -581,7 +640,7 @@ internal fun ChangePasswordForm(
                 error = null
             },
             imeAction = ImeAction.Next,
-            enabled = !submitting,
+            enabled = !submitting && canEdit,
         )
         PasswordField(
             label = stringResource(R.string.new_password),
@@ -591,7 +650,7 @@ internal fun ChangePasswordForm(
                 error = null
             },
             imeAction = ImeAction.Next,
-            enabled = !submitting,
+            enabled = !submitting && canEdit,
         )
         PasswordField(
             label = stringResource(R.string.confirm_new_password),
@@ -602,7 +661,7 @@ internal fun ChangePasswordForm(
             },
             imeAction = ImeAction.Done,
             onDone = ::submit,
-            enabled = !submitting,
+            enabled = !submitting && canEdit,
         )
         error?.let {
             Text(
@@ -622,6 +681,7 @@ internal fun ChangePasswordForm(
                 onClick = ::submit,
                 enabled =
                     !submitting &&
+                        canEdit &&
                         currentPassword.isNotBlank() &&
                         newPassword.isNotBlank() &&
                         confirmNewPassword.isNotBlank(),
@@ -724,17 +784,23 @@ internal fun AvatarActionSheet(
 @Composable
 internal fun AvatarDeleteConfirmationDialog(
     deleting: Boolean,
+    canEdit: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     AppAlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
         title = { Text(stringResource(R.string.avatar_delete_confirmation_title)) },
-        text = { Text(stringResource(R.string.avatar_delete_confirmation_message)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.avatar_delete_confirmation_message))
+                if (!canEdit) ProfileConnectionNotice()
+            }
+        },
         confirmButton = {
             PrimaryDialogButton(
                 onClick = onConfirm,
-                enabled = !deleting,
+                enabled = !deleting && canEdit,
             ) {
                 if (deleting) {
                     CircularProgressIndicator(
@@ -788,6 +854,7 @@ private fun AvatarActionRow(
 internal fun ProfileSettingsPage(
     session: AuthSession,
     avatarError: String?,
+    canEdit: Boolean = true,
     onBack: () -> Unit,
     onEditAvatar: () -> Unit,
     onChangePassword: () -> Unit,
@@ -817,7 +884,9 @@ internal fun ProfileSettingsPage(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (!canEdit) ProfileConnectionNotice()
             ProfileSettingsActionButton(
+                enabled = canEdit,
                 icon = LucideR.drawable.lucide_ic_image,
                 label =
                     stringResource(
@@ -828,6 +897,7 @@ internal fun ProfileSettingsPage(
                 primary = true,
             )
             ProfileSettingsActionButton(
+                enabled = canEdit,
                 icon = LucideR.drawable.lucide_ic_lock,
                 label = stringResource(R.string.change_password),
                 onClick = onChangePassword,
@@ -839,6 +909,7 @@ internal fun ProfileSettingsPage(
 
 @Composable
 private fun ProfileSettingsActionButton(
+    enabled: Boolean,
     icon: Int,
     label: String,
     onClick: () -> Unit,
@@ -848,6 +919,7 @@ private fun ProfileSettingsActionButton(
     if (primary) {
         Button(
             onClick = onClick,
+            enabled = enabled,
             modifier = buttonModifier,
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -857,6 +929,7 @@ private fun ProfileSettingsActionButton(
     } else {
         OutlinedButton(
             onClick = onClick,
+            enabled = enabled,
             modifier = buttonModifier,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .82f)),
@@ -869,6 +942,15 @@ private fun ProfileSettingsActionButton(
             ProfileSettingsActionContent(icon = icon, label = label)
         }
     }
+}
+
+@Composable
+private fun ProfileConnectionNotice() {
+    Text(
+        text = stringResource(R.string.profile_changes_require_connection),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable
