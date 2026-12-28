@@ -57,6 +57,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1554,10 +1555,23 @@ internal fun loadedDetailState(data: DetailData, preference: PlaybackPreference?
     return DetailUiState(
         loading = false,
         data = data,
-        trackError = data.playbackSourcePending && source == null,
+        trackError = false,
         trackSource = source,
         trackSelection = source?.let { defaultTrackSelection(it, preference) },
     )
+}
+
+internal suspend fun awaitStoredDetailSource(load: suspend () -> DetailData): MediaSource? {
+    // A detail response can precede the background probe that stores track metadata.
+    for (wait in listOf(1500L, 3500L, 8000L)) {
+        delay(wait)
+        val detail = load()
+        detail.playbackSource?.let {
+            return it
+        }
+        if (!detail.playbackSourcePending) return null
+    }
+    return null
 }
 
 class DetailViewModel(
@@ -1804,15 +1818,30 @@ class DetailViewModel(
         trackLoadJob?.cancel()
         val cached = repository.freshPlaybackPreference(session)
         val ready = loadedDetailState(data, cached)
+        val previous = _uiState.value
+        val previousSource =
+            previous.trackSource?.takeIf {
+                previous.data?.item?.id == data.item.id
+            }
+        val keepPrevious =
+            previousSource != null &&
+                (data.playbackSourcePending || ready.trackSource?.id == previousSource.id)
+        val displayed =
+            if (keepPrevious) {
+                ready.copy(
+                    trackSource = ready.trackSource ?: previousSource,
+                    trackSelection = previous.trackSelection,
+                )
+            } else ready
         // Play can use the selection immediately. On a new screen keep selector layout
         // off the first frame. Refreshes can reuse the already composed controls.
         _uiState.value =
-            if (_uiState.value.data == null && ready.trackSource != null)
-                ready.copy(trackSource = null)
-            else ready
+            if (_uiState.value.data == null && displayed.trackSource != null)
+                displayed.copy(trackSource = null)
+            else displayed
         val item = data.item
         if (item.type != "Movie" && item.type != "Episode") return
-        if (ready.trackError || (ready.trackSource != null && cached != null)) return
+        if (ready.trackSource != null && cached != null) return
         trackLoadJob = viewModelScope.launch {
             // Reading the session on a cache miss must not compete with the first detail draw.
             val preference =
@@ -1831,24 +1860,37 @@ class DetailViewModel(
                 }
             val source =
                 ready.trackSource
-                    ?: runCatching { repository.playbackSource(session, item.id) }.getOrNull()
+                    ?: runCatching {
+                            if (data.playbackSourcePending) {
+                                awaitStoredDetailSource {
+                                    repository.detail(session, item.id, headerOnly = true)
+                                }
+                            } else {
+                                repository.playbackSource(session, item.id)
+                            }
+                        }
+                        .getOrNull()
             if (generation != loadGeneration) return@launch
             if (source == null) {
                 preference.cancel()
-                _uiState.update { it.copy(trackError = true) }
+                _uiState.update { it.copy(trackError = it.trackSource == null) }
                 return@launch
             }
-            val initial = ready.trackSelection ?: defaultTrackSelection(source, cached)
+            val initial =
+                _uiState.value.trackSelection?.takeIf {
+                    _uiState.value.trackSource?.id == source.id
+                } ?: ready.trackSelection ?: defaultTrackSelection(source, cached)
             if (ready.trackSource == null) {
                 _uiState.update { it.copy(trackSource = source, trackSelection = initial) }
             }
             val defaults = preference.await()
             if (generation != loadGeneration) return@launch
             val preferred = defaults.getOrNull()?.let { defaultTrackSelection(source, it) }
-            if (preferred != initial) {
+            val preserveSelection = previousSource?.id != null && previousSource.id == source.id
+            if (!preserveSelection && preferred != initial) {
                 _uiState.update {
                     it.copy(
-                        trackError = defaults.isFailure,
+                        trackError = false,
                         trackSelection =
                             if (it.trackSelection === initial && preferred != null) preferred
                             else it.trackSelection,

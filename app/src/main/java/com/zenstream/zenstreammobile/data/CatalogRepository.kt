@@ -1562,10 +1562,15 @@ class CatalogRepository(
     override suspend fun saveLibrarySort(userId: String, libraryId: String, sort: LibrarySort) =
         sessionStore.cacheLibrarySort(userId, libraryId, sort)
 
-    suspend fun detail(session: AuthSession, itemId: String, seasonId: String? = null) =
+    suspend fun detail(
+        session: AuthSession,
+        itemId: String,
+        seasonId: String? = null,
+        headerOnly: Boolean = false,
+    ) =
         offline?.localCatalogue(session)?.detail(itemId, seasonId)
             ?: authenticatedCatalogRequest(session) { current ->
-                api.detail(current, itemId, seasonId)
+                api.detail(current, itemId, seasonId, headerOnly)
             }
 
     suspend fun catalogItem(
