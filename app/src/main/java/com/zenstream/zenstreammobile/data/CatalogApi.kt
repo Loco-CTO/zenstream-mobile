@@ -1544,19 +1544,19 @@ class CatalogApi(
         session: AuthSession,
         itemId: String,
         requestedSeasonId: String? = null,
+        headerOnly: Boolean = false,
     ): DetailData =
         withContext(Dispatchers.IO) {
             try {
-                val suffix =
-                    requestedSeasonId
-                        ?.let {
-                            "?seasonId=${android.net.Uri.encode(it)}"
-                        }
-                        .orEmpty()
+                val query = buildMap {
+                    if (headerOnly) put("section", "header")
+                    requestedSeasonId?.let { put("seasonId", it) }
+                }
                 val payload =
                     requestJson(
                         session,
-                        "/api/catalog/items/${android.net.Uri.encode(itemId)}/detail$suffix",
+                        "/api/catalog/items/${encodePathSegment(itemId)}/detail",
+                        query = query,
                     )
                 val data = parseDetailData(payload)
                 return@withContext if (

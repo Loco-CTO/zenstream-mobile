@@ -1862,7 +1862,9 @@ class DetailViewModel(
                 ready.trackSource
                     ?: runCatching {
                             if (data.playbackSourcePending) {
-                                awaitStoredDetailSource { repository.detail(session, item.id) }
+                                awaitStoredDetailSource {
+                                    repository.detail(session, item.id, headerOnly = true)
+                                }
                             } else {
                                 repository.playbackSource(session, item.id)
                             }
@@ -1884,7 +1886,8 @@ class DetailViewModel(
             val defaults = preference.await()
             if (generation != loadGeneration) return@launch
             val preferred = defaults.getOrNull()?.let { defaultTrackSelection(source, it) }
-            if (preferred != initial) {
+            val preserveSelection = previousSource?.id != null && previousSource.id == source.id
+            if (!preserveSelection && preferred != initial) {
                 _uiState.update {
                     it.copy(
                         trackError = false,
