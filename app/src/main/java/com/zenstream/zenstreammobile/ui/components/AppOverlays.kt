@@ -214,7 +214,19 @@ internal fun AppModalBottomSheet(
     scrimColor: Color = Color.Black.copy(alpha = .58f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AppOverlayTheme {
+    val appColors = MaterialTheme.colorScheme
+    val sheetColors =
+        OverlayColors.copy(
+            primary = appColors.primary,
+            onPrimary = appColors.onPrimary,
+            primaryContainer = appColors.primaryContainer,
+            onPrimaryContainer = appColors.onPrimaryContainer,
+            secondary = appColors.secondary,
+            onSecondary = appColors.onSecondary,
+            secondaryContainer = appColors.primaryContainer,
+            onSecondaryContainer = appColors.onPrimaryContainer,
+        )
+    MaterialTheme(colorScheme = sheetColors) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
@@ -257,6 +269,9 @@ internal fun SheetOption(
         if (selected != null)
             Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
         else Modifier.clickable(role = Role.Button, onClick = onClick)
+    val contentColor =
+        if (selected == true) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurface
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -272,14 +287,25 @@ internal fun SheetOption(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         icon?.let {
-            Icon(painterResource(it), iconContentDescription, modifier = Modifier.size(20.dp))
+            Icon(
+                painterResource(it),
+                iconContentDescription,
+                modifier = Modifier.size(20.dp),
+                tint = contentColor,
+            )
         }
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            color = contentColor,
+            style = MaterialTheme.typography.bodyLarge,
+        )
         if (selected == true) {
             Icon(
                 painterResource(LucideR.drawable.lucide_ic_check),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
+                tint = contentColor,
             )
         }
     }
