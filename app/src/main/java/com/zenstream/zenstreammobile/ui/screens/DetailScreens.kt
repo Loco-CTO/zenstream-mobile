@@ -307,6 +307,9 @@ internal fun DetailContent(
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        androidx.compose.material3.TextButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.retry))
+                        }
                     } else if (trackSource == null && mediaItem.type in setOf("Movie", "Episode")) {
                         Text(
                             stringResource(R.string.loading),

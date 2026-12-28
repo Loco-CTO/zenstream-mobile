@@ -4,10 +4,34 @@ import com.zenstream.zenstreammobile.model.DetailData
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.MediaSource
 import com.zenstream.zenstreammobile.model.MediaStream
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DetailViewModelTest {
+    @Test
+    fun pendingTracksRecoverWhenTheStoredSourceBecomesAvailable() = runTest {
+        val source = MediaSource("source", mediaStreams = listOf(MediaStream(7, "Subtitle")))
+        val pending = DetailData(item = MediaItem("e", "Episode", type = "Episode"), playbackSourcePending = true)
+        var requests = 0
+        val result = awaitStoredDetailSource {
+            requests++
+            if (requests == 2) pending.copy(playbackSource = source, playbackSourcePending = false)
+            else pending
+        }
+        assertEquals(source, result)
+        assertEquals(2, requests)
+    }
+
+    @Test
+    fun pendingTrackPollingStopsAfterTheBoundedAttempts() = runTest {
+        var requests = 0
+        val pending = DetailData(item = MediaItem("m", "Movie", type = "Movie"), playbackSourcePending = true)
+        val result = awaitStoredDetailSource { requests++; pending }
+        assertEquals(null, result)
+        assertEquals(3, requests)
+    }
+
     @Test
     fun firstDetailStateIncludesStoredTracksAndSelection() {
         val source =
@@ -19,7 +43,7 @@ class DetailViewModelTest {
             DetailData(item = MediaItem("e", "Episode", type = "Episode"), playbackSource = source)
         val state = loadedDetailState(data, null)
         val pending = data.copy(playbackSource = null, playbackSourcePending = true)
-        assertEquals(true, loadedDetailState(pending, null).trackError)
+        assertEquals(false, loadedDetailState(pending, null).trackError)
         assertEquals(
             false,
             loadedDetailState(pending.copy(playbackSourcePending = false), null).trackError,
