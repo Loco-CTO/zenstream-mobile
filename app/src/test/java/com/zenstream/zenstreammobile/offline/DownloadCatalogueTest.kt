@@ -5,10 +5,61 @@ import com.zenstream.zenstreammobile.model.LibraryFilters
 import com.zenstream.zenstreammobile.model.LibrarySort
 import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.model.SearchFilter
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DownloadCatalogueTest {
+    @Test
+    fun featuredSkipsMusicAndMissingBackdropsAcrossPages() = runBlocking {
+        val items =
+            listOf(
+                MediaItem("album", "Album", "MusicAlbum"),
+                MediaItem("no-art", "No art", "Movie"),
+                MediaItem("series", "Series", "Series"),
+                MediaItem("series", "Duplicate", "Series"),
+                MediaItem("movie", "Movie", "Movie"),
+                MediaItem("episode", "Episode", "Episode"),
+            )
+        val pages = mutableListOf<Int>()
+        val inspected = mutableListOf<String>()
+        val featured =
+            selectOfflineFeaturedItems(
+                page = { offset ->
+                    pages += offset
+                    items.drop(offset).take(2)
+                },
+                hasBackdrop = { item ->
+                    inspected += item.id
+                    item.id in setOf("series", "movie", "episode")
+                },
+                limit = 2,
+                pageSize = 2,
+            )
+        assertEquals(listOf(0, 2, 4), pages)
+        assertEquals(listOf("no-art", "series", "movie"), inspected)
+        assertEquals(listOf("series", "movie"), featured.map { it.id })
+    }
+
+    @Test
+    fun featuredReturnsEmptyWhenNoLocalBackdropExists() = runBlocking {
+        val featured =
+            selectOfflineFeaturedItems(
+                page = { listOf(MediaItem("movie", "Movie", "Movie")) },
+                hasBackdrop = { false },
+                pageSize = 2,
+            )
+        assertEquals(emptyList<MediaItem>(), featured)
+    }
+
+    @Test
+    fun featuredRejectsInvalidLimits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { selectOfflineFeaturedItems({ emptyList() }, { true }, limit = 0) }
+        }
+    }
+
     @Test
     fun filtersBeforePagingWithoutInferringFavouriteMembership() {
         val rows =
