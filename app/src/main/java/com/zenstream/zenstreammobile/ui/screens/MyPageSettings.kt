@@ -245,15 +245,17 @@ internal fun MyPageSettingsContent(
     appUpdateCheckStatus: AppUpdateCheckStatus = AppUpdateCheckStatus.NOT_CHECKED,
     onCheckForUpdates: () -> Unit = {},
     onUpdateChannelChange: (UpdateChannel) -> Unit = {},
+    canEditAccountSettings: Boolean = true,
 ) {
     when (section) {
         MyPageSettingsSection.Home -> Unit
 
         MyPageSettingsSection.Appearance ->
             SettingsSectionContent {
+                if (!canEditAccountSettings) SettingsConnectionNotice()
                 InterfaceLanguageSelector(
                     selected = state.interfaceLocaleMode,
-                    enabled = !state.interfaceLocaleSaving,
+                    enabled = canEditAccountSettings && !state.interfaceLocaleSaving,
                     onChange = onInterfaceLocaleChange,
                 )
                 Spacer(Modifier.height(16.dp))
@@ -261,7 +263,7 @@ internal fun MyPageSettingsContent(
                     languages = state.metadataLanguages,
                     selected = state.metadataLanguage,
                     effective = state.effectiveMetadataLanguage,
-                    enabled = !state.metadataSaving,
+                    enabled = canEditAccountSettings && !state.metadataSaving,
                     onChange = onMetadataLanguageChange,
                 )
                 if (state.interfaceLocaleSaveError) {
@@ -274,12 +276,13 @@ internal fun MyPageSettingsContent(
 
         MyPageSettingsSection.Player ->
             SettingsSectionContent {
+                if (!canEditAccountSettings) SettingsConnectionNotice()
                 PlaybackLanguageSelector(
                     title = stringResource(R.string.audio_language),
                     options = state.playbackPreference.audioLanguages,
                     selected = state.playbackPreference.audioLanguage,
                     offAllowed = false,
-                    enabled = !state.playbackSaving,
+                    enabled = canEditAccountSettings && !state.playbackSaving,
                     onChange = { audio ->
                         onPlaybackPreferenceChange(
                             audio,
@@ -293,7 +296,7 @@ internal fun MyPageSettingsContent(
                     options = state.playbackPreference.subtitleLanguages,
                     selected = state.playbackPreference.subtitleLanguage,
                     offAllowed = true,
-                    enabled = !state.playbackSaving,
+                    enabled = canEditAccountSettings && !state.playbackSaving,
                     onChange = { subtitle ->
                         onPlaybackPreferenceChange(
                             state.playbackPreference.audioLanguage,
@@ -417,11 +420,12 @@ internal fun MyPageSettingsContent(
 
         MyPageSettingsSection.Privacy ->
             SettingsSectionContent {
+                if (!canEditAccountSettings) SettingsConnectionNotice()
                 SettingSwitchRow(
                     title = stringResource(R.string.watch_history),
                     supporting = stringResource(R.string.watch_history_description),
                     checked = state.watchHistoryEnabled,
-                    enabled = !state.watchHistorySaving,
+                    enabled = canEditAccountSettings && !state.watchHistorySaving,
                     onCheckedChange = onWatchHistoryChange,
                 )
                 if (state.watchHistorySaveError) {
@@ -433,6 +437,7 @@ internal fun MyPageSettingsContent(
                     supporting = stringResource(R.string.clear_watch_history_description),
                     actionLabel = stringResource(R.string.clear),
                     destructive = true,
+                    enabled = canEditAccountSettings,
                     onClick = onClearWatchHistory,
                 )
             }
@@ -578,6 +583,16 @@ private fun SettingsTabRow(
 @Composable
 private fun SettingsSectionContent(content: @Composable ColumnScope.() -> Unit) {
     Column(modifier = Modifier.fillMaxWidth(), content = content)
+}
+
+@Composable
+private fun SettingsConnectionNotice() {
+    Text(
+        text = stringResource(R.string.profile_changes_require_connection),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -933,6 +948,7 @@ private fun subtitleFontLabel(family: String): String =
 internal fun ClearWatchHistoryDialog(
     clearing: Boolean,
     error: Boolean = false,
+    canEdit: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -942,6 +958,9 @@ internal fun ClearWatchHistoryDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.clear_watch_history_description))
+                if (!canEdit) {
+                    Text(stringResource(R.string.profile_changes_require_connection))
+                }
                 if (error) {
                     Text(
                         text = stringResource(R.string.clear_watch_history_failed),
@@ -954,7 +973,7 @@ internal fun ClearWatchHistoryDialog(
         confirmButton = {
             PrimaryDialogButton(
                 onClick = onConfirm,
-                enabled = !clearing,
+                enabled = !clearing && canEdit,
             ) {
                 Text(stringResource(R.string.clear_watch_history_confirm))
             }

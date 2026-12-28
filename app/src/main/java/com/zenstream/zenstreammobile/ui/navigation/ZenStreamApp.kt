@@ -117,6 +117,7 @@ import com.zenstream.zenstreammobile.offline.Availability
 import com.zenstream.zenstreammobile.offline.ConnectionMode
 import com.zenstream.zenstreammobile.offline.ConnectionState
 import com.zenstream.zenstreammobile.offline.ServerAvailability
+import com.zenstream.zenstreammobile.offline.profileAvatarRefreshAllowed
 import com.zenstream.zenstreammobile.offline.reconnect
 import com.zenstream.zenstreammobile.ui.AppUiState
 import com.zenstream.zenstreammobile.ui.AppUpdateCheckStatus
@@ -125,6 +126,7 @@ import com.zenstream.zenstreammobile.ui.NotificationsViewModel
 import com.zenstream.zenstreammobile.ui.components.AppAlertDialog
 import com.zenstream.zenstreammobile.ui.components.AppOverlayTheme
 import com.zenstream.zenstreammobile.ui.components.IllustratedStatus
+import com.zenstream.zenstreammobile.ui.components.LocalProfileAvatarCache
 import com.zenstream.zenstreammobile.ui.components.PrimaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SecondaryDialogButton
 import com.zenstream.zenstreammobile.ui.components.SyncplayToastNotifications
@@ -418,20 +420,24 @@ fun ZenStreamApp(
 
             appState.showMain || localSession != null -> {
                 if (canUseActiveServer) {
-                    MainScaffold(
-                        repository = repository,
-                        session = requireNotNull(localSession ?: appState.session),
-                        onReconnect = { appViewModel.retryAuthentication() },
-                        appUpdateCheckStatus = appState.appUpdateCheckStatus,
-                        onCheckForUpdates = appViewModel::checkForUpdatesManually,
-                        pendingDeepLink = appState.pendingDeepLink,
-                        onNativeAppLinkConsumed = appViewModel::consumeNativeAppLink,
-                        onLogout = appViewModel::logout,
-                        onPasswordChanged = appViewModel::passwordChanged,
-                        onPickAvatar = onPickAvatar,
-                        avatarPickerResult = avatarPickerResult,
-                        onAvatarPickerResultConsumed = onAvatarPickerResultConsumed,
-                    )
+                    CompositionLocalProvider(
+                        LocalProfileAvatarCache provides repository.profileAvatarCache
+                    ) {
+                        MainScaffold(
+                            repository = repository,
+                            session = requireNotNull(localSession ?: appState.session),
+                            onReconnect = { appViewModel.retryAuthentication() },
+                            appUpdateCheckStatus = appState.appUpdateCheckStatus,
+                            onCheckForUpdates = appViewModel::checkForUpdatesManually,
+                            pendingDeepLink = appState.pendingDeepLink,
+                            onNativeAppLinkConsumed = appViewModel::consumeNativeAppLink,
+                            onLogout = appViewModel::logout,
+                            onPasswordChanged = appViewModel::passwordChanged,
+                            onPickAvatar = onPickAvatar,
+                            avatarPickerResult = avatarPickerResult,
+                            onAvatarPickerResultConsumed = onAvatarPickerResultConsumed,
+                        )
+                    }
                 } else {
                     LoadingScreen(showIndicator = !startupInProgress)
                 }
@@ -624,6 +630,41 @@ private fun MainScaffold(
     onAvatarPickerResultConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    val connection = repository.offline?.connection?.state?.collectAsStateWithLifecycle()?.value
+    val canRefreshAvatar = profileAvatarRefreshAllowed(connection)
+    val avatarRevision by repository.profileAvatarCache.changes.collectAsStateWithLifecycle()
+    LaunchedEffect(
+        session.serverUrl,
+        session.userId,
+        session.avatarVersion,
+        session.token,
+        canRefreshAvatar,
+    ) {
+        if (canRefreshAvatar) repository.profileAvatarCache.resetRejections(session)
+    }
+    LaunchedEffect(
+        session.serverUrl,
+        session.userId,
+        session.avatarVersion,
+        session.token,
+        canRefreshAvatar,
+        avatarRevision,
+    ) {
+        if (canRefreshAvatar) {
+            var retryDelay = 2_000L
+            while (true) {
+                try {
+                    if (repository.cacheCurrentAvatar(session)) break
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Keep the current fallback while the server is unavailable.
+                }
+                kotlinx.coroutines.delay(retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
     val playbackHost = androidx.activity.compose.LocalActivity.current ?: context
     val audio =
         remember(session.serverUrl, session.userId) { AudioPlayerCoordinator(context, session) }

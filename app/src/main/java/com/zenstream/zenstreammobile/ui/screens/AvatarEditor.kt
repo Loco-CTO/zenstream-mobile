@@ -92,6 +92,7 @@ fun AvatarEditorDialog(
     pickedUri: Uri? = null,
     onPickImage: () -> Unit = {},
     onPickedImageConsumed: () -> Unit = {},
+    canEdit: Boolean = true,
 ) {
     val context = LocalContext.current
     val resolver = context.contentResolver
@@ -162,7 +163,7 @@ fun AvatarEditorDialog(
     }
 
     fun saveAvatar() {
-        if (saving) return
+        if (saving || !canEdit) return
         val uri = selectedUri
         val dimensions = sourceDimensions
         val size = viewport
@@ -232,7 +233,8 @@ fun AvatarEditorDialog(
                             IconButton(
                                 onClick = { saveAvatar() },
                                 enabled =
-                                    selectedUri != null &&
+                                    canEdit &&
+                                        selectedUri != null &&
                                         sourceDimensions != null &&
                                         viewport != null,
                             ) {
@@ -249,6 +251,13 @@ fun AvatarEditorDialog(
                     modifier = Modifier.fillMaxSize().navigationBarsPadding(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (!canEdit) {
+                        Text(
+                            text = stringResource(R.string.profile_changes_require_connection),
+                            color = Color.White.copy(alpha = .72f),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
                     if (selectedUri == null) {
                         Text(
                             text = stringResource(R.string.avatar_editor_description),
@@ -259,7 +268,7 @@ fun AvatarEditorDialog(
                     }
                     if (selectedUri == null) {
                         AvatarPickCard(
-                            enabled = !saving,
+                            enabled = !saving && canEdit,
                             onPick = onPickImage,
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
