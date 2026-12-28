@@ -19,13 +19,16 @@ internal fun ResolvedPlaybackSource.Local.videoData(): PlaybackData {
             .filter { it.key.startsWith("subtitle:") }
             .mapNotNull { asset ->
                 val index = asset.key.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
+                fun text(key: String): String? =
+                    if (asset.descriptor.isNull(key)) null
+                    else asset.descriptor.optString(key).takeIf { it.isNotBlank() }
+                val language = text("language")
+                val title = text("title") ?: text("name")
                 MediaStream(
                     index,
                     "Subtitle",
-                    displayTitle =
-                        asset.descriptor.optString("title").takeIf { it.isNotBlank() }
-                            ?: asset.descriptor.optString("name").takeIf { it.isNotBlank() },
-                    language = asset.descriptor.optString("language").takeIf { it.isNotBlank() },
+                    displayTitle = downloadedSubtitleTitle(title, language),
+                    language = language,
                     codec = "webvtt",
                     isDefault = asset.descriptor.optBoolean("isDefault"),
                 )
