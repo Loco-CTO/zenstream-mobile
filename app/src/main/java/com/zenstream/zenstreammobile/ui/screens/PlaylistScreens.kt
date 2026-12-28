@@ -58,7 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -390,7 +392,8 @@ private fun PlaylistMembershipCheckbox(checked: Boolean) {
             label = "playlist membership checkbox",
         )
     val outline = MaterialTheme.colorScheme.outline
-    val foreground = MaterialTheme.colorScheme.onSurface
+    val foreground = MaterialTheme.colorScheme.primary
+    val checkColor = MaterialTheme.colorScheme.onPrimary
     val border = lerp(outline, foreground.copy(alpha = 0.82f), progress)
     val fill = lerp(Color.Transparent, foreground, progress)
 
@@ -406,6 +409,17 @@ private fun PlaylistMembershipCheckbox(checked: Boolean) {
             cornerRadius = CornerRadius(corner),
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
         )
+        val checkStart = Offset(size.width * 0.23f, size.height * 0.52f)
+        val checkMiddle = Offset(size.width * 0.43f, size.height * 0.72f)
+        val checkEnd = Offset(size.width * 0.78f, size.height * 0.30f)
+        drawLine(
+            checkColor.copy(alpha = progress),
+            checkStart,
+            checkMiddle,
+            stroke,
+            StrokeCap.Round,
+        )
+        drawLine(checkColor.copy(alpha = progress), checkMiddle, checkEnd, stroke, StrokeCap.Round)
     }
 }
 
