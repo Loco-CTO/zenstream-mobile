@@ -240,3 +240,23 @@ dependencies {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+// Require reproducible dependency resolution for every shipped classpath.
+val compatibilityClasspaths = listOf(
+    "debugCompileClasspath",
+    "debugRuntimeClasspath",
+    "releaseCompileClasspath",
+    "releaseRuntimeClasspath",
+)
+configurations.configureEach {
+    if (name in compatibilityClasspaths) {
+        resolutionStrategy.failOnNonReproducibleResolution()
+    }
+}
+
+tasks.register("checkDependencyCompatibility") {
+    group = "verification"
+    inputs.files(compatibilityClasspaths.map { configurations.named(it) })
+        .withPropertyName("resolvedClasspaths")
+    doLast { logger.lifecycle("Android dependency classpaths resolved successfully") }
+}

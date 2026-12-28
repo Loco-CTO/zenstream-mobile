@@ -81,7 +81,7 @@ jobs:
       - name: Run formatting, lint, unit tests, and debug build
         env:
           ZENSTREAM_API_FIXTURE_ROOT: ${{ github.workspace }}/_contracts/zenstream-orchestrator/contracts/fixtures
-        run: bash ./gradlew spotlessCheck lint test assembleDebug
+        run: bash ./gradlew checkDependencyCompatibility spotlessCheck lint test assembleDebug
 
       - name: Verify decoder provenance and native isolation
         run: python3 third_party/media3-nextlib/verify.py
