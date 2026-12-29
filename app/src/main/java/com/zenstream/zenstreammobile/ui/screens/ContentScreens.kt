@@ -85,7 +85,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -136,7 +135,7 @@ import com.zenstream.zenstreammobile.ui.components.MediaRowView
 import com.zenstream.zenstreammobile.ui.components.MusicArtwork
 import com.zenstream.zenstreammobile.ui.components.POSTER_CARD_MIN_WIDTH
 import com.zenstream.zenstreammobile.ui.components.StatusArt
-import com.zenstream.zenstreammobile.ui.components.authenticatedImageRequest
+import com.zenstream.zenstreammobile.ui.components.catalogueArtwork
 import com.zenstream.zenstreammobile.ui.components.episodeCardSubtitle
 import com.zenstream.zenstreammobile.ui.components.episodeCardTitle
 import com.zenstream.zenstreammobile.ui.components.formatDurationSeconds
@@ -313,18 +312,16 @@ internal fun FeaturedHero(
             ) { page ->
                 val item = items[page]
                 Box(Modifier.fillMaxSize()) {
-                    val url = imageUrl(session.serverUrl, item, "Backdrop", 1280, 720)
-                    val request =
-                        com.zenstream.zenstreammobile.ui.components.catalogueArtwork(
-                            item,
-                            url,
-                            session,
-                            kind = "Backdrop",
-                        )
+                    val backdropUrl = imageUrl(session.serverUrl, item, "Backdrop", 1280, 720)
+                    val primaryUrl = imageUrl(session.serverUrl, item, "Primary", 1280, 720)
+                    val backdrop = catalogueArtwork(item, backdropUrl, session, kind = "Backdrop")
+                    val primary = catalogueArtwork(item, primaryUrl, session, kind = "Primary")
+                    val kind = if (backdrop != null) "Backdrop" else "Primary"
+                    val url = if (backdrop != null) backdropUrl else primaryUrl
                     BlurHashAsyncImage(
-                        model = request,
+                        model = backdrop ?: primary,
                         imageKey = url,
-                        blurHash = imageBlurHash(item, "Backdrop"),
+                        blurHash = imageBlurHash(item, kind),
                         contentDescription =
                             stringResource(
                                 R.string.backdrop_description,
@@ -358,9 +355,7 @@ internal fun FeaturedHero(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val logoUrl = imageUrl(session.serverUrl, item, "Logo", 680, 260)
-                        val logoRequest = logoUrl?.let {
-                            authenticatedImageRequest(LocalContext.current, it, session)
-                        }
+                        val logoRequest = catalogueArtwork(item, logoUrl, session, kind = "Logo")
                         if (logoRequest != null) {
                             BlurHashAsyncImage(
                                 model = logoRequest,
