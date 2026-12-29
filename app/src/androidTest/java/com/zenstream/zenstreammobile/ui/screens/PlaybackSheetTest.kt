@@ -24,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.VIDEO_AUTO_720P
 import com.zenstream.zenstreammobile.model.MediaStream
+import com.zenstream.zenstreammobile.ui.player.HostedFullscreenVideoOrientation
 import com.zenstream.zenstreammobile.ui.player.VideoDecoderPreference
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
 import org.junit.Assert.assertEquals
@@ -66,6 +67,60 @@ class PlaybackSheetTest {
             .onNodeWithText(activity.getString(R.string.player_quality_bitrate, 4))
             .performClick()
         composeRule.runOnIdle { assertEquals(4_000_000, picked) }
+    }
+
+    @Test
+    fun hostedFullscreenKeepsSubtitleSheetInLandscapeAndRestoresOrientation() {
+        composeRule.runOnUiThread {
+            composeRule.activity.requestedOrientation =
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.activity.resources.configuration.orientation ==
+                Configuration.ORIENTATION_LANDSCAPE
+        }
+        val activity = composeRule.activity
+        val fullscreen = mutableStateOf(true)
+        var selectedSubtitle: Int? = null
+        composeRule.setContent {
+            if (fullscreen.value) {
+                HostedFullscreenVideoOrientation(activity)
+                ZenStreamTheme {
+                    PlayerBottomSheet(
+                        sheet = PlayerSheet.Subtitles,
+                        selectedSubtitle = null,
+                        selectedAudio = null,
+                        selectedQuality = 0,
+                        audio = emptyList(),
+                        subtitles = listOf(MediaStream(1, "Subtitle", displayTitle = "Track 1")),
+                        qualities = emptyList(),
+                        speed = 1f,
+                        onDismiss = {},
+                        onSubtitle = { selectedSubtitle = it },
+                        onAudio = {},
+                        onQuality = {},
+                        onSpeed = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("Track 1").assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.requestedOrientation)
+            assertEquals(
+                Configuration.ORIENTATION_LANDSCAPE,
+                activity.resources.configuration.orientation,
+            )
+            assertEquals(1, selectedSubtitle)
+            fullscreen.value = false
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertEquals(
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                activity.requestedOrientation,
+            )
+        }
     }
 
     @Test

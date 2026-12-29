@@ -73,6 +73,44 @@ class VideoMiniPlayerTest {
         }
     }
 
+    @Test
+    fun fullscreenAndMiniPlayerSwitchBoundsWithoutWaitingForAnAnimation() {
+        val fullscreen = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            Box(Modifier.fillMaxSize().testTag("player-container")) {
+                VideoMiniPlayerFrame(fullscreen = fullscreen.value) {
+                    Box(Modifier.fillMaxSize().testTag("player-content"))
+                }
+            }
+        }
+        compose.waitForIdle()
+        val container = compose.onNodeWithTag("player-container").fetchSemanticsNode().boundsInRoot
+        val content = compose.onNodeWithTag("player-content")
+        val initial = content.fetchSemanticsNode().boundsInRoot
+        assertEquals(container.width, initial.width, 1f)
+        assertEquals(container.height, initial.height, 1f)
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { fullscreen.value = false }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            val mini =
+                compose.onNodeWithTag(VIDEO_MINI_PLAYER_TAG).fetchSemanticsNode().boundsInRoot
+            assertTrue(mini.width < container.width)
+            assertTrue(mini.height < container.height)
+
+            compose.runOnIdle { fullscreen.value = true }
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            val restored = content.fetchSemanticsNode().boundsInRoot
+            assertEquals(container.width, restored.width, 1f)
+            assertEquals(container.height, restored.height, 1f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun render(
         playing: Boolean = true,
         canControl: Boolean = true,

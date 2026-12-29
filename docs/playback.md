@@ -93,11 +93,14 @@ subtitle callback. Native observers post to the same owner without waiting.
 
 Normal library launches use MainActivity for fullscreen and compact playback. Pass
 LocalActivity explicitly because the locale wrapper supplies a non-Activity context.
-Keep the AndroidView in the same composition during presentation changes. Animate its
-graphics layer, then settle to compact bounds. The hosted Media3 player uses texture
-output so its picture transforms with subtitles and controls. Standalone PlaybackActivity
-launches continue to work. mpv retains its SurfaceTexture if the window detaches. A size change updates android-surface-size only. Do not toggle video
-output or reload the file when moving between fullscreen and mini-player.
+Keep the AndroidView in the same composition during presentation changes. Hosted
+fullscreen playback requests landscape orientation and restores the previous
+orientation when minimized or closed. Switch between fullscreen and compact bounds
+immediately. The hosted Media3 player uses texture output so its picture stays with
+subtitles and controls. Standalone PlaybackActivity launches continue to work. mpv
+retains its SurfaceTexture if the window detaches. A size change updates
+android-surface-size only. Do not toggle video output or reload the file when moving
+between fullscreen and mini-player.
 
 On replacement, wait for END_FILE before advancing the queued file and closing the
 outgoing download lease. Final native teardown is also a completion boundary.
