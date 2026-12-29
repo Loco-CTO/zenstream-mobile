@@ -95,15 +95,12 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
     LaunchedEffect(spec.id, profile, savedCollection) {
         if (profile != null && savedCollection) actions.runtime.checkDownloadedLibrary(profile)
     }
-    val scope = rememberCoroutineScope()
-    var confirm by remember(spec.id, connection.profile, status) { mutableStateOf(false) }
-    var busy by remember(spec.id, connection.profile) { mutableStateOf(false) }
-    var failed by remember(spec.id, connection.profile) { mutableStateOf(false) }
+    var confirm by remember(spec.id, connection.profile) { mutableStateOf(false) }
     IconButton(
         onClick = {
             if (status != null) confirm = true else actions.request(spec)
         },
-        enabled = statuses != null && !busy,
+        enabled = statuses != null,
         modifier = modifier.semantics { savedLabel?.let { stateDescription = it } },
     ) {
         val actionLabel =
@@ -122,9 +119,19 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
             Icon(painterResource(LucideR.drawable.lucide_ic_download), actionLabel)
         }
     }
-    if (confirm && status != null)
+    if (confirm) DownloadRemovalDialog(spec, onDismiss = { confirm = false })
+}
+
+@Composable
+internal fun DownloadRemovalDialog(spec: DownloadSpec, onDismiss: () -> Unit) {
+    val actions = LocalDownloadUi.current ?: return
+    val connection by actions.runtime.connection.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var busy by remember(spec.id, connection.profile) { mutableStateOf(false) }
+    var failed by remember(spec.id, connection.profile) { mutableStateOf(false) }
+    if (!failed)
         AppAlertDialog(
-            onDismissRequest = { if (!busy) confirm = false },
+            onDismissRequest = { if (!busy) onDismiss() },
             title = { Text(stringResource(R.string.offline_delete_item, spec.title)) },
             text = { Text(stringResource(R.string.offline_delete_item_help)) },
             confirmButton = {
@@ -136,10 +143,9 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
                         scope.launch {
                             try {
                                 actions.runtime.storage.removeDownloadedItem(profile, spec.id)
-                                confirm = false
+                                onDismiss()
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
-                                confirm = false
                                 failed = true
                             } finally {
                                 busy = false
@@ -151,17 +157,17 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
                 }
             },
             dismissButton = {
-                SecondaryDialogButton(enabled = !busy, onClick = { confirm = false }) {
+                SecondaryDialogButton(enabled = !busy, onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
                 }
             },
         )
     if (failed)
         AppAlertDialog(
-            onDismissRequest = { failed = false },
+            onDismissRequest = onDismiss,
             text = { Text(stringResource(R.string.offline_request_failed)) },
             confirmButton = {
-                PrimaryDialogButton(onClick = { failed = false }) {
+                PrimaryDialogButton(onClick = onDismiss) {
                     Text(stringResource(R.string.close))
                 }
             },
@@ -169,53 +175,88 @@ fun DownloadButton(spec: DownloadSpec, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun SeasonDownloadAction(season: MediaItem, episodes: List<MediaItem>) {
+internal fun collectionDownloadStates(itemId: String): List<String>? {
+    val actions = LocalDownloadUi.current ?: return null
+    val connection by actions.runtime.connection.state.collectAsState()
+    val profile = connection.profile ?: return emptyList()
+    return key(actions.runtime, profile, itemId) {
+        val states by
+            remember {
+                    actions.runtime.database.offline().seasonDownloadStates(profile, itemId)
+                }
+                .collectAsState(initial = null)
+        states
+    }
+}
+
+@Composable
+internal fun SeasonDownloadButton(
+    item: MediaItem,
+    episodes: List<MediaItem>?,
+    enabled: Boolean = true,
+    parentActivity: SeasonDownloadActivity = SeasonDownloadActivity.Idle,
+    parentSaved: Boolean = false,
+    onBeforeAction: () -> Unit = {},
+    onDelete: (DownloadSpec) -> Unit,
+) {
     val actions = LocalDownloadUi.current ?: return
     val statuses = LocalDownloadStatuses.current ?: return
     val connection by actions.runtime.connection.state.collectAsState()
-    val profile = connection.profile
-    val activity =
-        if (profile == null) SeasonDownloadActivity.Idle
-        else
-            key(actions.runtime, profile, season.id) {
-                val states by
-                    remember {
-                            actions.runtime.database
-                                .offline()
-                                .seasonDownloadStates(profile, season.id)
-                        }
-                        .collectAsState(initial = null)
-                states?.let(::seasonDownloadActivity)
-            } ?: return
+    val states = collectionDownloadStates(item.id) ?: return
+    val ownActivity = seasonDownloadActivity(states)
+    val activity = if (ownActivity == SeasonDownloadActivity.Idle) parentActivity else ownActivity
     val online = connection.mode != ConnectionMode.OFFLINE
-    val status = statuses[season.id]
-    val savedEpisodes = episodes.count { statuses[it.id] == DownloadStatus.Saved }
+    val status = statuses[item.id]
+    val savedEpisodes = episodes?.count { statuses[it.id] == DownloadStatus.Saved } ?: 0
     val allEpisodesSaved =
-        online &&
-            status != DownloadStatus.Partial &&
-            episodes.isNotEmpty() &&
-            savedEpisodes == episodes.size
+        status != DownloadStatus.Partial &&
+            (status == DownloadStatus.Saved ||
+                (episodes != null && episodes.isNotEmpty() && savedEpisodes == episodes.size) ||
+                (episodes == null &&
+                    status == DownloadStatus.ContainsDownloads &&
+                    ("complete" in states || parentSaved)))
     val hasSavedEpisodes = status != null || savedEpisodes > 0
     val manage =
-        activity != SeasonDownloadActivity.Idle || allEpisodesSaved || (!online && hasSavedEpisodes)
-    val label =
+        activity != SeasonDownloadActivity.Idle ||
+            (!online && hasSavedEpisodes && !allEpisodesSaved)
+    if (!manage && !allEpisodesSaved && (!online || episodes?.isEmpty() == true)) return
+    val spec = DownloadSpec(item.id, item.name, type = item.type ?: "Season")
+    val stateLabel =
         when {
-            activity == SeasonDownloadActivity.Active -> R.string.offline_season_download_active
+            activity == SeasonDownloadActivity.Active -> R.string.offline_downloading
             activity == SeasonDownloadActivity.Paused -> R.string.offline_paused
             allEpisodesSaved -> R.string.offline_saved_badge
-            !online -> status?.label ?: R.string.offline_contains_downloads
-            hasSavedEpisodes -> R.string.offline_download_missing_episodes
-            else -> R.string.offline_download_season
+            else -> status?.label
         }
-    if (!manage && (!online || episodes.isEmpty())) return
-    TextButton(
+    val actionLabel =
+        when {
+            manage -> stringResource(R.string.offline_manage_downloads)
+            allEpisodesSaved -> stringResource(R.string.offline_delete_item, item.name)
+            else -> stringResource(R.string.offline_download_item, item.name)
+        }
+    val stateDescriptionText = stateLabel?.let { stringResource(it) }
+    IconButton(
         onClick = {
-            if (manage) actions.openDownloads()
-            else actions.request(DownloadSpec(season.id, season.name, type = "Season"))
+            onBeforeAction()
+            when {
+                manage -> actions.openDownloads()
+                allEpisodesSaved -> onDelete(spec)
+                else -> actions.request(spec)
+            }
         },
-        enabled = manage || connection.authentication != OnlineAuthentication.NEEDS_SIGN_IN,
+        enabled =
+            enabled &&
+                (manage ||
+                    allEpisodesSaved ||
+                    connection.authentication != OnlineAuthentication.NEEDS_SIGN_IN),
+        modifier =
+            Modifier.semantics {
+                stateDescriptionText?.let { stateDescription = it }
+            },
     ) {
-        Text(stringResource(label))
+        if (allEpisodesSaved && !manage)
+            DownloadStatusIcon(LucideR.drawable.lucide_ic_trash_2, actionLabel, size = 22.dp)
+        else Icon(painterResource(LucideR.drawable.lucide_ic_download), actionLabel)
     }
 }
 

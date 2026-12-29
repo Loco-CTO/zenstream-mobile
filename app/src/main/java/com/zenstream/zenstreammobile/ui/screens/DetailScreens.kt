@@ -95,8 +95,15 @@ import com.zenstream.zenstreammobile.model.MediaPerson
 import com.zenstream.zenstreammobile.model.MediaSource
 import com.zenstream.zenstreammobile.model.MediaStream
 import com.zenstream.zenstreammobile.model.PlaybackTrackSelection
+import com.zenstream.zenstreammobile.offline.DownloadRemovalDialog
+import com.zenstream.zenstreammobile.offline.DownloadSpec
+import com.zenstream.zenstreammobile.offline.DownloadStatus
 import com.zenstream.zenstreammobile.offline.DownloadedBadge
-import com.zenstream.zenstreammobile.offline.SeasonDownloadAction
+import com.zenstream.zenstreammobile.offline.LocalDownloadStatuses
+import com.zenstream.zenstreammobile.offline.SeasonDownloadActivity
+import com.zenstream.zenstreammobile.offline.SeasonDownloadButton
+import com.zenstream.zenstreammobile.offline.collectionDownloadStates
+import com.zenstream.zenstreammobile.offline.seasonDownloadActivity
 import com.zenstream.zenstreammobile.ui.DetailViewModel
 import com.zenstream.zenstreammobile.ui.components.AppModalBottomSheet
 import com.zenstream.zenstreammobile.ui.components.BlurHashAsyncImage
@@ -1092,33 +1099,56 @@ private fun EpisodeSection(
     onToggleSeasonFavorite: (String) -> Unit,
     onOpenItem: (MediaItem) -> Unit,
 ) {
-    val selected = data.seasons.firstOrNull { it.id == data.selectedSeasonId }
+    val seasons = data.seasons.distinctBy { it.id }
+    val selected = seasons.firstOrNull { it.id == data.selectedSeasonId } ?: seasons.singleOrNull()
+    val downloadCollection =
+        if (seasons.isEmpty()) data.parentSeries ?: data.item.takeIf { it.type == "Series" }
+        else selected
+    var pendingRemoval by remember(data.item.id) { mutableStateOf<DownloadSpec?>(null) }
     val loadingDescription = stringResource(R.string.loading)
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            stringResource(R.string.episodes_label),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f),
-            modifier = Modifier.semantics { heading() },
-        )
-        if (data.seasons.size > 1) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.episodes_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f),
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (seasons.size <= 1 && !loading && data.episodes.isNotEmpty()) {
+                downloadCollection?.let {
+                    SeasonDownloadButton(
+                        it,
+                        data.episodes,
+                        enabled = !actionBusy,
+                        onDelete = { spec -> pendingRemoval = spec },
+                    )
+                }
+            }
+        }
+        if (seasons.size > 1) {
             SeasonPicker(
-                seasons = data.seasons,
+                seasons = seasons,
                 selected = selected,
+                episodes = data.episodes,
+                seriesId =
+                    if (data.item.type == "Series") data.item.id
+                    else data.parentSeries?.id ?: data.item.seriesId,
                 loading = loading,
                 actionBusy = actionBusy,
                 onSelectSeason = onSelectSeason,
                 onToggleSeasonPlayed = onToggleSeasonPlayed,
                 onToggleSeasonFavorite = onToggleSeasonFavorite,
+                onDelete = { pendingRemoval = it },
             )
         }
-        if (selected != null && !loading) {
-            SeasonDownloadAction(selected, data.episodes)
-        }
     }
+    pendingRemoval?.let { DownloadRemovalDialog(it) { pendingRemoval = null } }
     Spacer(Modifier.height(4.dp))
     if (loading) {
         Box(
@@ -1153,11 +1183,14 @@ private fun EpisodeSection(
 private fun SeasonPicker(
     seasons: List<MediaItem>,
     selected: MediaItem?,
+    episodes: List<MediaItem>,
+    seriesId: String?,
     loading: Boolean,
     actionBusy: Boolean,
     onSelectSeason: (String) -> Unit,
     onToggleSeasonPlayed: (String) -> Unit,
     onToggleSeasonFavorite: (String) -> Unit,
+    onDelete: (DownloadSpec) -> Unit,
 ) {
     var expanded by remember(selected?.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
@@ -1204,6 +1237,13 @@ private fun SeasonPicker(
             }
         }
         if (expanded) {
+            val parentStates = seriesId?.let { collectionDownloadStates(it) }
+            val parentActivity = seasonDownloadActivity(parentStates.orEmpty())
+            val parentStatus = seriesId?.let { LocalDownloadStatuses.current?.get(it) }
+            val parentSaved =
+                parentStatus == DownloadStatus.ContainsDownloads &&
+                    parentActivity == SeasonDownloadActivity.Idle &&
+                    parentStates?.contains("complete") == true
             AppModalBottomSheet(onDismissRequest = { expanded = false }) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().testTag("season_drawer_list"),
@@ -1265,14 +1305,6 @@ private fun SeasonPicker(
                                     fontWeight = if (isSelected) FontWeight.Medium else null,
                                     modifier = Modifier.weight(1f),
                                 )
-                                MaterialTheme(
-                                    colorScheme =
-                                        MaterialTheme.colorScheme.copy(
-                                            primary = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                ) {
-                                    DownloadedBadge(season.id)
-                                }
                                 IconButton(
                                     onClick = { onToggleSeasonPlayed(season.id) },
                                     enabled = !loading && !actionBusy,
@@ -1303,6 +1335,17 @@ private fun SeasonPicker(
                                         tint =
                                             if (season.favorite) MaterialTheme.colorScheme.onSurface
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (seriesId == null || parentStates != null) {
+                                    SeasonDownloadButton(
+                                        season,
+                                        episodes = if (isSelected && !loading) episodes else null,
+                                        enabled = !loading && !actionBusy,
+                                        parentActivity = parentActivity,
+                                        parentSaved = parentSaved,
+                                        onBeforeAction = { expanded = false },
+                                        onDelete = onDelete,
                                     )
                                 }
                             }
