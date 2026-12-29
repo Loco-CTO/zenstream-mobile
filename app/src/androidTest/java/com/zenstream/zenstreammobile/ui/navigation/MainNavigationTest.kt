@@ -35,7 +35,9 @@ import com.zenstream.zenstreammobile.R
 import com.zenstream.zenstreammobile.data.AuthPhase
 import com.zenstream.zenstreammobile.data.AuthState
 import com.zenstream.zenstreammobile.model.AuthSession
+import com.zenstream.zenstreammobile.model.MediaItem
 import com.zenstream.zenstreammobile.ui.AppUiState
+import com.zenstream.zenstreammobile.ui.screens.HomeHeroSlot
 import com.zenstream.zenstreammobile.ui.theme.ZenStreamTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -293,6 +295,61 @@ class MainNavigationTest {
         val hiddenBounds =
             composeRule.onNodeWithTag("status-bar-following-content").getUnclippedBoundsInRoot()
         assertEquals(statusBarInset.value, hiddenBounds.top.value, 0.5f)
+    }
+
+    @Test
+    fun homeRowsStayBelowChromeWhenHeroHasNotLoaded() {
+        val hasHero = mutableStateOf(false)
+        val fraction = mutableStateOf(1f)
+        composeRule.setContent {
+            ZenStreamTheme {
+                val density = LocalDensity.current
+                val statusInsets = WindowInsets(0, with(density) { 24.dp.roundToPx() }, 0, 0)
+                MainTabChromeScaffold(
+                    topBar = {
+                        HomeTopBarSlot(
+                            scrolled = !hasHero.value,
+                            visibilityFraction = fraction.value,
+                            statusBarInsets = statusInsets,
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(56.dp))
+                        }
+                    }
+                ) { padding ->
+                    Column(Modifier.fillMaxSize()) {
+                        HomeHeroSlot(
+                            items =
+                                if (hasHero.value) listOf(MediaItem("movie", "Movie", "Movie"))
+                                else emptyList(),
+                            session = session,
+                            padding = padding,
+                            showEmptyLibrary = false,
+                        )
+                        Box(Modifier.fillMaxWidth().height(24.dp).testTag("home-row"))
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val initialRow = composeRule.onNodeWithTag("home-row").getUnclippedBoundsInRoot()
+        assertTrue(initialRow.top.value >= 80f)
+
+        composeRule.runOnIdle { hasHero.value = true }
+        composeRule.waitForIdle()
+        val hero =
+            composeRule
+                .onNodeWithTag("featured_hero", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertEquals(0f, hero.top.value, 0.5f)
+
+        composeRule.runOnIdle {
+            hasHero.value = false
+            fraction.value = 0.5f
+        }
+        composeRule.waitForIdle()
+        val collapsedRow = composeRule.onNodeWithTag("home-row").getUnclippedBoundsInRoot()
+        assertTrue(collapsedRow.top.value >= 52f)
     }
 
     @Test

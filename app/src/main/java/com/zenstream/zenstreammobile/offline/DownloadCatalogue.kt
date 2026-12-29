@@ -60,7 +60,7 @@ internal class DownloadCatalogue(private val runtime: OfflineRuntime, private va
 
     suspend fun next() = runtime.playbackState.nextUp(profile)
 
-    /** Home can only feature titles whose backdrop is available on this device. */
+    /** Prefer local backdrops while keeping Home available for downloads without them. */
     suspend fun featured() =
         selectOfflineFeaturedItems(
             page = { offset -> catalog.browseDownloads(profile, null, "", offset = offset) },
@@ -194,9 +194,7 @@ internal class DownloadCatalogue(private val runtime: OfflineRuntime, private va
         }
 }
 
-/**
- * Scan bounded pages before applying the hero limit so missing artwork cannot hide later titles.
- */
+/** Scan bounded pages for backdrops, then fill any remaining places with video titles. */
 internal suspend fun selectOfflineFeaturedItems(
     page: suspend (Int) -> List<MediaItem>,
     hasBackdrop: suspend (MediaItem) -> Boolean,
@@ -205,19 +203,22 @@ internal suspend fun selectOfflineFeaturedItems(
 ): List<MediaItem> {
     require(limit > 0 && pageSize > 0)
     val selected = mutableListOf<MediaItem>()
+    val fallback = mutableListOf<MediaItem>()
     val seen = mutableSetOf<String>()
     var offset = 0
     while (selected.size < limit) {
         val items = page(offset)
         for (item in items) {
             if (item.type !in setOf("Movie", "Series", "Episode") || !seen.add(item.id)) continue
+            if (fallback.size < limit) fallback += item
             if (hasBackdrop(item)) selected += item
             if (selected.size == limit) break
         }
         if (items.size < pageSize) break
         offset += items.size
     }
-    return selected
+    val selectedIds = selected.mapTo(hashSetOf()) { it.id }
+    return (selected + fallback.filterNot { it.id in selectedIds }).take(limit)
 }
 
 internal fun downloadedPage(

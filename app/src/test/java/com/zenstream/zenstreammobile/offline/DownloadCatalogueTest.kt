@@ -43,14 +43,32 @@ class DownloadCatalogueTest {
     }
 
     @Test
-    fun featuredReturnsEmptyWhenNoLocalBackdropExists() = runBlocking {
+    fun featuredKeepsVideoTitlesWhenNoLocalBackdropExists() = runBlocking {
         val featured =
             selectOfflineFeaturedItems(
                 page = { listOf(MediaItem("movie", "Movie", "Movie")) },
                 hasBackdrop = { false },
                 pageSize = 2,
             )
-        assertEquals(emptyList<MediaItem>(), featured)
+        assertEquals(listOf("movie"), featured.map { it.id })
+    }
+
+    @Test
+    fun featuredFillsRemainingPlacesWithoutDuplicatingBackdrops() = runBlocking {
+        val items =
+            listOf(
+                MediaItem("first", "First", "Movie"),
+                MediaItem("second", "Second", "Series"),
+                MediaItem("third", "Third", "Movie"),
+            )
+        val featured =
+            selectOfflineFeaturedItems(
+                page = { offset -> items.drop(offset).take(2) },
+                hasBackdrop = { it.id == "third" },
+                limit = 3,
+                pageSize = 2,
+            )
+        assertEquals(listOf("third", "first", "second"), featured.map { it.id })
     }
 
     @Test
