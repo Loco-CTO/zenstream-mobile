@@ -1,6 +1,8 @@
 package com.zenstream.zenstreammobile.ui.player
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.animation.core.Animatable
@@ -33,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -119,6 +120,7 @@ internal fun VideoMiniPlayerHost(
         val full = inline && playback.presentation == VideoPresentation.FULL
         if (!inline) RestoreMiniVideoPlaybackOnDispose(playback)
         if (full && !systemPip && host != null) {
+            HostedFullscreenVideoOrientation(host)
             DisposableEffect(host) {
                 val bars = WindowCompat.getInsetsController(host.window, host.window.decorView)
                 bars.systemBarsBehavior =
@@ -161,6 +163,15 @@ internal fun VideoMiniPlayerHost(
                 playbackOwner = playback,
             )
         }
+    }
+}
+
+@Composable
+internal fun HostedFullscreenVideoOrientation(host: Activity) {
+    DisposableEffect(host) {
+        val previousOrientation = host.requestedOrientation
+        host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        onDispose { host.requestedOrientation = previousOrientation }
     }
 }
 
@@ -263,15 +274,6 @@ internal fun VideoMiniPlayerFrame(
     val density = LocalDensity.current
     val gestureScope = rememberCoroutineScope()
     val expanded = fullscreen || systemPip
-    val progress = remember { Animatable(if (expanded) 1f else 0f) }
-    LaunchedEffect(expanded, systemPip) {
-        if (systemPip) progress.snapTo(1f)
-        else
-            progress.animateTo(
-                if (expanded) 1f else 0f,
-                tween(380, easing = CubicBezierEasing(.32f, .08f, .24f, 1f)),
-            )
-    }
     val safe = WindowInsets.safeDrawing
     val direction = LocalLayoutDirection.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -285,8 +287,8 @@ internal fun VideoMiniPlayerFrame(
                 density.density
         val bounds = miniVideoBounds(width, screenWidth, screenHeight, right, bottom, 12f)
         val latestBounds = rememberUpdatedState(bounds)
-        val animatedX = remember { Animatable(bounds.x) }
-        val animatedY = remember { Animatable(bounds.y) }
+        val animatedX = remember(screenWidth, screenHeight) { Animatable(bounds.x) }
+        val animatedY = remember(screenWidth, screenHeight) { Animatable(bounds.y) }
         LaunchedEffect(isGesturing, bounds.x, bounds.y) {
             if (!isGesturing)
                 kotlinx.coroutines.coroutineScope {
@@ -337,41 +339,25 @@ internal fun VideoMiniPlayerFrame(
                     },
                 )
                 .testTag("video-mini-player")
-        val miniature by remember {
-            androidx.compose.runtime.derivedStateOf { progress.value == 0f }
-        }
-        val compact = miniature && !expanded
+        val compact = !expanded
         val displayWidth = gestureBounds?.width ?: bounds.width
         val scale = if (compact) displayWidth / MIN_VIDEO_MINI_PLAYER_WIDTH_DP else 1f
-        val portrait = constraints.maxHeight > constraints.maxWidth && !systemPip
-        val fullWidth = if (portrait) constraints.maxHeight else constraints.maxWidth
-        val fullHeight = if (portrait) constraints.maxWidth else constraints.maxHeight
+        val fullWidth =
+            if (systemPip) constraints.maxWidth
+            else maxOf(constraints.maxWidth, constraints.maxHeight)
+        val fullHeight =
+            if (systemPip) constraints.maxHeight
+            else minOf(constraints.maxWidth, constraints.maxHeight)
         val miniWidth = displayWidth * density.density
         val miniHeight = miniWidth * 9f / 16f
-        // Keep the native buffer at a stable size during motion. Interpolate only
-        // the composited layer so the decoder continues presenting at frame rate.
-        val targetScale = minOf(miniWidth / fullWidth, miniHeight / fullHeight)
+        // Keep the native buffer landscape-sized as the activity rotates.
         Layout(
             content = {
                 Box(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
-                            val f = progress.value
-                            val zoom = if (compact) scale else targetScale + (1f - targetScale) * f
-                            scaleX = zoom
-                            scaleY = zoom
-                            rotationZ = if (portrait) 90f * f else 0f
-                            transformOrigin = TransformOrigin.Center
-                            if (!compact) {
-                                val x =
-                                    (gestureBounds?.x ?: animatedX.value) * density.density + left
-                                val y =
-                                    (gestureBounds?.y ?: animatedY.value) * density.density + top
-                                translationX =
-                                    (x + miniWidth / 2 - constraints.maxWidth / 2f) * (1f - f)
-                                translationY =
-                                    (y + miniHeight / 2 - constraints.maxHeight / 2f) * (1f - f)
-                            }
+                            scaleX = scale
+                            scaleY = scale
                         }
                         .clip(RoundedCornerShape(if (compact) 12.dp else 0.dp))
                 ) {
@@ -402,10 +388,10 @@ internal fun VideoMiniPlayerFrame(
             val heightPx =
                 if (compact) miniHeight.toInt().coerceIn(1, size.maxHeight) else size.maxHeight
             val childWidth =
-                if (compact) MIN_VIDEO_MINI_PLAYER_WIDTH_DP.dp.roundToPx() else fullWidth
+                if (compact) MIN_VIDEO_MINI_PLAYER_WIDTH_DP.dp.roundToPx() else size.maxWidth
             val childHeight =
                 if (compact) (MIN_VIDEO_MINI_PLAYER_WIDTH_DP * 9f / 16f).dp.roundToPx()
-                else fullHeight
+                else size.maxHeight
             val player = measurables.single().measure(Constraints.fixed(childWidth, childHeight))
             layout(widthPx, heightPx) {
                 player.place((widthPx - childWidth) / 2, (heightPx - childHeight) / 2)
