@@ -1040,6 +1040,34 @@ class CatalogApiTest {
     }
 
     @Test
+    fun parsesDirectSeriesEpisodesWithoutTreatingThemAsSeasons() {
+        fun item(id: String, type: String) =
+            JSONObject()
+                .put("id", id)
+                .put("type", type)
+                .put("metadata", JSONObject().put("title", id))
+
+        val payload =
+            JSONObject()
+                .put("item", item("series", "series"))
+                .put("seasons", JSONArray().put(item("ep1", "episode")).put(item("ep2", "episode")))
+                .put("episodes", JSONArray().put(item("ep1", "episode")))
+                .put("selectedSeasonId", "ep1")
+
+        val data = parseDetailData(payload)
+        assertTrue(data.seasons.isEmpty())
+        assertEquals(listOf("ep1", "ep2"), data.episodes.map { it.id })
+        assertEquals(null, data.selectedSeasonId)
+
+        payload.put("seasons", JSONArray().put(item("season", "season")))
+        payload.put("selectedSeasonId", "season")
+        val seasonData = parseDetailData(payload)
+        assertEquals(listOf("season"), seasonData.seasons.map { it.id })
+        assertEquals(listOf("ep1"), seasonData.episodes.map { it.id })
+        assertEquals("season", seasonData.selectedSeasonId)
+    }
+
+    @Test
     fun removesDuplicateCatalogItemsBeforeComposeListsRenderThem() {
         val item =
             JSONObject()

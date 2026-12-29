@@ -32,6 +32,8 @@ Offline search and Downloads read the ordered page and its account state in boun
 
 Downloading a series, season, artist, album, collection, or playlist keeps that selection subscribed to new members. Maintenance checks collection membership after authenticated startup, on reconnect, when viewing a saved collection or Downloads, and during periodic work. Checks become eligible after fifteen minutes. New members use the original download quality and the existing download network policy. A collection with known missing members shows a partial download badge. Removing a saved collection stops following it.
 
+On a series detail screen, a series with multiple seasons exposes each season's download or removal icon in the season picker. A series with one season or with episodes directly under the series shows the collection action beside the Episodes heading. Saved collections use the same confirmation as the app bar download action. Active or paused transfers open Downloads, and a partially saved collection can download its missing episodes.
+
 When a music download has no embedded or sidecar lyrics, ZenStream asks the server for NetEase lyrics if the provider is enabled. A match is saved with the download for offline use. Background attachment refresh preserves saved NetEase lyrics until embedded or sidecar lyrics become available.
 
 Subtitles, lyrics, artwork, chapters, and presentation metadata refresh automatically. Periodic maintenance runs approximately every six hours, with additional checks on reconnect, authenticated startup, opening Downloads, and local playback. Foreground checks become eligible after fifteen minutes. Android scheduling may defer background work; explicit Offline mode prevents network access.

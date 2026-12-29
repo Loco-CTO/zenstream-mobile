@@ -1638,12 +1638,17 @@ class CatalogApi(
                     "Episode" -> item.seriesId
                     else -> null
                 }
-            val seasons = if (seriesId != null) getSeasons(session, seriesId) else emptyList()
+            val children = if (seriesId != null) getSeasons(session, seriesId) else emptyList()
+            val seasons = children.filterNot { it.type == "Episode" }
             val selectedSeason = selectInitialSeason(item, seasons, requestedSeasonId)
             val episodes =
                 if (seriesId != null && selectedSeason != null) {
                     getEpisodes(session, seriesId, selectedSeason.id)
-                } else emptyList()
+                } else {
+                    children
+                        .filter { it.type == "Episode" }
+                        .sortedWith(compareBy(nullsLast()) { it.indexNumber })
+                }
             val collectionItems =
                 if (item.type == "BoxSet") getChildren(session, item) else emptyList()
             val similar = if (item.type == "Episode") emptyList() else getSimilar(session, item.id)
@@ -2379,6 +2384,10 @@ internal fun parsePlaylist(payload: JSONObject): PlaylistData {
 
 internal fun parseDetailData(payload: JSONObject): DetailData {
     val item = catalogMediaItem(payload.getJSONObject("item"))
+    val children = catalogItems(payload, "seasons")
+    val seasons = children.filterNot { it.type == "Episode" }
+    val directEpisodes = children.filter { it.type == "Episode" }
+    val episodes = catalogItems(payload, "episodes")
     return DetailData(
         item = item,
         playbackSourcePending = payload.optBoolean("playbackSourcePending"),
@@ -2388,11 +2397,16 @@ internal fun parseDetailData(payload: JSONObject): DetailData {
                 ?.takeIf { it.optString("id").isNotBlank() && it.optJSONArray("streams") != null }
                 ?.let(::parseMediaSource),
         parentSeries = payload.optJSONObject("backgroundItem")?.let(::catalogMediaItem),
-        seasons = catalogItems(payload, "seasons"),
-        episodes = catalogItems(payload, "episodes"),
+        seasons = seasons,
+        episodes =
+            if (seasons.isEmpty()) (episodes + directEpisodes).distinctBy { it.id } else episodes,
         collectionItems = catalogItems(payload, "collectionItems"),
         similar = catalogItems(payload, "similar"),
-        selectedSeasonId = payload.optString("selectedSeasonId").ifBlank { null },
+        selectedSeasonId =
+            payload
+                .optString("selectedSeasonId")
+                .ifBlank { null }
+                ?.takeUnless { id -> directEpisodes.any { it.id == id } },
     )
 }
 

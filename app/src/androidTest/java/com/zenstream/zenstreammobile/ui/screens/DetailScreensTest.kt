@@ -316,12 +316,20 @@ class DetailScreensTest {
                 firstSeason.name,
                 "{}",
             )
+        val seriesSelection =
+            selection.copy(
+                id = "series-selection",
+                rootId = series.id,
+                title = series.name,
+                state = "complete",
+            )
         val requested = mutableListOf<DownloadSpec>()
+        var openedDownloads = 0
         val actions =
             DownloadUiActions(
                 runtime,
                 request = { requested += it },
-                openDownloads = {},
+                openDownloads = { openedDownloads++ },
                 savePlaylistMetadata = {},
                 downloadMissing = {},
                 playSaved = { _, _ -> },
@@ -342,6 +350,18 @@ class DetailScreensTest {
                 .performScrollToNode(hasText(context.getString(label)))
         }
         fun click(label: Int) = composeRule.onNodeWithText(context.getString(label)).performClick()
+        fun waitForAction(description: String) {
+            composeRule.waitUntil(5000) {
+                composeRule
+                    .onAllNodes(hasContentDescription(description))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+        }
+        fun clickAction(description: String) =
+            composeRule.onNodeWithContentDescription(description).performClick()
+        val downloadFirst = context.getString(R.string.offline_download_item, firstSeason.name)
+        val deleteFirst = context.getString(R.string.offline_delete_item, firstSeason.name)
 
         try {
             runBlocking {
@@ -372,17 +392,12 @@ class DetailScreensTest {
                 }
             }
             reveal(R.string.episodes_label)
-            composeRule.waitUntil(5000) {
-                composeRule
-                    .onAllNodesWithText(context.getString(R.string.offline_download_season))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            click(R.string.offline_download_season)
+            waitForAction(downloadFirst)
+            clickAction(downloadFirst)
             assertEquals(firstSeason.id, requested.single().id)
 
             composeRule.runOnIdle { statuses = mapOf("ep1" to DownloadStatus.Saved) }
-            click(R.string.offline_download_missing_episodes)
+            clickAction(downloadFirst)
             assertEquals(listOf(firstSeason.id, firstSeason.id), requested.map { it.id })
 
             runBlocking {
@@ -398,14 +413,11 @@ class DetailScreensTest {
                     )
                 )
             }
-            composeRule.waitUntil(5000) {
-                composeRule
-                    .onAllNodesWithText(context.getString(R.string.offline_season_download_active))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            click(R.string.offline_season_download_active)
+            val manage = context.getString(R.string.offline_manage_downloads)
+            waitForAction(manage)
+            clickAction(manage)
             assertEquals(2, requested.size)
+            assertEquals(1, openedDownloads)
 
             runBlocking {
                 dao.putTransfer(
@@ -419,13 +431,18 @@ class DetailScreensTest {
                     )
                 )
             }
-            composeRule.runOnIdle { statuses = statuses + ("ep2" to DownloadStatus.Saved) }
-            composeRule.waitUntil(5000) {
-                composeRule
-                    .onAllNodesWithText(context.getString(R.string.offline_saved_badge))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+            composeRule.runOnIdle {
+                statuses =
+                    statuses +
+                        mapOf(
+                            "ep2" to DownloadStatus.Saved,
+                            firstSeason.id to DownloadStatus.ContainsDownloads,
+                        )
             }
+            waitForAction(deleteFirst)
+            clickAction(deleteFirst)
+            composeRule.onNodeWithText(deleteFirst).assertIsDisplayed()
+            click(R.string.cancel)
 
             composeRule.runOnIdle {
                 data =
@@ -436,20 +453,73 @@ class DetailScreensTest {
                     )
             }
             reveal(R.string.episodes_label)
-            composeRule.waitUntil(5000) {
-                composeRule
-                    .onAllNodesWithText(context.getString(R.string.offline_download_season))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            click(R.string.offline_download_season)
+            composeRule.onNodeWithText(context.getString(R.string.season_number, 2)).performClick()
+            composeRule.onNodeWithContentDescription(deleteFirst).performClick()
+            composeRule.onNodeWithText(deleteFirst).assertIsDisplayed()
+            click(R.string.cancel)
+            composeRule.onNodeWithText(context.getString(R.string.season_number, 2)).performClick()
+            val downloadSecond =
+                context.getString(R.string.offline_download_item, secondSeason.name)
+            composeRule
+                .onNode(
+                    hasContentDescription(downloadSecond) and
+                        hasAnyAncestor(androidx.compose.ui.test.hasTestTag("season_drawer_list"))
+                )
+                .performClick()
             assertEquals(secondSeason.id, requested.last().id)
+
+            runBlocking {
+                dao.putSelection(seriesSelection)
+                dao.putTransfer(
+                    OfflineTransfer(
+                        profile.id,
+                        "series-transfer",
+                        seriesSelection.id,
+                        "ep3",
+                        "{}",
+                        state = "complete",
+                    )
+                )
+            }
+            composeRule.runOnIdle {
+                statuses =
+                    statuses +
+                        mapOf(
+                            series.id to DownloadStatus.ContainsDownloads,
+                            secondSeason.id to DownloadStatus.ContainsDownloads,
+                            "ep3" to DownloadStatus.Saved,
+                        )
+                data = data.copy(selectedSeasonId = firstSeason.id, episodes = firstEpisodes)
+            }
+            reveal(R.string.episodes_label)
+            composeRule.onNodeWithText(context.getString(R.string.season_number, 1)).performClick()
+            val deleteSecond = context.getString(R.string.offline_delete_item, secondSeason.name)
+            waitForAction(deleteSecond)
+            clickAction(deleteSecond)
+            composeRule.onNodeWithText(deleteSecond).assertIsDisplayed()
+            click(R.string.cancel)
+
+            composeRule.runOnIdle {
+                data =
+                    data.copy(
+                        seasons = emptyList(),
+                        selectedSeasonId = null,
+                        episodes = listOf(MediaItem("direct", "Direct", type = "Episode")),
+                    )
+            }
+            reveal(R.string.episodes_label)
+            val downloadSeries = context.getString(R.string.offline_download_item, series.name)
+            waitForAction(downloadSeries)
+            clickAction(downloadSeries)
+            assertEquals(series.id, requested.last().id)
         } finally {
             runBlocking {
                 runtime.connection.selectProfile(previous.profile)
                 runtime.connection.setModeAndAwait(previous.mode)
                 dao.deleteSelectionTransfers(profile.id, selection.id)
                 dao.deleteSelection(profile.id, selection.id)
+                dao.deleteSelectionTransfers(profile.id, seriesSelection.id)
+                dao.deleteSelection(profile.id, seriesSelection.id)
                 dao.deleteProfileRecord(profile.id)
             }
         }
