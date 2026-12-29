@@ -790,6 +790,7 @@ private fun MainScaffold(
     val activeRoute by rememberUpdatedState(mainRoute)
     var contentScrollable by remember { mutableStateOf(false) }
     var homeScrolled by remember { mutableStateOf(false) }
+    var homeHasHero by remember { mutableStateOf(false) }
     var bottomOverlayHeightPx by remember { mutableStateOf(0) }
     var myPageNavigationResetKey by remember { mutableStateOf(0) }
     var lastMainRoute by remember { mutableStateOf(mainRoute) }
@@ -904,7 +905,7 @@ private fun MainScaffold(
         }
         if (route == HOME) {
             HomeTopBarSlot(
-                scrolled = homeScrolled,
+                scrolled = homeScrolled || !homeHasHero,
                 visibilityFraction = topBarFractions[route] ?: 1f,
                 modifier = Modifier.fillMaxWidth(),
                 content = content,
@@ -938,6 +939,7 @@ private fun MainScaffold(
                                     onItemClick = { item -> navigateToMedia(navController, item) },
                                     onScrollabilityChanged = onContentScrollabilityChanged,
                                     onHomeScrolledChanged = { homeScrolled = it },
+                                    onHomeHeroChanged = { homeHasHero = it },
                                 )
                             }
                         }

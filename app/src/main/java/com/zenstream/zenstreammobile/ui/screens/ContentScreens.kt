@@ -160,6 +160,7 @@ fun HomeScreen(
     bottomContentPadding: Dp = 20.dp,
     onScrollabilityChanged: (Boolean) -> Unit = {},
     onHomeScrolledChanged: (Boolean) -> Unit = {},
+    onHomeHeroChanged: (Boolean) -> Unit = {},
     onItemClick: (MediaItem) -> Unit,
 ) {
     val vm: HomeViewModel =
@@ -169,6 +170,8 @@ fun HomeScreen(
             factory = HomeViewModel.Factory(repository, session),
         )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val hasHero = !state.data?.featured.isNullOrEmpty()
+    LaunchedEffect(hasHero) { onHomeHeroChanged(hasHero) }
     val listState = rememberLazyListState()
     ObserveScrollability(
         canScroll = { listState.canScrollForward || listState.canScrollBackward },
@@ -200,9 +203,10 @@ fun HomeScreen(
                     contentPadding = PaddingValues(bottom = bottomContentPadding),
                 ) {
                     item {
-                        FeaturedHero(
+                        HomeHeroSlot(
                             data?.featured.orEmpty(),
                             session,
+                            padding,
                             showEmptyLibrary =
                                 !state.loading &&
                                     data?.rows.isNullOrEmpty() &&
@@ -223,6 +227,20 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+/** The hero can draw behind the toolbar. Without it, keep the feed below the measured chrome. */
+@Composable
+internal fun HomeHeroSlot(
+    items: List<MediaItem>,
+    session: AuthSession,
+    padding: PaddingValues,
+    showEmptyLibrary: Boolean,
+    onItemClick: (MediaItem) -> Unit = {},
+) {
+    Box(Modifier.padding(top = if (items.isEmpty()) padding.calculateTopPadding() else 0.dp)) {
+        FeaturedHero(items, session, showEmptyLibrary, onItemClick)
     }
 }
 
