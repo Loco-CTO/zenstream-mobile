@@ -1918,8 +1918,20 @@ class DetailViewModel(
         val id = source.id ?: return
         val generation = loadGeneration
         if (_uiState.value.trackSource !== source) return
-        val status = runCatching { repository.bazarrStatus(session, itemId, id) }.getOrNull()
-        if (generation == loadGeneration && status != null) {
+        val status =
+            try {
+                awaitBazarrStatus {
+                    if (generation != loadGeneration || _uiState.value.trackSource?.id != id) {
+                        throw CancellationException("Subtitle source changed")
+                    }
+                    repository.bazarrStatus(session, itemId, id)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return
+            }
+        if (generation == loadGeneration && _uiState.value.trackSource?.id == id) {
             _uiState.update { it.copy(bazarrStatus = status) }
         }
     }

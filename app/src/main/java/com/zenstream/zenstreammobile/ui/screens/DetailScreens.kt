@@ -498,7 +498,7 @@ private enum class DetailTrackPicker {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailTrackChoices(
+internal fun DetailTrackChoices(
     source: MediaSource,
     selection: PlaybackTrackSelection,
     onSelectAudio: (Int) -> Unit,
