@@ -1,5 +1,6 @@
 package com.zenstream.zenstreammobile.offline
 
+import java.io.IOException
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,5 +68,18 @@ class OfflineRuntimeMutationPolicyTest {
             assertTrue(shouldSynchronizeAccountMutationImmediately(kind, true, true, false))
             assertFalse(shouldSynchronizeAccountMutationImmediately(kind, false, true, false))
         }
+    }
+
+    @Test
+    fun confirmsExplicitChangesAndPreservesFallbackAndFailureBehavior() {
+        assertTrue(confirmAccountMutation("favorite", true, "favorite", "applied"))
+        assertTrue(confirmAccountMutation("follow", false, "follow", "duplicate"))
+        assertFalse(confirmAccountMutation("watched", true, "watched", "rejected"))
+        assertFalse(confirmAccountMutation("unfavorite", false, "favorite", "duplicate"))
+        assertTrue(confirmAccountMutation("complete", true, "complete", null))
+        assertTrue(
+            runCatching { confirmAccountMutation("unfollow", true, "unfollow", "superseded") }
+                .exceptionOrNull() is IOException
+        )
     }
 }

@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private val explicitAccountChangeKinds =
+    setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow")
+
 internal fun shouldSynchronizeAccountMutationImmediately(
     kind: String,
     online: Boolean,
@@ -36,23 +39,26 @@ internal fun shouldSynchronizeAccountMutationImmediately(
     online &&
         hasNewOperation &&
         !requiresSignIn &&
-        kind in
-            setOf(
-                "watched",
-                "unwatched",
-                "favorite",
-                "unfavorite",
-                "follow",
-                "unfollow",
-                "complete",
-            )
+        (isExplicitAccountChange(kind) || kind == "complete")
 
 internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: String?): Boolean =
-    kind in setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow") &&
-        syncOutcome == "rejected"
+    isExplicitAccountChange(kind) && syncOutcome == "rejected"
 
-internal fun isExplicitAccountChange(kind: String): Boolean =
-    kind in setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow")
+internal fun isExplicitAccountChange(kind: String): Boolean = kind in explicitAccountChangeKinds
+
+internal fun confirmAccountMutation(
+    kind: String,
+    applied: Boolean,
+    operationKind: String?,
+    syncOutcome: String?,
+): Boolean {
+    if (shouldFallbackToCatalogStateMutation(kind, syncOutcome)) return false
+    if (!isExplicitAccountChange(kind)) return true
+    if (syncOutcome !in setOf("applied", "duplicate")) {
+        throw IOException("The server could not confirm this title update.")
+    }
+    return applied || operationKind == kind
+}
 
 class OfflineRuntime private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -342,43 +348,8 @@ class OfflineRuntime private constructor(context: Context) {
         }
         val before = database.offline().targetOperations(profile.id, target).lastOrNull()
         val applied =
-            when (kind) {
-                "checkpoint" -> {
-                    playbackState.checkpoint(
-                        profile.id,
-                        target,
-                        payload.optDouble("positionSeconds", 0.0),
-                        payload.optDouble("durationSeconds", 0.0),
-                        profile.historyEnabled,
-                    )
-                    true
-                }
-                "complete" -> {
-                    playbackState.complete(
-                        profile.id,
-                        target,
-                        payload.optDouble("durationSeconds", 0.0),
-                        profile.historyEnabled,
-                    )
-                    true
-                }
-                "watched",
-                "unwatched" -> playbackState.setPlayed(profile.id, target, kind == "watched")
-                "favorite",
-                "unfavorite" ->
-                    playbackState.setAccountFlag(profile.id, target, "favorite", kind == "favorite")
-                "follow",
-                "unfollow" ->
-                    playbackState.setAccountFlag(profile.id, target, "following", kind == "follow")
-                "music_play" ->
-                    playbackState.musicPlay(
-                        profile.id,
-                        target,
-                        payload.getString("playbackInstanceId"),
-                        profile.historyEnabled,
-                    )
-                else -> return false
-            }
+            applyAccountMutation(profile.id, target, kind, payload, profile.historyEnabled)
+                ?: return false
         val latest = database.offline().targetOperations(profile.id, target).lastOrNull()
         val newOperation = latest?.takeIf { it != before }
         val explicitChange = isExplicitAccountChange(kind)
@@ -414,21 +385,61 @@ class OfflineRuntime private constructor(context: Context) {
                     null
                 }
             val syncOutcome = syncPass?.outcomes?.get(operationToSync?.id)
-            if (shouldFallbackToCatalogStateMutation(kind, syncOutcome)) {
-                // The sync protocol accepts playable targets only, but the catalog PATCH
-                // also supports aggregate items such as seasons and series.
+            // Rejected aggregate changes use the catalog PATCH, which also supports series and
+            // seasons.
+            if (!confirmAccountMutation(kind, applied, operationToSync?.kind, syncOutcome))
                 return false
-            }
-            if (explicitChange && syncOutcome !in setOf("applied", "duplicate")) {
-                throw IOException("The server could not confirm this title update.")
-            }
-            if (explicitChange && !applied && operationToSync?.kind != kind) return false
         }
         if (online && operationToSync != null && !requiresSignIn) {
             DownloadExecution.scheduleAccountSync(appContext)
         }
         return true
     }
+
+    private suspend fun applyAccountMutation(
+        profileId: String,
+        target: String,
+        kind: String,
+        payload: org.json.JSONObject,
+        historyEnabled: Boolean,
+    ): Boolean? =
+        when (kind) {
+            "checkpoint" -> {
+                playbackState.checkpoint(
+                    profileId,
+                    target,
+                    payload.optDouble("positionSeconds", 0.0),
+                    payload.optDouble("durationSeconds", 0.0),
+                    historyEnabled,
+                )
+                true
+            }
+            "complete" -> {
+                playbackState.complete(
+                    profileId,
+                    target,
+                    payload.optDouble("durationSeconds", 0.0),
+                    historyEnabled,
+                )
+                true
+            }
+            "watched",
+            "unwatched" -> playbackState.setPlayed(profileId, target, kind == "watched")
+            "favorite",
+            "unfavorite" ->
+                playbackState.setAccountFlag(profileId, target, "favorite", kind == "favorite")
+            "follow",
+            "unfollow" ->
+                playbackState.setAccountFlag(profileId, target, "following", kind == "follow")
+            "music_play" ->
+                playbackState.musicPlay(
+                    profileId,
+                    target,
+                    payload.getString("playbackInstanceId"),
+                    historyEnabled,
+                )
+            else -> null
+        }
 
     /** Queues edits only when a complete private playlist snapshot is cached locally. */
     suspend fun mutateCachedPlaylist(
