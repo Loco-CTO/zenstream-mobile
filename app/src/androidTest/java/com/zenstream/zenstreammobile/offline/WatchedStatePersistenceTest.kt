@@ -67,13 +67,39 @@ class WatchedStatePersistenceTest {
     @Test
     fun retryingTheSameWatchChangeUploadsThePendingOperation() = exercise { fixture ->
         fixture.failSync.set(true)
-        fixture.repository.setPlayed(fixture.session, "movie", true)
+        val failure =
+            runCatching {
+                    fixture.repository.setPlayed(fixture.session, "movie", true)
+                }
+                .exceptionOrNull()
+        assertTrue(
+            "An unconfirmed change must be reported to the UI",
+            failure is java.io.IOException,
+        )
         assertFalse(fixture.freshPlayed("movie"))
         assertEquals(1, fixture.runtime.database.offline().operations(fixture.profile.id, 100).size)
         fixture.failSync.set(false)
         fixture.repository.setPlayed(fixture.session, "movie", true)
         assertTrue(fixture.freshPlayed("movie"))
         assertTrue(fixture.runtime.database.offline().operations(fixture.profile.id, 100).isEmpty())
+    }
+
+    @Test
+    fun favoriteAndFollowReportAnUnconfirmedChange() = exercise { fixture ->
+        fixture.failSync.set(true)
+        val favorite =
+            runCatching {
+                    fixture.repository.setFavorite(fixture.session, "movie", true)
+                }
+                .exceptionOrNull()
+        assertTrue(favorite is java.io.IOException)
+        val following =
+            runCatching {
+                    fixture.repository.setFollowing(fixture.session, "series", true)
+                }
+                .exceptionOrNull()
+        assertTrue(following is java.io.IOException)
+        assertEquals(2, fixture.runtime.database.offline().operations(fixture.profile.id, 100).size)
     }
 
     @Test

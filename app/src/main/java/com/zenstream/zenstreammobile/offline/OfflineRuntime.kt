@@ -13,6 +13,7 @@ import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.PlaylistData
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,10 +36,23 @@ internal fun shouldSynchronizeAccountMutationImmediately(
     online &&
         hasNewOperation &&
         !requiresSignIn &&
-        kind in setOf("watched", "unwatched", "complete")
+        kind in
+            setOf(
+                "watched",
+                "unwatched",
+                "favorite",
+                "unfavorite",
+                "follow",
+                "unfollow",
+                "complete",
+            )
 
 internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: String?): Boolean =
-    kind in setOf("watched", "unwatched") && syncOutcome == "rejected"
+    kind in setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow") &&
+        syncOutcome == "rejected"
+
+internal fun isExplicitAccountChange(kind: String): Boolean =
+    kind in setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow")
 
 class OfflineRuntime private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -367,14 +381,17 @@ class OfflineRuntime private constructor(context: Context) {
             }
         val latest = database.offline().targetOperations(profile.id, target).lastOrNull()
         val newOperation = latest?.takeIf { it != before }
-        val explicitWatchChange = kind == "watched" || kind == "unwatched"
+        val explicitChange = isExplicitAccountChange(kind)
         val requiresSignIn =
             connection.state.value.authentication == OnlineAuthentication.NEEDS_SIGN_IN
         // A cached no-op is not proof that the server has the requested state. Retry an existing
         // operation, or let the catalog PATCH confirm an already-acknowledged explicit change.
-        if (!applied && latest == null) return !online || !explicitWatchChange
+        if (!applied && latest == null) return !online || !explicitChange
         val operationToSync =
-            newOperation ?: latest?.takeIf { explicitWatchChange || kind == "complete" }
+            newOperation ?: latest?.takeIf { explicitChange || kind == "complete" }
+        if (online && explicitChange && requiresSignIn) {
+            throw IOException("Sign in again to update this title.")
+        }
         if (
             shouldSynchronizeAccountMutationImmediately(
                 kind = kind,
@@ -383,14 +400,17 @@ class OfflineRuntime private constructor(context: Context) {
                 requiresSignIn = requiresSignIn,
             )
         ) {
-            // Explicit watch-state changes must reach the server before returning success:
-            // the detail and library screens reload canonical catalog state from the API.
+            // Online detail screens reload canonical state after an explicit change.
             val syncPass =
                 try {
                     accountSync.reconcile(profile.id, session)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
-                    // Keep uncertain operations durable for the background retry.
+                    if (explicitChange) {
+                        DownloadExecution.scheduleAccountSync(appContext)
+                        throw IOException("Could not sync this title.", error)
+                    }
+                    // Keep uncertain playback operations durable for the background retry.
                     null
                 }
             val syncOutcome = syncPass?.outcomes?.get(operationToSync?.id)
@@ -399,6 +419,10 @@ class OfflineRuntime private constructor(context: Context) {
                 // also supports aggregate items such as seasons and series.
                 return false
             }
+            if (explicitChange && syncOutcome !in setOf("applied", "duplicate")) {
+                throw IOException("The server could not confirm this title update.")
+            }
+            if (explicitChange && !applied && operationToSync?.kind != kind) return false
         }
         if (online && operationToSync != null && !requiresSignIn) {
             DownloadExecution.scheduleAccountSync(appContext)

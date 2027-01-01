@@ -56,5 +56,16 @@ class OfflineRuntimeMutationPolicyTest {
         assertFalse(shouldFallbackToCatalogStateMutation("complete", "rejected"))
         assertFalse(shouldFallbackToCatalogStateMutation("watched", "applied"))
         assertFalse(shouldFallbackToCatalogStateMutation("watched", null))
+        assertTrue(shouldFallbackToCatalogStateMutation("favorite", "rejected"))
+        assertTrue(shouldFallbackToCatalogStateMutation("follow", "rejected"))
+    }
+
+    @Test
+    fun syncsAllExplicitTitleChangesBeforeReturning() {
+        for (kind in
+            listOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow")) {
+            assertTrue(shouldSynchronizeAccountMutationImmediately(kind, true, true, false))
+            assertFalse(shouldSynchronizeAccountMutationImmediately(kind, false, true, false))
+        }
     }
 }
