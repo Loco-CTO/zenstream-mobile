@@ -13,6 +13,7 @@ import com.zenstream.zenstreammobile.data.CatalogRepository
 import com.zenstream.zenstreammobile.data.SessionStore
 import com.zenstream.zenstreammobile.model.AuthSession
 import com.zenstream.zenstreammobile.model.PlaylistData
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val KIND_WATCHED = "watched"
+private const val KIND_UNWATCHED = "unwatched"
+private const val KIND_FAVORITE = "favorite"
+private const val KIND_UNFAVORITE = "unfavorite"
+private const val KIND_FOLLOW = "follow"
+private const val KIND_UNFOLLOW = "unfollow"
+private const val KIND_COMPLETE = "complete"
+
+private val explicitAccountChangeKinds =
+    setOf(KIND_WATCHED, KIND_UNWATCHED, KIND_FAVORITE, KIND_UNFAVORITE, KIND_FOLLOW, KIND_UNFOLLOW)
+
 internal fun shouldSynchronizeAccountMutationImmediately(
     kind: String,
     online: Boolean,
@@ -35,10 +47,26 @@ internal fun shouldSynchronizeAccountMutationImmediately(
     online &&
         hasNewOperation &&
         !requiresSignIn &&
-        kind in setOf("watched", "unwatched", "complete")
+        (isExplicitAccountChange(kind) || kind == KIND_COMPLETE)
 
 internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: String?): Boolean =
-    kind in setOf("watched", "unwatched") && syncOutcome == "rejected"
+    isExplicitAccountChange(kind) && syncOutcome == "rejected"
+
+internal fun isExplicitAccountChange(kind: String): Boolean = kind in explicitAccountChangeKinds
+
+internal fun confirmAccountMutation(
+    kind: String,
+    applied: Boolean,
+    operationKind: String?,
+    syncOutcome: String?,
+): Boolean {
+    if (shouldFallbackToCatalogStateMutation(kind, syncOutcome)) return false
+    if (!isExplicitAccountChange(kind)) return true
+    if (syncOutcome !in setOf("applied", "duplicate")) {
+        throw IOException("The server could not confirm this title update.")
+    }
+    return applied || operationKind == kind
+}
 
 class OfflineRuntime private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -320,7 +348,7 @@ class OfflineRuntime private constructor(context: Context) {
         val prepared = mutationProfile(session) ?: return false
         val (profile, online) = prepared
         if (database.offline().accountStagesForProfile(profile.id).isNotEmpty()) {
-            check(kind in setOf("checkpoint", "complete", "music_play")) {
+            check(kind in setOf("checkpoint", KIND_COMPLETE, "music_play")) {
                 "Finish the staged account transfer before editing account data."
             }
             // Do not fall through to an online mutation for background progress.
@@ -328,53 +356,49 @@ class OfflineRuntime private constructor(context: Context) {
         }
         val before = database.offline().targetOperations(profile.id, target).lastOrNull()
         val applied =
-            when (kind) {
-                "checkpoint" -> {
-                    playbackState.checkpoint(
-                        profile.id,
-                        target,
-                        payload.optDouble("positionSeconds", 0.0),
-                        payload.optDouble("durationSeconds", 0.0),
-                        profile.historyEnabled,
-                    )
-                    true
-                }
-                "complete" -> {
-                    playbackState.complete(
-                        profile.id,
-                        target,
-                        payload.optDouble("durationSeconds", 0.0),
-                        profile.historyEnabled,
-                    )
-                    true
-                }
-                "watched",
-                "unwatched" -> playbackState.setPlayed(profile.id, target, kind == "watched")
-                "favorite",
-                "unfavorite" ->
-                    playbackState.setAccountFlag(profile.id, target, "favorite", kind == "favorite")
-                "follow",
-                "unfollow" ->
-                    playbackState.setAccountFlag(profile.id, target, "following", kind == "follow")
-                "music_play" ->
-                    playbackState.musicPlay(
-                        profile.id,
-                        target,
-                        payload.getString("playbackInstanceId"),
-                        profile.historyEnabled,
-                    )
-                else -> return false
-            }
+            applyAccountMutation(profile.id, target, kind, payload, profile.historyEnabled)
+                ?: return false
         val latest = database.offline().targetOperations(profile.id, target).lastOrNull()
         val newOperation = latest?.takeIf { it != before }
-        val explicitWatchChange = kind == "watched" || kind == "unwatched"
+        val explicitChange = isExplicitAccountChange(kind)
         val requiresSignIn =
             connection.state.value.authentication == OnlineAuthentication.NEEDS_SIGN_IN
         // A cached no-op is not proof that the server has the requested state. Retry an existing
         // operation, or let the catalog PATCH confirm an already-acknowledged explicit change.
-        if (!applied && latest == null) return !online || !explicitWatchChange
+        if (!applied && latest == null) return !online || !explicitChange
         val operationToSync =
-            newOperation ?: latest?.takeIf { explicitWatchChange || kind == "complete" }
+            newOperation ?: latest?.takeIf { explicitChange || kind == KIND_COMPLETE }
+        if (online && explicitChange && requiresSignIn) {
+            throw IOException("Sign in again to update this title.")
+        }
+        if (
+            !confirmOnlineMutationIfNeeded(
+                session,
+                profile.id,
+                kind,
+                applied,
+                operationToSync,
+                online,
+                requiresSignIn,
+            )
+        )
+            return false
+        if (online && operationToSync != null && !requiresSignIn) {
+            DownloadExecution.scheduleAccountSync(appContext)
+        }
+        return true
+    }
+
+    private suspend fun confirmOnlineMutationIfNeeded(
+        session: AuthSession,
+        profileId: String,
+        kind: String,
+        applied: Boolean,
+        operationToSync: OfflineOperation?,
+        online: Boolean,
+        requiresSignIn: Boolean,
+    ): Boolean {
+        val explicitChange = isExplicitAccountChange(kind)
         if (
             shouldSynchronizeAccountMutationImmediately(
                 kind = kind,
@@ -383,28 +407,77 @@ class OfflineRuntime private constructor(context: Context) {
                 requiresSignIn = requiresSignIn,
             )
         ) {
-            // Explicit watch-state changes must reach the server before returning success:
-            // the detail and library screens reload canonical catalog state from the API.
+            // Online detail screens reload canonical state after an explicit change.
             val syncPass =
                 try {
-                    accountSync.reconcile(profile.id, session)
+                    accountSync.reconcile(profileId, session)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
-                    // Keep uncertain operations durable for the background retry.
+                    if (explicitChange) {
+                        DownloadExecution.scheduleAccountSync(appContext)
+                        throw IOException("Could not sync this title.", error)
+                    }
+                    // Keep uncertain playback operations durable for the background retry.
                     null
                 }
             val syncOutcome = syncPass?.outcomes?.get(operationToSync?.id)
-            if (shouldFallbackToCatalogStateMutation(kind, syncOutcome)) {
-                // The sync protocol accepts playable targets only, but the catalog PATCH
-                // also supports aggregate items such as seasons and series.
+            // Rejected aggregate changes use the catalog PATCH, which also supports series and
+            // seasons.
+            if (!confirmAccountMutation(kind, applied, operationToSync?.kind, syncOutcome))
                 return false
-            }
-        }
-        if (online && operationToSync != null && !requiresSignIn) {
-            DownloadExecution.scheduleAccountSync(appContext)
         }
         return true
     }
+
+    private suspend fun applyAccountMutation(
+        profileId: String,
+        target: String,
+        kind: String,
+        payload: org.json.JSONObject,
+        historyEnabled: Boolean,
+    ): Boolean? =
+        when (kind) {
+            "checkpoint" -> {
+                playbackState.checkpoint(
+                    profileId,
+                    target,
+                    payload.optDouble("positionSeconds", 0.0),
+                    payload.optDouble("durationSeconds", 0.0),
+                    historyEnabled,
+                )
+                true
+            }
+            KIND_COMPLETE -> {
+                playbackState.complete(
+                    profileId,
+                    target,
+                    payload.optDouble("durationSeconds", 0.0),
+                    historyEnabled,
+                )
+                true
+            }
+            KIND_WATCHED,
+            KIND_UNWATCHED -> playbackState.setPlayed(profileId, target, kind == KIND_WATCHED)
+            KIND_FAVORITE,
+            KIND_UNFAVORITE ->
+                playbackState.setAccountFlag(
+                    profileId,
+                    target,
+                    KIND_FAVORITE,
+                    kind == KIND_FAVORITE,
+                )
+            KIND_FOLLOW,
+            KIND_UNFOLLOW ->
+                playbackState.setAccountFlag(profileId, target, "following", kind == KIND_FOLLOW)
+            "music_play" ->
+                playbackState.musicPlay(
+                    profileId,
+                    target,
+                    payload.getString("playbackInstanceId"),
+                    historyEnabled,
+                )
+            else -> null
+        }
 
     /** Queues edits only when a complete private playlist snapshot is cached locally. */
     suspend fun mutateCachedPlaylist(
