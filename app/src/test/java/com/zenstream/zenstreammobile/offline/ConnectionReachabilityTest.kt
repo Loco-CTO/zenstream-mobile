@@ -1,5 +1,7 @@
 package com.zenstream.zenstreammobile.offline
 
+import com.zenstream.zenstreammobile.data.StoredSessionState
+import com.zenstream.zenstreammobile.model.AuthSession
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -9,6 +11,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionReachabilityTest {
+    @Test
+    fun onlyRestoresOnlineAfterAConfirmedSignOut() {
+        val offline = ConnectionState(initialized = true, mode = ConnectionMode.OFFLINE)
+        val signedOut = StoredSessionState.Loaded(null)
+        val session = AuthSession("https://server.example", "token", "user", "User")
+        assertTrue(shouldRestoreOnlineForSignedOutSession(signedOut, offline))
+        assertFalse(shouldRestoreOnlineForSignedOutSession(StoredSessionState.Loading, offline))
+        assertFalse(
+            shouldRestoreOnlineForSignedOutSession(
+                StoredSessionState.TemporarilyUnavailable("storage"),
+                offline,
+            )
+        )
+        assertFalse(
+            shouldRestoreOnlineForSignedOutSession(StoredSessionState.Loaded(session), offline)
+        )
+        assertFalse(
+            shouldRestoreOnlineForSignedOutSession(signedOut, offline.copy(initialized = false))
+        )
+        assertFalse(
+            shouldRestoreOnlineForSignedOutSession(
+                signedOut,
+                offline.copy(mode = ConnectionMode.AUTOMATIC),
+            )
+        )
+    }
+
     @Test
     fun serverErrorResponsesStillProveTheServerIsReachable() {
         for (status in listOf(200, 401, 403, 404, 500, 502, 503)) {

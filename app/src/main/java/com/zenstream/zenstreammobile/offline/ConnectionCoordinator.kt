@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zenstream.zenstreammobile.data.StoredSessionState
 import com.zenstream.zenstreammobile.model.AuthSession
 import java.io.IOException
 import java.net.ConnectException
@@ -62,6 +63,15 @@ data class ConnectionState(
     val profile: String? = null,
     val profileLease: ProfileConnectionLease? = null,
 )
+
+internal fun shouldRestoreOnlineForSignedOutSession(
+    session: StoredSessionState,
+    connection: ConnectionState,
+): Boolean =
+    session is StoredSessionState.Loaded &&
+        session.session == null &&
+        connection.initialized &&
+        connection.mode == ConnectionMode.OFFLINE
 
 internal fun reportedServerReachability(status: Int?, error: Throwable?): ServerReachability? =
     when {
