@@ -176,15 +176,6 @@ class OfflineRuntime private constructor(context: Context) {
 
     init {
         scope.launch { sessionStore.serverUrl.collect { connection.serverUrl = it } }
-        scope.launch {
-            sessionStore.sessionState.collect { session ->
-                val state = connection.state.first { it.initialized }
-                // Recover both a logout and an installation left offline by an older version.
-                if (shouldRestoreOnlineForSignedOutSession(session, state)) {
-                    connection.setMode(ConnectionMode.AUTOMATIC)
-                }
-            }
-        }
         if (ENABLED)
             scope.launch {
                 database
