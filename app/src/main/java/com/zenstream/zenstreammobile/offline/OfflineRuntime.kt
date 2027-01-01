@@ -27,8 +27,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val KIND_WATCHED = "watched"
+private const val KIND_UNWATCHED = "unwatched"
+private const val KIND_FAVORITE = "favorite"
+private const val KIND_UNFAVORITE = "unfavorite"
+private const val KIND_FOLLOW = "follow"
+private const val KIND_UNFOLLOW = "unfollow"
+private const val KIND_COMPLETE = "complete"
+
 private val explicitAccountChangeKinds =
-    setOf("watched", "unwatched", "favorite", "unfavorite", "follow", "unfollow")
+    setOf(KIND_WATCHED, KIND_UNWATCHED, KIND_FAVORITE, KIND_UNFAVORITE, KIND_FOLLOW, KIND_UNFOLLOW)
 
 internal fun shouldSynchronizeAccountMutationImmediately(
     kind: String,
@@ -39,7 +47,7 @@ internal fun shouldSynchronizeAccountMutationImmediately(
     online &&
         hasNewOperation &&
         !requiresSignIn &&
-        (isExplicitAccountChange(kind) || kind == "complete")
+        (isExplicitAccountChange(kind) || kind == KIND_COMPLETE)
 
 internal fun shouldFallbackToCatalogStateMutation(kind: String, syncOutcome: String?): Boolean =
     isExplicitAccountChange(kind) && syncOutcome == "rejected"
@@ -340,7 +348,7 @@ class OfflineRuntime private constructor(context: Context) {
         val prepared = mutationProfile(session) ?: return false
         val (profile, online) = prepared
         if (database.offline().accountStagesForProfile(profile.id).isNotEmpty()) {
-            check(kind in setOf("checkpoint", "complete", "music_play")) {
+            check(kind in setOf("checkpoint", KIND_COMPLETE, "music_play")) {
                 "Finish the staged account transfer before editing account data."
             }
             // Do not fall through to an online mutation for background progress.
@@ -359,10 +367,38 @@ class OfflineRuntime private constructor(context: Context) {
         // operation, or let the catalog PATCH confirm an already-acknowledged explicit change.
         if (!applied && latest == null) return !online || !explicitChange
         val operationToSync =
-            newOperation ?: latest?.takeIf { explicitChange || kind == "complete" }
+            newOperation ?: latest?.takeIf { explicitChange || kind == KIND_COMPLETE }
         if (online && explicitChange && requiresSignIn) {
             throw IOException("Sign in again to update this title.")
         }
+        if (
+            !confirmOnlineMutationIfNeeded(
+                session,
+                profile.id,
+                kind,
+                applied,
+                operationToSync,
+                online,
+                requiresSignIn,
+            )
+        )
+            return false
+        if (online && operationToSync != null && !requiresSignIn) {
+            DownloadExecution.scheduleAccountSync(appContext)
+        }
+        return true
+    }
+
+    private suspend fun confirmOnlineMutationIfNeeded(
+        session: AuthSession,
+        profileId: String,
+        kind: String,
+        applied: Boolean,
+        operationToSync: OfflineOperation?,
+        online: Boolean,
+        requiresSignIn: Boolean,
+    ): Boolean {
+        val explicitChange = isExplicitAccountChange(kind)
         if (
             shouldSynchronizeAccountMutationImmediately(
                 kind = kind,
@@ -374,7 +410,7 @@ class OfflineRuntime private constructor(context: Context) {
             // Online detail screens reload canonical state after an explicit change.
             val syncPass =
                 try {
-                    accountSync.reconcile(profile.id, session)
+                    accountSync.reconcile(profileId, session)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     if (explicitChange) {
@@ -389,9 +425,6 @@ class OfflineRuntime private constructor(context: Context) {
             // seasons.
             if (!confirmAccountMutation(kind, applied, operationToSync?.kind, syncOutcome))
                 return false
-        }
-        if (online && operationToSync != null && !requiresSignIn) {
-            DownloadExecution.scheduleAccountSync(appContext)
         }
         return true
     }
@@ -414,7 +447,7 @@ class OfflineRuntime private constructor(context: Context) {
                 )
                 true
             }
-            "complete" -> {
+            KIND_COMPLETE -> {
                 playbackState.complete(
                     profileId,
                     target,
@@ -423,14 +456,19 @@ class OfflineRuntime private constructor(context: Context) {
                 )
                 true
             }
-            "watched",
-            "unwatched" -> playbackState.setPlayed(profileId, target, kind == "watched")
-            "favorite",
-            "unfavorite" ->
-                playbackState.setAccountFlag(profileId, target, "favorite", kind == "favorite")
-            "follow",
-            "unfollow" ->
-                playbackState.setAccountFlag(profileId, target, "following", kind == "follow")
+            KIND_WATCHED,
+            KIND_UNWATCHED -> playbackState.setPlayed(profileId, target, kind == KIND_WATCHED)
+            KIND_FAVORITE,
+            KIND_UNFAVORITE ->
+                playbackState.setAccountFlag(
+                    profileId,
+                    target,
+                    KIND_FAVORITE,
+                    kind == KIND_FAVORITE,
+                )
+            KIND_FOLLOW,
+            KIND_UNFOLLOW ->
+                playbackState.setAccountFlag(profileId, target, "following", kind == KIND_FOLLOW)
             "music_play" ->
                 playbackState.musicPlay(
                     profileId,
