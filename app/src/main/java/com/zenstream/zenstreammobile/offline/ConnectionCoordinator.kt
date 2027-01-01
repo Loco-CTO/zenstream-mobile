@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zenstream.zenstreammobile.data.SessionStore
+import com.zenstream.zenstreammobile.data.StoredSessionState
 import com.zenstream.zenstreammobile.model.AuthSession
 import java.io.IOException
 import java.net.ConnectException
@@ -25,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,6 +65,15 @@ data class ConnectionState(
     val profile: String? = null,
     val profileLease: ProfileConnectionLease? = null,
 )
+
+internal fun shouldRestoreOnlineForSignedOutSession(
+    session: StoredSessionState,
+    connection: ConnectionState,
+): Boolean =
+    session is StoredSessionState.Loaded &&
+        session.session == null &&
+        connection.initialized &&
+        connection.mode == ConnectionMode.OFFLINE
 
 internal fun reportedServerReachability(status: Int?, error: Throwable?): ServerReachability? =
     when {
@@ -156,7 +168,7 @@ object OfflineNetworkPolicy {
     }
 }
 
-class ConnectionCoordinator(context: Context) {
+class ConnectionCoordinator(context: Context, sessionStore: SessionStore = SessionStore(context)) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val preferences =
         PreferenceDataStoreFactory.create(scope = scope) {
@@ -224,6 +236,15 @@ class ConnectionCoordinator(context: Context) {
     init {
         current = this
         OfflineNetworkPolicy.initialize()
+        scope.launch {
+            sessionStore.sessionState.collect { session ->
+                val state = state.first { it.initialized }
+                // Recover both a logout and an installation left offline by an older version.
+                if (shouldRestoreOnlineForSignedOutSession(session, state)) {
+                    setMode(ConnectionMode.AUTOMATIC)
+                }
+            }
+        }
         scope.launch {
             preferences.data
                 .catch {
